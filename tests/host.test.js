@@ -178,9 +178,9 @@ console.log('monster and companion fix tests passed');
     onDropToZero: [{ do: [{ stayAt: '1+HALFHP' }] }], onTurnStart: [{ if: { hpBelow: 'max' }, do: [{ heal: '1+2*LEVEL' }] }],
     onFail: [{ if: { kind: 'attack', spell: false }, do: [{ succeed: true }] }], onUse: [{ set: 'die', to: { 1: '1d1', 5: '2d1' } }] ,
     onHit: [{ if: { weapon: ['heavy', 'whip'], bonusAttack: false }, do: [{ damage: 1, type: 'fire' }] }],
-    onCast: [{ if: { slot: 1, school: 'Abjuration', spellClass: 'Wizard' }, do: [{ set: 'cast', to: '2*SLOT' }] }],
+    onCast: [{ if: { slot: 1, school: 'Abjuration', spellClass: 'Wizard' }, do: [{ set: 'cast', to: '2*SLOT' }, { spend: 'Words', n: 'all' }, { restore: 'Words', n: '1+SLOT' }] }],
     onFeature: [{ if: { feature: 'Second Wind', ended: false }, do: [{ set: 'winded', to: 7 }] }] } },
-    feats: { Words: { cat: 'origin', text: 'Test feat.', hook: 'words' } } })));
+    feats: { Words: { cat: 'origin', text: 'Test feat.', hook: 'words', uses: 9, recharge: 'empty' } } })));
   assert.deepEqual(w.problems, []); c.feats = ['Words'];
   c.hp = '3'; H.takeDamage(c, p(), env, [{ amount: 500, type: 'cold' }]); assert.equal(+c.hp, 1 + Math.floor(c.maxHp / 2), 'HALFHP');
   H.onTurnStart(c, p(), env); assert.equal(+c.hp, 12 + Math.floor(c.maxHp / 2), '1+2*LEVEL at level 5');
@@ -191,9 +191,11 @@ console.log('monster and companion fix tests passed');
   const fire = wp => H.onHit(c, p(), env, { target: foe, wp }).filter(x => x.type === 'fire').length;
   assert.deepEqual([fire({ name: 'Maul', heavy: true }), fire({ name: 'Whip' }), fire({ name: 'Club', info: { props: ['Light'] } })], [1, 1, 0], 'weapon: a property or a word of the name');
   const cast = s => { delete c.hook.flags.cast; H.onCast(c, p(), env, Object.assign({ name: 'Shield', level: 1, slot: 3, school: 'Abjuration', cls: '', classes: ['Wizard'] }, s)); return c.hook.flags.cast; };
-  assert.equal(cast({}), 6, 'onCast: SLOT'); assert.equal(cast({ slot: 0 }), undefined, 'no slot'); assert.equal(cast({ school: 'Evocation' }), undefined); assert.equal(cast({ cls: 'Cleric' }), undefined, 'cast as another class');
+  c.trackers.push({ id: 'w', name: 'Feat: Words', max: 9, used: 4, recharge: 'empty' });
+  assert.equal(cast({}), 6, 'onCast: SLOT'); assert.equal(c.trackers.find(t => t.id === 'w').used, 5, 'the pool is replaced: 1 + slot 3 = 4 left of 9'); assert.equal(cast({ slot: 0 }), undefined, 'no slot'); assert.equal(cast({ school: 'Evocation' }), undefined); assert.equal(cast({ cls: 'Cleric' }), undefined, 'cast as another class');
   H.postUse(c, p(), env, { u: p().list.find(e => e.name === 'Second Wind'), use: {}, env: {} }); assert.equal(c.hook.flags.winded, 7, 'onFeature: another feature was used');
   assert.equal(F.scale('2*wisMod', { level: 5, mods: { wis: 3 } }), 6); assert.equal(F.scale('2*level', { level: 5 }), 10);
+  { const b = make({ species: 'Human', cls: 'Fighter', level: 5, sub: 'Champion', picks: { 'Fighting Style': 'Defense' }, originFeat: 'Words' }), t = b.trackers.find(x => /Words/.test(x.name)); assert.ok(t && t.max === 9 && t.used === 9, 'an empty pool starts empty'); }
   C.unregister('test-mech3');
   console.log('mechanics tests passed');
 }

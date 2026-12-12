@@ -56,7 +56,7 @@
     'radiantStrikes', 'relentlessEndurance', 'relentlessRage', 'retaliation', 'savageAttacker', 'selfRestoration', 'sneakAttack', 'sorcerousRestoration',
     'spellRecall', 'stonesEndurance', 'stormsThunder', 'strokeOfLuck', 'studiedAttacks', 'stunningStrike', 'superiorDefense', 'superiorInspiration', 'superiorPrey',
     'survivor', 'tacticalMind', 'uncannyDodge', 'uncannyMetabolism'];
-  const RECHARGE = ['long', 'short', 'shortOne'];            // features: Long Rest, Short Rest, 1 back on a Short Rest
+  const RECHARGE = ['long', 'short', 'shortOne', 'empty'];   // features: Long Rest, Short Rest, 1 back on a Short Rest; empty: a pool you fill in play, emptied by a Long Rest
   const ITEM_RECHARGE = ['dawn', 'long', 'short', 'never']; // items: or dice ("1d6+1" charges at dawn)
   const ACTS = ['action', 'bonus', 'reaction', 'free', 'magic', 'attack'];   // attack: replaces one attack (Breath Weapon)
   const FEAT_CATS = ['origin', 'general', 'fightingStyle', 'epic'];
@@ -194,7 +194,7 @@
     },
     heal(a, x) { const n = amount(a.heal, x); x.h.heal(n); x.h.log(`${x.label}: regains ${n} HP.`); },
     tempHp(a, x) { const n = amount(a.tempHp, x); x.h.tempHp(n); x.h.log(`${x.label}: ${n} Temporary HP.`); },
-    spend(a, x) { x.h.spend(a.spend, a.n === undefined ? 1 : amount(a.n, x)); },
+    spend(a, x) { x.h.spend(a.spend, a.n === 'all' ? F().left(x.h, a.spend) : a.n === undefined ? 1 : amount(a.n, x)); },   // 'all': whatever is left
     restore(a, x) { const r = x.h.res(a.restore); if (r) x.h.restore(a.restore, a.n === 'all' || a.n === undefined ? r.used : amount(a.n, x)); },
     save(a, x) { const t = targetIn(x); if (!t) return; run(x.h.save(t, a.save, F().dcOf(x.h, a.dc === undefined ? 'spell' : a.dc, x.ctx.wp), x.label) ? a.pass : a.fail, x); },
     condition(a, x) { const t = a.to === 'self' ? x.h.self : targetIn(x); if (t) x.h.cond(t, a.condition, !a.end); },

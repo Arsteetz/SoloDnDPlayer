@@ -294,7 +294,7 @@
     const speed = parseInt(sp.speed, 10) || 30, senses = sp.senses || ''; let hpBonus = 0;
     const fxHp = fx => (fx || []).forEach(x => { if (x.type === 'hp') hpBonus += F.scale(x.value, ctx) || 0; });   // Tough and the like
     const old = Object.fromEntries(((prev && prev.trackers) || []).map(t => [t.name, t]));
-    const tracker = (name, o) => Object.assign({ id: (old[name] || {}).id || uid(), name, max: 0, used: Math.min((old[name] || {}).used || 0, o.max || 0), recharge: null, desc: '' }, o);
+    const tracker = (name, o) => Object.assign({ id: (old[name] || {}).id || uid(), name, max: 0, used: old[name] ? Math.min(old[name].used || 0, o.max || 0) : o.recharge === 'empty' ? o.max || 0 : 0, recharge: null, desc: '' }, o);   // a pool you fill in play starts empty
     const multi = multiOf(b), mine = m => [].concat(picks[m.key] || []).filter(x => m.options.some(o => o.name === x)), all = featuresOf(b).concat(featFeatures(b));
     // a picked option's sense, speed and the like are the engine's to add (F.derive): the sheet keeps the species' own
     const trackers = featuresOf(b).map(f => {

@@ -21,7 +21,7 @@ Most features are covered by fields the app already knows (see the top of `engin
 
 | You want | Write on the feature |
 | --- | --- |
-| A number of uses | `"uses": 3` (or `"pb"`, `"wisMod"`, `"2*wisMod"`, `{ "1": 2, "9": 3 }` by level) and `"recharge": "long"` or `"short"` |
+| A number of uses | `"uses": 3` (or `"pb"`, `"wisMod"`, `"2*wisMod"`, `{ "1": 2, "9": 3 }` by level) and `"recharge": "long"` or `"short"`. `"recharge": "empty"` is a pool you fill during play (with `restore`): it starts empty and a Long Rest empties it |
 | An always-on bonus | `"fx": [{ "type": "ac", "value": 1 }]` (types: `engine/features.js`, EFFECTS) |
 | A switch (Rage) | `"toggle": { "fx": [...] }` |
 | A button that heals, deals damage or forces a save | `"act": "bonus", "use": { "heal": "1d10+LEVEL" }` |
@@ -120,7 +120,7 @@ All of them must be true. `"any": [ {...}, {...} ]` needs one of several; `"not"
 | --- | --- |
 | `{ "damage": "1d6+PB", "type": "fire" }` | on a hit: added to the hit (dice doubled on a crit). Elsewhere: dealt to the target, or with `"to": "foes"` to every enemy |
 | `{ "heal": "1d8" }`, `{ "tempHp": "LEVEL" }` | Hit Points or Temporary Hit Points for you |
-| `{ "spend": "Ki" }`, `{ "restore": "Ki", "n": 1 }` | uses of a resource (`"n": "all"` restores all) |
+| `{ "spend": "Ki" }`, `{ "restore": "Ki", "n": 1 }` | uses of a resource (`"n": "all"` restores all, or spends whatever is left) |
 | `{ "save": "con", "dc": "wis", "fail": [...], "pass": [...] }` | the target saves. `dc`: a number, `"spell"`, `"weapon"` or an ability (8 + PB + that modifier) |
 | `{ "condition": "prone" }` | on the target; `"to": "self"` on you; `"end": true` removes it |
 | `{ "switch": "Rage", "on": false }` | turns a switch on or off |
