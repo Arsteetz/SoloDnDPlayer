@@ -16,21 +16,20 @@
     </div>
   </header>
   <main>
-    <div id="tab-sheet"></div>
-    <div id="tab-fight" hidden></div>
-    <div id="tab-log" hidden></div>
+    <div id="tab-fight"></div>
+    <div id="tab-sheet" hidden></div>
   </main>
   <div id="toast" role="status" aria-live="polite" hidden></div>
   <dialog id="dlg"><div id="dlgBody"></div></dialog>
   <nav class="bottom" aria-label="Pages">
-    <button data-tab="sheet">Sheet</button>
-    <button data-tab="fight">Fight</button>
-    <button data-tab="log">Log</button>
+    <button data-tab="fight">Play</button>
+    <button data-tab="sheet">Character</button>
   </nav>
   <!-- Plain scripts, so the page also works opened straight from disk. -->
   <script src="engine/monsters.js"></script>
   <script src="js/data.js"></script>
   <script src="engine/spells.js"></script>
+  <script src="engine/rules.js"></script>
   <script src="engine/features.js"></script>
   <script src="engine/content.js"></script>
   <script src="tracker/logic.js"></script>

@@ -1,12 +1,13 @@
-// Mobile character tracker: one hero, their attacks and situational riders, and enemy cards.
-// Saves to localStorage. Rules helpers live in tracker/logic.js (window.Tracker).
+// Mobile character tracker: the Play page (your stats, attacks, spells, enemies, story) and the Character page.
+// Saves to localStorage. Dice helpers live in tracker/logic.js (window.Tracker); what features and magic items
+// change (AC, saves, to-hit, damage...) comes from the engine's profile, SRDEngine.features.derive(sheet).
 (function () {
   const T = window.Tracker;
   const KEY = 'mobileTracker.v1';
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const uid = () => Date.now() + Math.floor(Math.random() * 1e6);
-  const MONSTERS = (window.SRDEngine && window.SRDEngine.MONSTERS) || {};
+  const E = window.SRDEngine, F = E.features, MONSTERS = E.MONSTERS || {};
   const ABN = { str: 'STR', dex: 'DEX', con: 'CON', int: 'INT', wis: 'WIS', cha: 'CHA' };
 
   const blankChar = () => ({
@@ -22,9 +23,9 @@
     try {
       const s = JSON.parse(localStorage.getItem(KEY));
       if (s && s.char) { s.roster = [{ char: s.char, riders: s.riders || [] }]; s.active = 0; delete s.char; delete s.riders; }   // saves from before the party
-      if (s && s.roster && s.roster.length) return s;
+      if (s && s.roster && s.roster.length) { if (s.tab === 'log') s.tab = 'fight'; return s; }
     } catch (e) { /* fall through to a fresh state */ }
-    return { mode: 'auto', tab: 'sheet', roster: [{ char: blankChar(), riders: [] }], active: 0, enemies: [], log: [], round: 1 };
+    return { mode: 'auto', tab: 'fight', roster: [{ char: blankChar(), riders: [] }], active: 0, enemies: [], log: [], round: 1 };
   }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Could not save: storage is full.'); } };
   const HERO = () => S.roster[S.active] || S.roster[0];   // the hero (or sidekick) on screen
@@ -38,25 +39,101 @@
     const el = $('toast'); el.innerHTML = html; el.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 6000);
   }
-  // A d20 test: auto rolls it, manual says what to roll.
-  function d20Test(label, bonus) {
+  // A d20 test: auto rolls it, manual says what to roll. why: where Advantage comes from (a feature or an item), if anywhere.
+  function d20Test(label, bonus, why = []) {
+    const adv = why.length ? ` <span class="muted">Advantage: ${esc(why.join(', '))}</span>` : '';
     if (auto()) {
-      const r = T.rollD20(bonus);
-      const msg = `<b>${esc(label)}</b>: ${r.total} <span class="muted">(d20 ${r.nat} ${T.sign(bonus)})</span>`;
+      const r = T.rollD20(bonus, why.length ? 'adv' : 'normal');
+      const msg = `<b>${esc(label)}</b>: ${r.total} <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(bonus)})</span>${adv}`;
       log(msg); toast(msg);
-    } else toast(`<b>${esc(label)}</b>: roll <b>d20 ${T.sign(bonus)}</b>`);
+    } else toast(`<b>${esc(label)}</b>: roll <b>${why.length ? '2d20, keep higher,' : 'd20'} ${T.sign(bonus)}</b>${adv}`);
     render();
+  }
+
+  // ---------- what features and items change ----------
+  // The engine's profile of a sheet: AC, saves, Advantage, resistances, attacks... with features that are switched on
+  // (c.fxOn) and magic items that are equipped (and attuned) counted in.
+  function P(c = C()) {
+    if (c.build && !c.choices) Object.assign(c, window.Build.derive(c.build, c));   // heroes built before the engine applied effects
+    return F.derive(c);
+  }
+  const adv = (p, ...keys) => [...new Set(keys.flatMap(k => p.advFor(k)))];
+  const skillBonus = (c, p, s) => T.skillBonus(c, s) + (p.jack && !c.skills[s] ? Math.floor(p.pb / 2) : 0)
+    + p.of('passiveBuff').filter(x => x.target === 'skill_' + s).reduce((n, x) => n + Math.max(1, p.mods[x.mod] || 0), 0);
+  // A sidekick's attacks keep its stat block's numbers; a hero's come from the engine (features, magic weapons).
+  const wpOf = (c, p, w) => (c.sidekick ? null : F.weaponProfile(p, w));
+  const toHit = (c, w, wp) => (wp ? wp.toHit + (+w.atkBonus || 0) : T.attackBonus(c, w));
+  const spellAbil = (c, p) => c.spellAbility || ['int', 'wis', 'cha'].sort((x, y) => p.mods[y] - p.mods[x])[0];
+  const itemDef = it => F.itemDef(it);
+  const tracked = (c, name) => (c.trackers || []).find(t => +t.max > 0 && (t.name === name || t.name.startsWith(name + ':') || t.name === 'Feat: ' + name));
+  const isOn = (c, name) => (c.fxOn || []).includes(name);
+
+  // The rows of "Features and items": every limited-use feature, every switch (Rage), every magic item with a use.
+  function actionRows(c, p) {
+    const rows = [], seen = new Set();
+    (c.trackers || []).filter(t => +t.max > 0).forEach(t => {
+      const e = p.list.find(x => !x.item && tracked(c, x.name) === t); if (e) seen.add(e);
+      rows.push({ t, e });
+    });
+    p.list.forEach(e => {
+      if (seen.has(e)) return; const d = e.def;
+      if (e.item ? (e.itemDef.charges || d.use || d.options) : (d.toggle || (d.use && (d.use.heal || d.use.tempHp)))) rows.push({ e });
+    });
+    return rows;
+  }
+  function actionRow(c, p, { t, e }) {
+    const d = e ? e.def : {}, it = e && e.item, name = e ? e.name : t.name, ctx = e ? (e.ctx || p.ctx) : p.ctx;
+    const pips = t ? Array.from({ length: +t.max }, (_, i) => `<button class="pip ${i < (+t.max - (+t.used || 0)) ? 'on' : ''}" data-act="use" data-id="${t.id}" data-i="${i}" aria-label="${esc(t.name)} use ${i + 1}"></button>`).join('')
+      : it && e.itemDef.charges ? Array.from({ length: e.itemDef.charges }, (_, i) => `<button class="pip ${i < (e.itemDef.charges - (+it.used || 0)) ? 'on' : ''}" data-act="charge" data-id="${it.id}" data-i="${i}" aria-label="${esc(name)} charge ${i + 1}"></button>`).join('') : '';
+    const key = it ? `data-id="${it.id}"` : `data-n="${esc(name)}"`;
+    let btns = '';
+    if (d.toggle) btns += `<button class="small ${isOn(c, name) ? 'primary' : ''}" data-act="toggle" data-n="${esc(name)}" aria-pressed="${isOn(c, name)}">${isOn(c, name) ? 'On' : 'Turn on'}</button>`;
+    if (d.options && it) btns += d.options.map((o, i) => `<button class="small" data-act="feat" ${key} data-o="${i}" title="${esc(o.text)}">${esc(o.name)}${o.cost > 1 ? ` (${o.cost})` : ''}</button>`).join('');
+    else if (d.use && !d.toggle) btns += `<button class="small" data-act="feat" ${key}>${d.use.heal ? `Heal ${esc(F.dice(d.use.heal, ctx))}` : 'Use'}</button>`;
+    else if (d.roll && !d.toggle) btns += `<button class="small" data-act="feat" ${key}>${auto() ? 'Roll' : 'Dice:'} ${esc(F.dice(d.roll, ctx))}</button>`;
+    const sub = t ? ({ long: 'Long Rest', short: 'Short Rest', shortOne: '1 back on Short Rest' }[t.recharge] || '') : it ? 'Magic item' : d.toggle ? 'Switch' : '';
+    return `<div class="res wrap"><div><b>${esc(t ? t.name : name)}</b><small class="muted">${esc(sub)}</small></div><div class="row gap wrap" style="margin:0">${btns}<div class="pips">${pips}</div></div></div>`;
+  }
+  // Press a feature's or item's button: pay what it costs, then heal, give Temporary HP, or say what it does.
+  function useFeature(name, itemId, oi) {
+    const c = C(), p = P(c), e = p.list.find(x => (itemId ? x.item && x.item.id == itemId : !x.item && x.name === name)); if (!e) return;
+    const d = e.def, it = e.item, opt = oi != null && d.options ? d.options[oi] : null, use = opt ? opt.use || {} : d.use || {}, ctx = e.ctx || p.ctx;
+    const label = opt ? `${e.name}: ${opt.name}` : e.name;
+    // the cost: an item's charges (or the item itself), the feature's own uses, or another resource (Focus Points)
+    const cost = opt ? (opt.free ? 0 : opt.cost) : use.cost ? use.cost.n : 1;
+    const pool = it ? (e.itemDef.charges ? { get left() { return e.itemDef.charges - (+it.used || 0); }, spend: n => { it.used = (+it.used || 0) + n; } } : null)
+      : (t => t && { get left() { return +t.max - (+t.used || 0); }, spend: n => { t.used = (+t.used || 0) + n; } })(tracked(c, use.cost && use.cost.res !== e.name ? use.cost.res : e.name));
+    if (pool && cost) { if (pool.left < cost) return toast(`<b>${esc(label)}</b>: nothing left to spend. It comes back on a rest.`); pool.spend(cost); }
+    if (it && (e.itemDef.use || {}).consumable) { it.qty = (+it.qty || 1) - 1; if (it.qty <= 0) c.inventory = c.inventory.filter(x => x !== it); }
+    const amount = (expr, what, apply) => {
+      const dice = String(typeof expr === 'number' ? expr : F.dice(expr, ctx));
+      if (!auto() && /d/.test(dice)) return `roll <b>${esc(dice)}</b> and add it with the ${what} button`;
+      const r = T.roll(dice); apply(r.total); return `<b>${r.total}</b> ${what === 'Heal' ? 'HP' : 'Temporary HP'} <span class="muted">(${esc(r.text)})</span>`;
+    };
+    const parts = [];
+    if (use.heal) parts.push(amount(use.heal, 'Heal', n => { if (+c.hp === 0) c.deathSaves = { successes: 0, failures: 0 }; T.applyHeal(c, n); }));
+    if (use.tempHp) parts.push(amount(use.tempHp, 'Temp', n => { c.tempHp = Math.max(+c.tempHp || 0, n); }));
+    if (use.cast) parts.push(`cast <b>${esc(use.cast)}</b>${use.dc ? ` (save DC ${use.dc})` : ''}`);
+    if (!use.heal && !use.tempHp && !opt && d.roll) { const dice = F.dice(d.roll, ctx); parts.push(auto() ? (r => `<b>${r.total}</b> <span class="muted">(${esc(r.text)})</span>`)(T.roll(dice)) : `roll <b>${esc(dice)}</b>`); }
+    const text = (opt && opt.text) || use.text || use.note || (!parts.length && d.text) || '';
+    const msg = `<b>${esc(label)}</b>${parts.length ? ': ' + parts.join(', ') : ''}${text ? `<br><span class="small">${esc(text)}</span>` : ''}`;
+    log(msg); toast(msg); render();
+  }
+  function toggleFeature(name) {
+    const c = C(), e = P(c).list.find(x => x.name === name); c.fxOn = c.fxOn || [];
+    if (isOn(c, name)) { c.fxOn = c.fxOn.filter(n => n !== name); log(`<b>${esc(name)}</b> ends.`); return render(); }
+    const cost = e && e.def.use && e.def.use.cost, t = tracked(c, cost ? cost.res : name), n = cost ? cost.n : 1;
+    if (t) { if (+t.max - (+t.used || 0) < n) return toast(`<b>${esc(name)}</b>: no uses left.`); t.used = (+t.used || 0) + n; }
+    c.fxOn.push(name);
+    const msg = `<b>${esc(name)}</b> is on. Its effects are counted in until you switch it off${e && e.def.toggle.endsOn === 'nextTurn' ? ' or end your turn' : ''}.`; log(msg); toast(msg); render();
   }
 
   // ---------- render ----------
   function render() {
     document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode)));
     document.querySelectorAll('nav.bottom button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === S.tab ? 'page' : 'false'));
-    ['sheet', 'fight', 'log'].forEach(t => { $('tab-' + t).hidden = S.tab !== t; });
-    if (S.tab === 'sheet') renderSheet();
-    if (S.tab === 'fight') renderFight();
-    if (S.tab === 'log') $('tab-log').innerHTML = `<div class="row"><h2>Log</h2><button class="ghost" data-act="clearLog">Clear</button></div>` +
-      (S.log.length ? `<ul class="log">${S.log.map(l => `<li>${l.text}</li>`).join('')}</ul>` : '<p class="muted">Rolls and damage show up here.</p>');
+    ['sheet', 'fight'].forEach(t => { $('tab-' + t).hidden = S.tab !== t; });
+    if (S.tab === 'sheet') renderSheet(); else renderFight();
     save();
   }
 
@@ -73,56 +150,43 @@
     </section>`;
   }
 
+  // ---------- Character page: who you are and what you carry ----------
+  function itemRow(c, it) {
+    const d = itemDef(it), magic = (d && !(d.use || {}).consumable) || /\+[1-3]\b/.test(it.name), off = it.equipped === false;
+    return `<div class="res wrap"><div><b>${esc(it.name)}</b>${+it.qty > 1 ? ` × ${esc(it.qty)}` : ''}${d ? ` <small class="muted">${esc(d.rarity || '')}${d.attune ? ' · needs attunement' : ''}</small>` : ''}
+        ${d && d.text ? `<details><summary class="small muted">What it does</summary><p class="small">${esc(d.text)}</p></details>` : ''}
+        ${d && d.type === 'weapon' ? `<div class="row gap" style="margin:4px 0 0"><input id="base-${it.id}" list="weaponList" value="${esc((d.weapon || {}).base || '')}" placeholder="Which weapon? e.g. Longsword" aria-label="Base weapon for ${esc(it.name)}"><button class="small" data-act="itemAttack" data-id="${it.id}">Add attack</button></div>` : ''}</div>
+      <div class="row gap" style="margin:0">${magic ? `<button class="small ${off ? 'ghost' : 'primary'}" data-act="equip" data-id="${it.id}" aria-pressed="${!off}">${off ? 'Stowed' : 'Equipped'}</button>` : ''}
+        ${d && d.attune ? `<button class="small ${it.attuned ? 'primary' : 'ghost'}" data-act="attune" data-id="${it.id}" aria-pressed="${!!it.attuned}">${it.attuned ? 'Attuned' : 'Attune'}</button>` : ''}
+        <button class="small ghost" data-act="itemDel" data-id="${it.id}" aria-label="Remove ${esc(it.name)}">✕</button></div></div>`;
+  }
   function renderSheet() {
-    const c = C(), pb = T.prof(c);
+    const c = C(), p = P(c);
     const sub = [c.race, c.className && `${c.className}${c.subClass ? ` (${c.subClass})` : ''}`, `Level ${T.level(c)}`].filter(Boolean).join(' · ');
     const features = (c.trackers || []).filter(t => !(+t.max > 0));
-    const resources = (c.trackers || []).filter(t => +t.max > 0);
-    const slots = Object.entries(c.spellSlots || {}).filter(([, s]) => +s.max > 0);
     $('tab-sheet').innerHTML = `
-      <section class="card hero"><div class="row"><div><h1>${esc(c.name || 'New hero')}</h1><p class="muted">${esc(sub)}</p></div><div class="row gap" style="margin:0"><button class="ghost small" data-act="levelUp">Level up</button><button class="ghost small" data-act="edit">Edit</button></div></div>
-        <div class="vitals">
-          <div><b>${esc(c.ac)}</b><span>AC</span></div>
-          <button data-act="init"><b>${T.sign(T.abilMod(c, 'dex'))}</b><span>Init</span></button>
-          <div><b>${esc(c.speed)}</b><span>Speed</span></div>
-          <div><b>+${pb}</b><span>Prof</span></div>
-        </div></section>
-      ${hpCard(c)}
-      <section class="card"><h2>Abilities <span class="muted small">tap: check · Save</span></h2><div class="abils">
-        ${T.ABILS.map(a => `<div class="abil"><button data-act="check" data-a="${a}"><span>${ABN[a]}</span><b>${T.sign(T.abilMod(c, a))}</b><small>${esc(c.stats[a])}</small></button>
-          <button class="save ${c.saves[a] ? 'prof' : ''}" data-act="save" data-a="${a}">Save ${T.sign(T.saveBonus(c, a))}</button></div>`).join('')}
+      <section class="card hero"><div class="row"><div><h1>${esc(c.name || 'New hero')}</h1><p class="muted">${esc(sub)}</p></div><div class="row gap" style="margin:0"><button class="ghost small" data-act="levelUp">Level up</button><button class="ghost small" data-act="edit">Edit</button></div></div></section>
+      <section class="card"><h2>Party</h2><div class="chips">${S.roster.map((h, i) => `<button class="chip ${i === S.active ? 'on' : ''}" data-act="hero" data-i="${i}" aria-pressed="${i === S.active}">${esc(h.char.name || 'New hero')}${h.char.sidekick ? ' (sidekick)' : ''}</button>`).join('')}</div>
+        <div class="row gap wrap"><button class="primary" data-act="newChar">New hero</button><button data-act="sidekick">Add sidekick</button>
+        <button class="ghost" data-act="export">Export</button><label class="button ghost">Import<input type="file" id="importFile" accept=".json" hidden></label>
+        <button class="ghost" data-act="packs">Content packs (${window.Packs.count()})</button>
+        <button class="ghost danger" data-act="removeHero">Remove ${esc(c.name || 'this hero')}</button></div></section>
+      <section class="card"><h2>Skills <span class="muted small">tap to roll</span></h2><div class="skills">
+        ${Object.keys(T.SKILLS).map(s => `<button data-act="skill" data-s="${s}" class="${c.expertise[s] ? 'exp' : c.skills[s] ? 'prof' : ''}"><span>${T.SKILL_NAMES[s]}${adv(p, 'skill_' + s).length ? ' ▲' : ''}</span><b>${T.sign(skillBonus(c, p, s))}</b></button>`).join('')}
       </div></section>
-      <section class="card"><details><summary><h2>Skills</h2></summary><div class="skills">
-        ${Object.keys(T.SKILLS).map(s => `<button data-act="skill" data-s="${s}" class="${c.expertise[s] ? 'exp' : c.skills[s] ? 'prof' : ''}"><span>${T.SKILL_NAMES[s]}</span><b>${T.sign(T.skillBonus(c, s))}</b></button>`).join('')}
-      </div></details></section>
-      <section class="card"><h2>Conditions</h2><div class="chips">
-        ${T.CONDITIONS.map(k => `<button class="chip ${c.conditions && c.conditions[k] ? 'on' : ''}" data-act="cond" data-k="${k}" aria-pressed="${!!(c.conditions && c.conditions[k])}">${k}</button>`).join('')}
-      </div></section>
-      ${resources.length ? `<section class="card"><h2>Uses</h2>${resources.map(t => `<div class="res"><div><b>${esc(t.name)}</b><small class="muted">${esc({ long: 'Long Rest', short: 'Short Rest', shortOne: '1 back on Short Rest' }[t.recharge] || '')}</small></div>
-        <div class="pips">${Array.from({ length: +t.max }, (_, i) => `<button class="pip ${i < (+t.max - (+t.used || 0)) ? 'on' : ''}" data-act="use" data-id="${t.id}" data-i="${i}" aria-label="${esc(t.name)} use ${i + 1}"></button>`).join('')}</div></div>`).join('')}</section>` : ''}
-      ${slots.length ? `<section class="card"><h2>Spell slots</h2>${slots.map(([lv, s]) => `<div class="res"><b>Level ${lv}</b><div class="pips">${Array.from({ length: +s.max }, (_, i) => `<button class="pip ${i < (+s.max - (+s.used || 0)) ? 'on' : ''}" data-act="slot" data-lv="${lv}" data-i="${i}" aria-label="Level ${lv} slot ${i + 1}"></button>`).join('')}</div></div>`).join('')}</section>` : ''}
-      ${(c.spells || []).length || ((c.build || c.sidekick) && c.spellAbility) ? `<section class="card"><div class="row"><h2>Spells</h2>${(c.build || c.sidekick) && c.spellAbility ? '<button class="ghost small" data-act="pickSpells">Choose spells</button>' : ''}</div>
-        ${c.spellAbility ? `<p class="small">Save DC <b>${8 + pb + T.abilMod(c, c.spellAbility)}</b> · Spell attack <b>${T.sign(pb + T.abilMod(c, c.spellAbility))}</b></p>` : ''}
-        ${(c.spells || []).map(sp => { const d = window.SRDEngine.findSpell && window.SRDEngine.findSpell(sp.name); return `<details class="spell"><summary><b>${esc(sp.name)}</b> <span class="muted small">${sp.level == 0 || sp.level === 'C' ? 'Cantrip' : 'Level ' + esc(sp.level)}</span></summary>
-          ${d ? `<p class="small muted">${esc(d.castTimeText || '')} · ${esc(d.range || '')} · ${esc(d.duration || '')}${d.concentration ? ' · Concentration' : ''}</p><p class="small">${esc(d.text || '')}</p>` : ''}
-          ${sp.damage ? `<button class="small" data-act="spellDmg" data-id="${sp.id}">${auto() ? 'Roll' : 'Dice:'} ${esc(sp.damage)}</button>` : ''}</details>`; }).join('')}</section>` : ''}
-      <section class="card"><details><summary><h2>Inventory</h2> <span class="muted small">${+((c.currency || {}).gp) || 0} GP</span></summary>
-        ${(c.inventory || []).map(it => `<div class="res"><span>${esc(it.name)}${+it.qty > 1 ? ` × ${esc(it.qty)}` : ''}</span><button class="small ghost" data-act="itemDel" data-id="${it.id}" aria-label="Remove ${esc(it.name)}">✕</button></div>`).join('')}
-        <div class="row gap"><input id="itemName" placeholder="Item" aria-label="Item name"><input id="itemQty" type="number" min="1" value="1" class="narrow" aria-label="Quantity"><button data-act="itemAdd">Add</button></div>
-        <label>Gold (GP)<input id="gp" type="number" min="0" value="${+((c.currency || {}).gp) || 0}"></label></details></section>
+      <section class="card"><div class="row"><h2>Inventory and magic items</h2><span class="muted small">${+((c.currency || {}).gp) || 0} GP</span></div>
+        <p class="muted small">Equip a magic item (and attune to it if it asks) and what it does is applied for you: AC, saves, attacks. Items with a use or charges get a button on the Play page. Attuned: ${p.attuned}/${p.attuneMax}.</p>
+        ${(c.inventory || []).map(it => itemRow(c, it)).join('')}
+        <div class="row gap"><input id="itemName" list="itemList" placeholder="Item, or pick a magic item" aria-label="Item name"><input id="itemQty" type="number" min="1" value="1" class="narrow" aria-label="Quantity"><button data-act="itemAdd">Add</button></div>
+        <datalist id="itemList">${Object.values(E.ITEMS || {}).map(d => `<option value="${esc(d.name)}">`).join('')}</datalist>
+        <datalist id="weaponList">${Object.keys(F.WEAPONS).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+        <label>Gold (GP)<input id="gp" type="number" min="0" value="${+((c.currency || {}).gp) || 0}"></label></section>
       <section class="card"><div class="row"><h2>Situational features</h2><button class="ghost small" data-act="addRider">Add</button></div>
         <p class="muted small">Things like Charger or Sneak Attack. They show up as options when you hit, and turn-limited ones reset when you tap End Turn.</p>
         ${HERO().riders.map(r => `<div class="res"><div><b>${esc(r.name)}</b> <small class="muted">${esc(r.appliesTo)} · ${esc({ turn: 'once a turn', short: 'once per Short Rest', long: 'once per Long Rest', none: 'no limit' }[r.limit])}${r.used ? ' · used' : ''}</small></div>
           <div class="row gap">${r.used ? `<button class="small ghost" data-act="riderReset" data-id="${r.id}">Reset</button>` : ''}<button class="small ghost" data-act="riderDel" data-id="${r.id}" aria-label="Remove ${esc(r.name)}">✕</button></div></div>`).join('') || '<p class="muted small">None yet.</p>'}
       </section>
-      ${features.length ? `<section class="card"><details><summary><h2>Features</h2></summary>${features.map(t => `<p><b>${esc(t.name)}</b> <span class="muted">${esc(t.desc || '')}</span></p>`).join('')}</details></section>` : ''}
-      <section class="card"><h2>Notes</h2><textarea id="notes" rows="4" aria-label="Notes">${esc(c.notes)}</textarea></section>
-      <section class="card row gap wrap"><button data-act="rest" data-kind="short">Short rest</button><button data-act="rest" data-kind="long">Long rest</button></section>
-      <section class="card"><h2>Party</h2><div class="chips">${S.roster.map((h, i) => `<button class="chip ${i === S.active ? 'on' : ''}" data-act="hero" data-i="${i}" aria-pressed="${i === S.active}">${esc(h.char.name || 'New hero')}${h.char.sidekick ? ' (sidekick)' : ''}</button>`).join('')}</div>
-        <div class="row gap wrap"><button class="primary" data-act="newChar">New hero</button><button data-act="sidekick">Add sidekick</button>
-        <button class="ghost" data-act="export">Export</button><label class="button ghost">Import<input type="file" id="importFile" accept=".json" hidden></label>
-        <button class="ghost" data-act="packs">Content packs (${window.Packs.count()})</button>
-        <button class="ghost danger" data-act="removeHero">Remove ${esc(c.name || 'this hero')}</button></div></section>`;
+      ${features.length ? `<section class="card"><details><summary><h2>Features</h2></summary>${features.map(t => `<p><b>${esc(t.name)}</b> <span class="muted">${esc(t.desc || '')}</span></p>`).join('')}</details></section>` : ''}`;
   }
 
   function enemyCard(e) {
@@ -146,67 +210,156 @@
     </article>`;
   }
 
+  // ---------- Play page: everything a fight needs, yours and theirs, then the story ----------
   function renderFight() {
-    const c = C();
+    const c = C(), p = P(c), pb = p.pb;
+    const slots = Object.entries(c.spellSlots || {}).filter(([, s]) => +s.max > 0);
+    const caster = (c.spells || []).length || ((c.build || c.sidekick) && c.spellAbility);
+    const defenses = [['Resist', p.resist], ['Immune', p.immune.concat(p.condImmune)]].filter(x => x[1].length).map(([l, v]) => `<b>${l}</b> ${esc(v.join(', '))}`).join(' · ');
+    const rows = actionRows(c, p), ab = spellAbil(c, p);
+    const attackRow = w => { const wp = wpOf(c, p, w); return `<button class="attack" data-act="attack" data-id="${w.id}"><b>${esc(w.name)}</b><span>${T.sign(toHit(c, w, wp))} to hit · ${esc(T.damageParts(c, w, [], wp).map(x => x.dice).join(' + '))} ${esc((wp || w).dmgType || '')}</span></button>`; };
     $('tab-fight').innerHTML = `
-      <section class="card row"><h2>Round ${S.round}</h2><button class="primary" data-act="endTurn">End turn</button></section>
-      <section class="card"><div class="row"><h2>Attacks</h2><button class="ghost small" data-act="edit">Edit</button></div>
-        ${(c.weapons || []).map(w => `<button class="attack" data-act="attack" data-id="${w.id}"><b>${esc(w.name)}</b><span>${T.sign(T.attackBonus(c, w))} to hit · ${esc(T.damageParts(c, w, [])[0].dice)} ${esc(w.dmgType || '')}</span></button>`).join('') || '<p class="muted">No weapons yet. Tap Edit to add one.</p>'}
+      <section class="card hero"><div class="row"><div><h1>${esc(c.name || 'New hero')}</h1><p class="muted">Round ${S.round}${S.roster.length > 1 ? ` · <span class="chips inline">${S.roster.map((h, i) => `<button class="chip ${i === S.active ? 'on' : ''}" data-act="hero" data-i="${i}" aria-pressed="${i === S.active}">${esc(h.char.name || 'New hero')}</button>`).join('')}</span>` : ''}</p></div><button class="primary" data-act="endTurn">End turn</button></div>
+        <div class="vitals">
+          <div title="${esc(p.acWhy.join(', '))}"><b>${p.ac}</b><span>AC</span></div>
+          <button data-act="init"><b>${T.sign(p.initBonus)}</b><span>Init</span></button>
+          <div><b>${p.speed} ft</b><span>Speed</span></div>
+          <div><b>+${pb}</b><span>Prof</span></div>
+        </div>
+        ${p.acWhy.length ? `<p class="small muted">AC includes ${esc(p.acWhy.join(', '))}</p>` : ''}${defenses ? `<p class="small">${defenses}</p>` : ''}</section>
+      ${!c.name && !c.className ? '<section class="card"><p>No hero yet. Make one on the Character page.</p><button class="primary" data-tab="sheet">Go to Character</button></section>' : ''}
+      ${hpCard(c)}
+      <section class="card"><div class="row"><h2>Attacks</h2><span class="row gap" style="margin:0">${p.attacks > 1 ? `<span class="pill">${p.attacks} per Attack action</span>` : ''}<button class="ghost small" data-act="edit">Edit</button></span></div>
+        ${(c.weapons || []).map(attackRow).join('') || '<p class="muted">No weapons yet. Tap Edit to add one.</p>'}
       </section>
+      ${caster ? `<section class="card"><div class="row"><h2>Spells</h2>${(c.build || c.sidekick) && c.spellAbility ? '<button class="ghost small" data-act="pickSpells">Choose spells</button>' : ''}</div>
+        <p class="small">Save DC <b>${8 + pb + p.mods[ab] + p.spellDC}</b> · Spell attack <b>${T.sign(pb + p.mods[ab])}</b></p>
+        ${slots.map(([lv, s]) => `<div class="res"><b>Level ${lv} slots</b><div class="pips">${Array.from({ length: +s.max }, (_, i) => `<button class="pip ${i < (+s.max - (+s.used || 0)) ? 'on' : ''}" data-act="slot" data-lv="${lv}" data-i="${i}" aria-label="Level ${lv} slot ${i + 1}"></button>`).join('')}</div></div>`).join('')}
+        ${(c.spells || []).map(sp => { const d = E.findSpell && E.findSpell(sp.name), lvl = d ? d.level : +sp.level || 0, sd = d ? T.spellDice(d, p.level, lvl) : { dice: sp.damage || '' };
+          return `<button class="attack" data-act="cast" data-id="${sp.id}"><b>${esc(sp.name)}</b><span>${lvl ? 'Level ' + lvl : 'Cantrip'}${d && d.attack ? ` · ${T.sign(pb + p.mods[ab])} to hit` : d && d.save ? ` · ${ABN[d.save]} save` : ''}${sd.dice ? ` · ${esc(sd.dice)} ${esc(sd.type || '')}` : ''}${d && d.concentration ? ' · Concentration' : ''}</span></button>`; }).join('')}
+      </section>` : ''}
+      ${rows.length ? `<section class="card"><h2>Features and items</h2>${rows.map(r => actionRow(c, p, r)).join('')}</section>` : ''}
       <section class="card"><h2>Enemies</h2>
         <div class="row gap"><input id="foeName" list="monsterList" placeholder="SRD monster or any name" aria-label="Enemy name"><input id="foeCount" type="number" min="1" max="12" value="1" aria-label="How many" class="narrow"><button data-act="foeAdd">Add</button></div>
         <datalist id="monsterList">${Object.values(MONSTERS).map(m => `<option value="${esc(m.name)}">`).join('')}</datalist>
         <p class="muted small">Custom enemy? Type a name, then set HP and AC: <input id="foeHP" type="number" placeholder="HP" class="narrow" aria-label="Custom HP"> <input id="foeAC" type="number" placeholder="AC" class="narrow" aria-label="Custom AC"></p>
       </section>
       ${S.enemies.map(enemyCard).join('')}
-      ${S.enemies.some(e => e.hp <= 0) ? '<button class="ghost wide" data-act="clearDown">Clear defeated</button>' : ''}`;
+      ${S.enemies.some(e => e.hp <= 0) ? '<button class="ghost wide" data-act="clearDown">Clear defeated</button>' : ''}
+      <section class="card"><h2>Abilities <span class="muted small">tap: check · Save · ▲ Advantage</span></h2><div class="abils">
+        ${T.ABILS.map(a => `<div class="abil"><button data-act="check" data-a="${a}"><span>${ABN[a]}${adv(p, 'check_' + a).length ? ' ▲' : ''}</span><b>${T.sign(p.mods[a])}</b><small>${esc(p.scores[a])}</small></button>
+          <button class="save ${p.saveProf.includes(a) ? 'prof' : ''}" data-act="save" data-a="${a}">Save ${T.sign(p.saveBonus(a))}${adv(p, 'save_' + a).length ? ' ▲' : ''}</button></div>`).join('')}
+      </div></section>
+      <section class="card"><h2>Conditions</h2><div class="chips">
+        ${T.CONDITIONS.map(k => `<button class="chip ${c.conditions && c.conditions[k] ? 'on' : ''}" data-act="cond" data-k="${k}" aria-pressed="${!!(c.conditions && c.conditions[k])}">${k}</button>`).join('')}
+      </div></section>
+      <section class="card row gap wrap"><button data-act="rest" data-kind="short">Short rest</button><button data-act="rest" data-kind="long">Long rest</button></section>
+      <section class="card"><h2>Story</h2><textarea id="notes" rows="5" placeholder="Write what happens. The rolls are kept below." aria-label="Story notes">${esc(c.notes)}</textarea>
+        <div class="row"><h3>Rolls</h3>${S.log.length ? '<button class="ghost small" data-act="clearLog">Clear</button>' : ''}</div>
+        ${S.log.length ? `<ul class="log">${S.log.slice(0, 6).map(l => `<li>${l.text}</li>`).join('')}</ul>${S.log.length > 6 ? `<details><summary class="small muted">Older rolls (${S.log.length - 6})</summary><ul class="log">${S.log.slice(6).map(l => `<li>${l.text}</li>`).join('')}</ul></details>` : ''}` : '<p class="muted small">Rolls and damage show up here.</p>'}
+      </section>`;
   }
 
-  // ---------- attack flow (dialog) ----------
-  let A = null; // { w, targetId, adv, outcome, picks }
+  // ---------- attack and spell flow (dialog) ----------
+  let A = null; // { w | sp, targetId, adv, outcome, picks, dmgDone, ... }
+  const targetNow = () => S.enemies.find(e => e.id == A.targetId);
+  const picksNow = () => (A.sp ? [] : A.picks.map(x => { const r = HERO().riders.find(y => y.id === x.id); return { id: x.id, name: r.name, ...r.options[x.i] }; }));
   function openAttack(w) {
-    A = { w, targetId: (S.enemies.find(e => e.hp > 0) || {}).id || '', adv: 'normal', outcome: null, picks: [], dmgDone: false };
+    const c = C(), p = P(c), wp = wpOf(c, p, w), why = wp ? adv(p, 'attack_' + wp.ability, 'attack_any') : [];
+    A = { w, targetId: (S.enemies.find(e => e.hp > 0) || {}).id || '', adv: why.length ? 'adv' : 'normal', why, outcome: null, picks: [], dmgDone: false };
     renderAttack(); $('dlg').showModal();
   }
-  function renderAttack() {
-    const c = C(), w = A.w, bonus = T.attackBonus(c, w), target = S.enemies.find(e => e.id == A.targetId);
-    const live = S.enemies.filter(e => e.hp > 0);
-    let h = `<h2>${esc(w.name)}</h2>
-      <label>Target <select id="atkTarget">${live.map(e => `<option value="${e.id}" ${e.id == A.targetId ? 'selected' : ''}>${esc(e.name)} (AC ${esc(e.ac)}, ${e.hp} HP)</option>`).join('')}<option value="" ${!target ? 'selected' : ''}>No target</option></select></label>`;
-    if (!A.outcome) {
-      h += `<div class="seg" role="group" aria-label="Advantage">${['dis', 'normal', 'adv'].map(v => `<button data-act="adv" data-v="${v}" aria-pressed="${A.adv === v}">${{ dis: 'Disadvantage', normal: 'Normal', adv: 'Advantage' }[v]}</button>`).join('')}</div>`;
-      h += auto() ? `<button class="primary wide" data-act="atkRoll">Roll attack (d20 ${T.sign(bonus)})</button>`
-        : `<p class="instr">Roll <b>${A.adv === 'normal' ? 'd20' : '2d20, keep ' + (A.adv === 'adv' ? 'higher' : 'lower')} ${T.sign(bonus)}</b>${target ? ` vs AC ${esc(target.ac)}` : ''}</p>
-           <div class="row gap"><button class="danger" data-act="atkSet" data-v="miss">Miss</button><button class="primary" data-act="atkSet" data-v="hit">Hit</button><button data-act="atkSet" data-v="crit">Crit (nat 20)</button></div>`;
-    } else {
-      h += `<p class="result">${A.rollText || ''} <b class="${A.outcome}">${{ hit: 'Hit!', crit: 'Critical hit!', miss: 'Miss', 'hit?': 'Hit?' }[A.outcome]}</b></p>`;
-      if (A.outcome === 'hit?') h += `<div class="row gap"><button class="danger" data-act="atkSet" data-v="miss">It missed</button><button class="primary" data-act="atkSet" data-v="hit">It hit</button></div>`;
-      else if (A.outcome !== 'miss' && !A.dmgDone) h += damageStep(c, w, target);
+  function openCast(sp) {
+    const c = C(), def = (E.findSpell && E.findSpell(sp.name)) || null, lvl = def ? def.level : +sp.level || 0;
+    const slots = lvl ? Object.entries(c.spellSlots || {}).filter(([n, s]) => +n >= lvl && s.max - s.used > 0).map(([n]) => +n) : [];
+    const why = adv(P(c), 'attack_spell');
+    A = { sp, def, lvl, slots, slot: slots[0] || 0, ally: S.active, hit: 1, targetId: (S.enemies.find(e => e.hp > 0) || {}).id || '', adv: why.length ? 'adv' : 'normal', why, outcome: null, picks: [], dmgDone: false };
+    renderAttack(); $('dlg').showModal();
+  }
+  // What the open dialog attacks with: its name, attack bonus, damage dice and (for a spell) how it resolves.
+  function atkNow() {
+    const c = C(), p = P(c), t = targetNow(), m = t && t.key && MONSTERS[t.key];
+    if (A.sp) {
+      const ab = spellAbil(c, p), d = A.def;
+      const sd = d ? T.spellDice(d, p.level, A.slot || A.lvl) : { dice: (String(A.sp.damage || '').match(/[\dd+\-\s]+/i) || [''])[0].trim(), type: '', hits: 1 };
+      if (d && d.heal && d.heal.addMod && p.mods[ab]) sd.dice += T.sign(p.mods[ab]);
+      const kind = !sd.dice && !(d && (d.attack || d.save)) ? 'util' : !d ? 'auto' : d.heal ? 'heal' : d.attack ? 'attack' : d.save ? 'save' : 'auto';
+      return { name: A.sp.name, bonus: p.pb + p.mods[ab], dc: 8 + p.pb + p.mods[ab] + p.spellDC, parts: sd.dice ? [{ label: A.sp.name, dice: sd.dice }] : [], type: sd.type, crit: 20, kind, hits: sd.hits, m };
     }
-    h += `<div class="row end"><button class="ghost" data-act="close">${A.dmgDone || A.outcome === 'miss' ? 'Done' : 'Cancel'}</button></div>`;
+    const wp = wpOf(c, p, A.w);
+    // extra damage against one kind of creature (Dragon Slayer) only counts against that kind
+    const fits = wp && { ...wp, extraDamage: wp.extraDamage.filter(x => !x.vs || (m && x.vs.some(v => String(m.type).toLowerCase().includes(v)))) };
+    return { name: A.w.name, bonus: toHit(c, A.w, wp), parts: T.damageParts(c, A.w, picksNow(), fits), type: (wp || A.w).dmgType || '', crit: p.critRange, kind: 'attack', hits: 1, why: wp ? wp.why.concat(wp.dmgWhy) : [], m };
+  }
+  // A spell's slot is spent the moment you commit to casting it.
+  function pay() {
+    if (!A.sp || A.paid) return; A.paid = true;
+    if (A.slot) C().spellSlots[A.slot].used++;
+    log(`Casts <b>${esc(A.sp.name)}</b>${A.slot ? ` with a level ${A.slot} slot` : ''}${A.def && A.def.concentration ? ' (Concentration)' : ''}.`);
+  }
+  function renderAttack() {
+    const c = C(), n = atkNow(), target = targetNow(), d = A.def;
+    const live = S.enemies.filter(e => e.hp > 0);
+    let h = `<h2>${esc(n.name)}</h2>`;
+    if (A.sp && d) h += `<p class="small muted">${esc(d.castTimeText || '')} · ${esc(d.range || '')} · ${esc(d.duration || '')}${d.concentration ? ' · Concentration' : ''}</p>`;
+    if (n.kind === 'heal') h += `<label>Who is healed <select id="castAlly">${S.roster.map((x, i) => `<option value="${i}" ${i == A.ally ? 'selected' : ''}>${esc(x.char.name || 'Hero')} (${esc(x.char.hp)}/${esc(x.char.maxHp)} HP)</option>`).join('')}</select></label>`;
+    else if (n.kind !== 'util') h += `<label>Target <select id="atkTarget">${live.map(e => `<option value="${e.id}" ${e.id == A.targetId ? 'selected' : ''}>${esc(e.name)} (AC ${esc(e.ac)}, ${e.hp} HP)</option>`).join('')}<option value="" ${!target ? 'selected' : ''}>No target</option></select></label>`;
+    if (A.sp && A.lvl && !A.paid) h += `<label>Spell slot <select id="castSlot">${A.slots.map(l => `<option value="${l}" ${l === A.slot ? 'selected' : ''}>Level ${l} (${c.spellSlots[l].max - c.spellSlots[l].used} left)</option>`).join('')}<option value="0" ${!A.slot ? 'selected' : ''}>${A.slots.length ? 'No slot (ritual, item, free casting)' : 'No slots left: cast without one'}</option></select></label>`;
+    if (n.hits > 1) h += `<p class="small">${A.hit} of ${n.hits}: each one is its own attack roll.</p>`;
+    const noDmg = !n.parts.length, landed = ['hit', 'crit', 'fail'].includes(A.outcome) || (A.outcome === 'saved' && d && d.saveHalf && !noDmg);
+    const done = A.dmgDone || (A.outcome && A.outcome !== 'hit?' && (!landed || noDmg));
+    if (n.kind === 'util') { h += A.paid ? '<p class="result"><b class="hit">Cast.</b></p>' : '<button class="primary wide" data-act="castNow">Cast</button>'; }
+    else if (n.kind === 'heal' || n.kind === 'auto') { if (!A.dmgDone) h += damageStep(c, n, target); }
+    else if (!A.outcome && n.kind === 'save') {
+      h += `<p class="instr">The target makes a <b>${ABN[d.save]} save against DC ${n.dc}</b>${d.saveHalf ? ' (half damage if it saves)' : ''}.</p>
+        ${auto() && n.m ? '<button class="primary wide" data-act="saveRoll">Roll its save</button>' : ''}
+        <div class="row gap"><button class="primary" data-act="atkSet" data-v="fail">It failed</button><button class="danger" data-act="atkSet" data-v="saved">It saved</button></div>`;
+    } else if (!A.outcome) {
+      h += `<div class="seg" role="group" aria-label="Advantage">${['dis', 'normal', 'adv'].map(v => `<button data-act="adv" data-v="${v}" aria-pressed="${A.adv === v}">${{ dis: 'Disadvantage', normal: 'Normal', adv: 'Advantage' }[v]}</button>`).join('')}</div>`;
+      if (A.why.length) h += `<p class="small muted">Advantage from ${esc(A.why.join(', '))}</p>`;
+      h += auto() ? `<button class="primary wide" data-act="atkRoll">Roll attack (d20 ${T.sign(n.bonus)})</button>`
+        : `<p class="instr">Roll <b>${A.adv === 'normal' ? 'd20' : '2d20, keep ' + (A.adv === 'adv' ? 'higher' : 'lower')} ${T.sign(n.bonus)}</b>${target ? ` vs AC ${esc(target.ac)}` : ''}</p>
+           <div class="row gap"><button class="danger" data-act="atkSet" data-v="miss">Miss</button><button class="primary" data-act="atkSet" data-v="hit">Hit</button><button data-act="atkSet" data-v="crit">Crit (nat ${n.crit < 20 ? n.crit + '-' : ''}20)</button></div>`;
+      if (n.why && n.why.length) h += `<p class="small muted">Counted in: ${esc(n.why.join(', '))}</p>`;
+    } else {
+      h += `<p class="result">${A.rollText || ''} <b class="${A.outcome}">${{ hit: 'Hit!', crit: 'Critical hit!', miss: 'Miss', 'hit?': 'Hit?', fail: 'Failed the save', saved: 'Saved' }[A.outcome]}</b></p>`;
+      if (A.outcome === 'hit?') h += `<div class="row gap"><button class="danger" data-act="atkSet" data-v="miss">It missed</button><button class="primary" data-act="atkSet" data-v="hit">It hit</button></div>`;
+      else if (landed && noDmg) h += `<p class="small">${esc(d && d.condition ? `The target is ${d.condition}.` : 'It takes effect.')}</p>`;
+      else if (!done) h += damageStep(c, n, target);
+    }
+    if (A.dmgDone && n.kind !== 'attack' && n.kind !== 'save') h += `<p class="result">${A.rollText || ''}</p>`;
+    if (done && A.hit < n.hits) h += `<button class="primary wide" data-act="nextHit">Next one (${A.hit + 1} of ${n.hits})</button>`;
+    if (A.sp && d) h += `${d.area && A.dmgDone ? '<p class="small muted">Area spell: give the same damage to the others it caught with their Damage box.</p>' : ''}<details><summary class="small muted">Spell text</summary><p class="small">${esc(d.text || '')}</p></details>`;
+    h += `<div class="row end"><button class="ghost" data-act="close">${done || A.paid ? 'Done' : 'Cancel'}</button></div>`;
     $('dlgBody').innerHTML = h;
   }
-  function damageStep(c, w, target) {
-    const riders = T.ridersFor(HERO().riders, w);
+  function damageStep(c, n, target) {
+    const heal = n.kind === 'heal', crit = A.outcome === 'crit', half = A.outcome === 'saved';
+    const riders = A.sp ? [] : T.ridersFor(HERO().riders, A.w);
     let h = riders.length ? `<h3>On this hit…</h3>` + riders.map(r => `<fieldset class="rider"><legend>${esc(r.name)}</legend><p class="small muted">${esc(r.ask)}</p><div class="chips">
-      ${r.options.map((o, i) => `<button class="chip ${A.picks.some(p => p.id === r.id && p.i === i) ? 'on' : ''}" data-act="pick" data-id="${r.id}" data-i="${i}">${esc(o.label.replace(/HALFLVL|PB/g, t => t === 'PB' ? T.prof(c) : Math.ceil(T.level(c) / 2)))}</button>`).join('')}
+      ${r.options.map((o, i) => `<button class="chip ${A.picks.some(x => x.id === r.id && x.i === i) ? 'on' : ''}" data-act="pick" data-id="${r.id}" data-i="${i}">${esc(o.label.replace(/HALFLVL|PB/g, t => t === 'PB' ? T.prof(c) : Math.ceil(T.level(c) / 2)))}</button>`).join('')}
       </div></fieldset>`).join('') : '';
-    const picks = A.picks.map(p => { const r = HERO().riders.find(x => x.id === p.id); return { id: p.id, name: r.name, ...r.options[p.i] }; });
-    const parts = T.damageParts(c, w, picks);
-    const crit = A.outcome === 'crit';
-    if (auto()) h += `<button class="primary wide" data-act="dmgRoll">Roll damage${target ? ` on ${esc(target.name)}` : ''}</button>`;
-    else h += `<p class="instr">Roll <b>${parts.map(p => `${T.diceLabel(p.dice, crit)}`).join(' + ')}</b>${parts.length > 1 ? ` <span class="small muted">(${parts.map(p => esc(p.label)).join(' + ')})</span>` : ''}${crit ? ' <span class="small">(dice doubled for the crit)</span>' : ''}</p>
-      <div class="row gap"><input type="number" id="dmgIn" inputmode="numeric" min="0" placeholder="Total damage" aria-label="Damage you rolled"><button class="primary" data-act="dmgEnter">Apply${target ? ` to ${esc(target.name)}` : ''}</button></div>`;
+    const who = heal ? (S.roster[A.ally] || HERO()).char.name || 'hero' : target && target.name;
+    if (auto()) h += `<button class="primary wide" data-act="dmgRoll">Roll ${heal ? 'healing' : 'damage'}${who ? ` ${heal ? 'for' : 'on'} ${esc(who)}` : ''} (${n.parts.map(x => T.diceLabel(x.dice, crit)).join(' + ')})</button>`;
+    else h += `<p class="instr">Roll <b>${n.parts.map(x => `${T.diceLabel(x.dice, crit)}`).join(' + ')}</b>${n.parts.length > 1 ? ` <span class="small muted">(${n.parts.map(x => esc(x.label)).join(' + ')})</span>` : ''}${crit ? ' <span class="small">(dice doubled for the crit)</span>' : ''}${half ? ' <span class="small">(type the full roll: it is halved for you)</span>' : ''}</p>
+      <div class="row gap"><input type="number" id="dmgIn" inputmode="numeric" min="0" placeholder="Total ${heal ? 'healing' : 'damage'}" aria-label="${heal ? 'Healing' : 'Damage'} you rolled"><button class="primary" data-act="dmgEnter">Apply${who ? ` to ${esc(who)}` : ''}</button></div>`;
     return h;
   }
   function finishDamage(total, text) {
-    const target = S.enemies.find(e => e.id == A.targetId);
-    const picks = A.picks.map(p => { const r = HERO().riders.find(x => x.id === p.id); return { id: p.id, name: r.name, ...r.options[p.i] }; });
-    T.spendRiders(HERO().riders, picks);
-    const notes = picks.filter(p => p.note).map(p => `${p.name}: ${p.note}`);
-    let msg = `<b>${esc(A.w.name)}</b> ${A.outcome === 'crit' ? 'crits' : 'hits'}${target ? ` ${esc(target.name)}` : ''} for <b>${total}</b> ${esc(A.w.dmgType || '')} ${text ? `<span class="muted">(${text})</span>` : ''}`;
-    if (target) { T.applyDamage(target, total); msg += ` → ${target.hp}/${target.maxHp} HP${target.hp <= 0 ? ' <b>Down!</b>' : ''}`; }
-    if (notes.length) msg += `<br>${notes.map(esc).join('<br>')}`;
+    pay();
+    const n = atkNow(), target = targetNow(), picks = picksNow(), note = text ? ` <span class="muted">(${text})</span>` : '';
+    let msg;
+    if (n.kind === 'heal') {
+      const ch = (S.roster[A.ally] || HERO()).char; if (+ch.hp === 0) ch.deathSaves = { successes: 0, failures: 0 };
+      T.applyHeal(ch, total); msg = `<b>${esc(n.name)}</b> heals ${esc(ch.name || 'hero')} for <b>${total}</b>${note} → ${ch.hp}/${ch.maxHp} HP`;
+    } else {
+      if (A.outcome === 'saved') total = Math.floor(total / 2);
+      T.spendRiders(HERO().riders, picks);
+      const notes = picks.filter(x => x.note).map(x => `${x.name}: ${x.note}`);
+      msg = `<b>${esc(n.name)}</b> ${A.outcome === 'crit' ? 'crits' : 'hits'}${target ? ` ${esc(target.name)}` : ''} for <b>${total}</b> ${esc(n.type)}${A.outcome === 'saved' ? ' (saved: half)' : ''}${note}`;
+      if (target) { T.applyDamage(target, total); msg += ` → ${target.hp}/${target.maxHp} HP${target.hp <= 0 ? ' <b>Down!</b>' : ''}`; }
+      if (notes.length) msg += `<br>${notes.map(esc).join('<br>')}`;
+    }
     log(msg); toast(msg); A.dmgDone = true; A.rollText = msg; renderAttack(); render();
   }
 
@@ -275,7 +428,7 @@
     const h = { char: { ...blankChar(), ...sheet }, riders: [] };
     if (blank) S.roster[0] = h; else S.roster.push(h);
     S.active = S.roster.indexOf(h); (riders || []).forEach(addRider);
-    S.tab = 'sheet'; toast(`<b>${esc(sheet.name || 'Your hero')}</b> is ready.`); render();
+    S.tab = 'fight'; toast(`<b>${esc(sheet.name || 'Your hero')}</b> is ready.`); render();
   }
   const addRider = r => { HERO().riders.push({ id: uid(), used: false, ...JSON.parse(JSON.stringify(r)) }); };
 
@@ -315,6 +468,8 @@
       c.hp = c.maxHp; c.tempHp = 0; c.deathSaves = { successes: 0, failures: 0 };
       Object.values(c.spellSlots || {}).forEach(s => { s.used = 0; });
     }
+    c.fxOn = [];
+    (c.inventory || []).forEach(it => { const rc = (itemDef(it) || {}).recharge; if (rc === 'short' || (kind === 'long' && rc !== 'never')) it.used = 0; });   // shortcut: all charges come back at dawn, roll "1d6+1" style recharges yourself with the pips
     T.resetRiders(HERO().riders, kind);
     log(`<b>${kind === 'long' ? 'Long' : 'Short'} rest.</b>${kind === 'short' ? ' Spend Hit Dice by healing with the HP box.' : ''}`);
     toast(`${kind === 'long' ? 'Long' : 'Short'} rest done.`);
@@ -357,18 +512,29 @@
           if (n === 20) { c.hp = 1; c.deathSaves = { successes: 0, failures: 0 }; } else if (n === 1) ds.failures = Math.min(3, ds.failures + 2); else if (n >= 10) ds.successes = Math.min(3, ds.successes + 1); else ds.failures = Math.min(3, ds.failures + 1);
           const m = `Death save: <b>${n}</b>${n === 20 ? ' — back up with 1 HP!' : ''}`; log(m); toast(m); }
         break;
-      case 'init': return d20Test('Initiative', T.abilMod(c, 'dex'));
-      case 'check': return d20Test(`${ABN[b.dataset.a]} check`, T.abilMod(c, b.dataset.a));
-      case 'save': return d20Test(`${ABN[b.dataset.a]} save`, T.saveBonus(c, b.dataset.a));
-      case 'skill': return d20Test(T.SKILL_NAMES[b.dataset.s], T.skillBonus(c, b.dataset.s));
+      case 'init': { const p = P(c); return d20Test('Initiative', p.initBonus, adv(p, 'initiative')); }
+      case 'check': { const p = P(c); return d20Test(`${ABN[b.dataset.a]} check`, p.mods[b.dataset.a], adv(p, 'check_' + b.dataset.a)); }
+      case 'save': { const p = P(c); return d20Test(`${ABN[b.dataset.a]} save`, p.saveBonus(b.dataset.a), adv(p, 'save_' + b.dataset.a)); }
+      case 'skill': { const p = P(c), k = b.dataset.s; return d20Test(T.SKILL_NAMES[k], skillBonus(c, p, k), adv(p, 'skill_' + k, 'check_' + T.SKILLS[k])); }
+      case 'toggle': return toggleFeature(b.dataset.n);
+      case 'feat': return useFeature(b.dataset.n, id, b.dataset.o);
+      case 'charge': { const it = c.inventory.find(x => x.id == id), max = itemDef(it).charges, left = max - (+it.used || 0); it.used = +b.dataset.i < left ? max - +b.dataset.i : max - +b.dataset.i - 1; break; }
+      case 'equip': { const it = c.inventory.find(x => x.id == id); it.equipped = it.equipped === false; if (!it.equipped) it.attuned = false; break; }
+      case 'attune': {
+        const it = c.inventory.find(x => x.id == id), p = P(c);
+        if (!it.attuned && p.attuned >= p.attuneMax) return toast(`You can be attuned to ${p.attuneMax} items at once. End one first.`);
+        it.attuned = !it.attuned; if (it.attuned) it.equipped = true; break;
+      }
+      case 'itemAttack': {
+        const it = c.inventory.find(x => x.id == id), d = itemDef(it), base = $('base-' + id).value.trim(), wi = F.WEAPONS[base];
+        if (!wi) { toast('Pick the kind of weapon it is from the list, such as Longsword.'); return $('base-' + id).focus(); }
+        const name = (d.weapon || {}).base || d.name.includes(base) ? d.name : `${d.name} ${base}`, ranged = wi.range !== 'melee';   // the engine finds the item by its name inside the weapon's
+        (c.weapons = c.weapons || []).push({ id: uid(), name, ability: ranged ? 'dex' : 'str', dmgDice: wi.dice, dmgType: wi.type, isProf: true, range: ranged ? 'ranged' : 'melee' });
+        toast(`<b>${esc(name)}</b> is now an attack on the Play page.`); break;
+      }
       case 'cond': c.conditions = c.conditions || {}; c.conditions[b.dataset.k] = !c.conditions[b.dataset.k]; break;
       case 'use': { const t = c.trackers.find(x => x.id == id); const left = +t.max - (+t.used || 0); t.used = +b.dataset.i < left ? +t.max - +b.dataset.i : +t.max - +b.dataset.i - 1; break; }
       case 'slot': { const s = c.spellSlots[b.dataset.lv]; const left = s.max - s.used; s.used = +b.dataset.i < left ? s.max - +b.dataset.i : s.max - +b.dataset.i - 1; break; }
-      case 'spellDmg': {
-        const sp = c.spells.find(x => x.id == id); const dice = String(sp.damage).match(/[\dd+\-\s]+/i);
-        if (!auto() || !dice) return toast(`<b>${esc(sp.name)}</b>: roll <b>${esc(sp.damage)}</b>`);
-        const r = T.roll(dice[0]); const m = `<b>${esc(sp.name)}</b>: ${r.total} <span class="muted">(${r.text})</span>`; log(m); toast(m); break;
-      }
       case 'rest': rest(b.dataset.kind); break;
       case 'export': return exportSave();
       case 'newChar': return window.Creator.open(addHero);
@@ -382,7 +548,11 @@
       case 'hero': S.active = +b.dataset.i; window.scrollTo(0, 0); break;
       case 'removeHero': if (!confirm(`Remove ${c.name || 'this hero'}? Export first if you want to keep a copy.`)) return;
         S.roster.splice(S.active, 1); if (!S.roster.length) S.roster.push({ char: blankChar(), riders: [] }); S.active = 0; break;
-      case 'itemAdd': { const n = $('itemName').value.trim(); if (!n) return $('itemName').focus(); (c.inventory = c.inventory || []).push({ id: uid(), name: n, qty: Math.max(1, +$('itemQty').value || 1) }); break; }
+      case 'itemAdd': {
+        const n = $('itemName').value.trim(); if (!n) return $('itemName').focus();
+        const it = { id: uid(), name: n, qty: Math.max(1, +$('itemQty').value || 1) }; (c.inventory = c.inventory || []).push(it);
+        if ((itemDef(it) || {}).attune) toast(`<b>${esc(n)}</b> needs attunement: tap Attune to switch it on.`); break;
+      }
       case 'itemDel': c.inventory = c.inventory.filter(it => it.id != id); break;
       case 'addRider': return openRider();
       case 'riderPreset': addRider(T.RIDER_PRESETS[+b.dataset.i]); $('dlg').close(); toast(`Added <b>${esc(T.RIDER_PRESETS[+b.dataset.i].name)}</b>.`); break;
@@ -396,24 +566,34 @@
       }
       case 'riderDel': HERO().riders = HERO().riders.filter(r => r.id != id); break;
       case 'riderReset': HERO().riders.find(r => r.id == id).used = false; break;
-      case 'endTurn': T.resetRiders(HERO().riders, 'turn'); S.round++; log(`<b>End of turn.</b> Round ${S.round}.`); toast('Turn over: once-a-turn features are ready again.'); break;
+      case 'endTurn': T.resetRiders(HERO().riders, 'turn'); S.round++;
+        { const p = P(c); c.fxOn = (c.fxOn || []).filter(n => ((p.list.find(e => e.name === n) || { def: {} }).def.toggle || {}).endsOn !== 'nextTurn'); } log(`<b>End of turn.</b> Round ${S.round}.`); toast('Turn over: once-a-turn features are ready again.'); break;
       case 'attack': return openAttack(c.weapons.find(w => w.id == id));
-      case 'adv': A.adv = b.dataset.v; return renderAttack();
-      case 'atkRoll': {
-        const bonus = T.attackBonus(c, A.w), r = T.rollD20(bonus, A.adv), t = S.enemies.find(e => e.id == A.targetId);
-        A.outcome = T.attackOutcome(r.nat, r.total, t ? t.ac : null);
-        A.rollText = `Attack <b>${r.total}</b> <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(bonus)})</span>`;
-        log(`<b>${esc(A.w.name)}</b>${t ? ` vs ${esc(t.name)}` : ''}: ${A.rollText} ${A.outcome}`);
+      case 'cast': return openCast(c.spells.find(x => x.id == id));
+      case 'castNow': pay(); toast(`<b>${esc(A.sp.name)}</b> is cast.`); return renderAttack();
+      case 'nextHit': A.hit++; A.outcome = null; A.dmgDone = false; A.rollText = ''; return renderAttack();
+      case 'saveRoll': {
+        pay(); const n = atkNow(), ab = A.def.save, bonus = (n.m.saves || {})[ab] != null ? n.m.saves[ab] : T.mod(n.m.abilities[ab]), r = T.rollD20(bonus);
+        A.outcome = r.total >= n.dc ? 'saved' : 'fail';
+        A.rollText = `${ABN[ab]} save <b>${r.total}</b> <span class="muted">(d20 ${r.nat} ${T.sign(bonus)}) vs DC ${n.dc}</span>`;
+        log(`<b>${esc(n.name)}</b> on ${esc(targetNow().name)}: ${A.rollText} ${A.outcome === 'saved' ? 'saved' : 'failed'}`);
         return renderAttack();
       }
-      case 'atkSet': A.outcome = b.dataset.v; if (A.outcome === 'miss') log(`<b>${esc(A.w.name)}</b> misses.`); return renderAttack();
+      case 'adv': A.adv = b.dataset.v; return renderAttack();
+      case 'atkRoll': {
+        pay(); const n = atkNow(), bonus = n.bonus, r = T.rollD20(bonus, A.adv), t = targetNow();
+        A.outcome = T.attackOutcome(r.nat, r.total, t ? t.ac : null, n.crit);
+        A.rollText = `Attack <b>${r.total}</b> <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(bonus)})</span>`;
+        log(`<b>${esc(n.name)}</b>${t ? ` vs ${esc(t.name)}` : ''}: ${A.rollText} ${A.outcome}`);
+        return renderAttack();
+      }
+      case 'atkSet': pay(); A.outcome = b.dataset.v; if (A.outcome === 'miss') log(`<b>${esc((A.w || A.sp).name)}</b> misses.`); return renderAttack();
       case 'pick': {
         const i = +b.dataset.i, had = A.picks.some(p => p.id == id && p.i === i);
         A.picks = A.picks.filter(p => p.id != id); if (!had) A.picks.push({ id: +id, i }); return renderAttack();
       }
       case 'dmgRoll': {
-        const picks = A.picks.map(p => { const r = HERO().riders.find(x => x.id === p.id); return { name: r.name, ...r.options[p.i] }; });
-        const rolls = T.damageParts(c, A.w, picks).map(p => ({ ...T.roll(p.dice, { crit: A.outcome === 'crit' }), label: p.label }));
+        const rolls = atkNow().parts.map(x => ({ ...T.roll(x.dice, { crit: A.outcome === 'crit' }), label: x.label }));
         return finishDamage(rolls.reduce((s, r) => s + r.total, 0), rolls.map(r => `${esc(r.label)} ${r.text}`).join('; '));
       }
       case 'dmgEnter': { const n = parseInt($('dmgIn').value, 10); if (isNaN(n)) return $('dmgIn').focus(); return finishDamage(Math.max(0, n), 'rolled by you'); }
@@ -447,6 +627,8 @@
     else if (t.id === 'gp') { (C().currency = C().currency || {}).gp = Math.max(0, +t.value || 0); render(); }
     else if (t.dataset && t.dataset.act === 'foeNotes') { const e = S.enemies.find(x => x.id == t.dataset.id); if (e) { e.notes = t.value; save(); } }
     else if (t.id === 'atkTarget') { A.targetId = t.value; renderAttack(); }
+    else if (t.id === 'castSlot') { A.slot = +t.value; renderAttack(); }
+    else if (t.id === 'castAlly') { A.ally = +t.value; renderAttack(); }
     else if (t.id === 'importFile' && t.files[0]) importSave(t.files[0]);
   });
   $('dlg').addEventListener('close', () => { A = null; $('dlgBody').innerHTML = ''; render(); });

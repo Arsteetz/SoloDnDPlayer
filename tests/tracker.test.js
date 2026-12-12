@@ -32,4 +32,14 @@ const m = globalThis.SRDEngine.MONSTERS.wolf; const e = T.makeEnemy({ ...m, key:
 assert.equal(e.maxHp, m.hp); assert.equal(e.ac, m.ac);
 T.applyDamage(e, 5); assert.equal(e.hp, m.hp - 5); T.applyDamage(e, 999); assert.equal(e.hp, 0); T.applyHeal(e, 999); assert.equal(e.hp, m.hp);
 const hero = { hp: 10, maxHp: 10, tempHp: 4 }; T.applyDamage(hero, 6); assert.deepEqual([hero.hp, hero.tempHp], [8, 0]);
+
+// Spells: cantrips grow with level, a higher slot adds dice, darts and rays multiply; a wider crit range crits.
+assert.equal(T.times('1d4+1', 3), '3d4+3');
+assert.deepEqual(T.spellDice({ level: 0, damage: [{ dice: '1d10', type: 'Fire' }], cantripScale: true }, 5), { dice: '2d10', type: 'Fire', hits: 1 });
+assert.equal(T.spellDice({ level: 3, damage: [{ dice: '8d6', type: 'Fire' }], upcast: { dice: '1d6', per: 1 } }, 9, 5).dice, '8d6+2d6');
+assert.equal(T.spellDice({ level: 1, damage: [{ dice: '1d4+1', type: 'Force' }], darts: 3, upcast: { darts: 1 } }, 3, 2).dice, '4d4+4');
+assert.equal(T.spellDice({ level: 0, damage: [{ dice: '1d10', type: 'Force' }], cantripBeams: true }, 11).hits, 3);
+assert.equal(T.spellDice({ level: 1, heal: { dice: '2d8', addMod: true }, upcast: { dice: '2d8', per: 1 } }, 1, 1).type, 'healing');
+assert.equal(T.attackOutcome(19, 21, 30, 19), 'crit');
+assert.deepEqual(T.damageParts(c, sword, [], { dmgDice: '1d8', dmgBonus: 5, extraDamage: [{ dice: '2d6', from: 'Flame Tongue' }] }).map(p => p.dice), ['1d8+5', '2d6']);
 console.log('tracker tests passed');

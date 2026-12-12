@@ -1,7 +1,7 @@
 // Builds the tracker's pack bundle from the desktop app's pack files: keeps only the sections the mobile tracker reads.
 // Usage: node tools/make-bundle.js <path to SoloPlay/modules> [out file]. The bundle holds book content: keep it off GitHub.
 const vm = require('vm'), fs = require('fs'), path = require('path'), R = path.join(__dirname, '..') + path.sep, U = path.resolve(process.argv[2] || '.') + path.sep, OUT = process.argv[3] || 'tracker-packs.json';
-const KEEP = ['feats', 'subclasses', 'classes', 'species', 'backgrounds', 'spells', 'monsters'];
+const KEEP = ['feats', 'subclasses', 'classes', 'species', 'backgrounds', 'spells', 'monsters', 'items'];
 function env() {
   const g = vm.createContext({ console: { log() {}, warn() {}, error() {} } }); g.window = g; g.globalThis = g;
   ['js/data.js', 'engine/monsters.js', 'engine/spells.js', 'engine/features.js', 'engine/content.js'].forEach(f => vm.runInContext(fs.readFileSync(R + f, 'utf8'), g, { filename: f }));

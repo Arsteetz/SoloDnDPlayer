@@ -2,15 +2,15 @@
 const assert = require('assert'), vm = require('vm'), fs = require('fs'), path = require('path');
 globalThis.window = globalThis;
 // plain browser scripts: js/data.js declares its tables with top-level const, so run them as scripts, not modules
-for (const f of ['js/data.js', 'engine/monsters.js', 'engine/spells.js', 'engine/features.js', 'tracker/logic.js', 'tracker/build.js'])
+for (const f of ['js/data.js', 'engine/monsters.js', 'engine/spells.js', 'engine/rules.js', 'engine/features.js', 'tracker/logic.js', 'tracker/build.js'])
   vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), { filename: f });
-const B = globalThis.Build, T = globalThis.Tracker;
+const B = globalThis.Build, T = globalThis.Tracker, F = globalThis.SRDEngine.features;
 
 // Dwarf Champion 5: matches saves/Test_Fighter_level5.json from the old dashboard (49 HP).
 const fighter = { species: 'Dwarf', cls: 'Fighter', level: 5, sub: 'Champion', bg: 'Soldier', base: B.suggestScores('Fighter'), bgBonus: { str: 2, con: 1 }, asi: { str: 2 },
   picks: { 'Fighting Style': 'Defense' }, skillsClass: ['acrobatics', 'animal'], kit: 0, name: 'Test' };
 let c = B.derive(fighter);
-assert.equal(c.stats.str, 19); assert.equal(c.maxHp, '49'); assert.equal(c.ac, '17', 'Chain Mail 16 + Defense');
+assert.equal(c.stats.str, 19); assert.equal(c.maxHp, '49'); assert.equal(c.ac, '16'); assert.equal(F.derive(c).ac, 17, 'Chain Mail 16 + Defense from the engine');
 assert.deepEqual(Object.keys(c.skills).sort(), ['acrobatics', 'animal', 'athletics', 'intimidation']);
 assert.ok(c.saves.str && c.saves.con);
 const uses = n => c.trackers.find(t => t.name === n);
@@ -58,3 +58,16 @@ assert.equal(h.trackers.find(t => t.name === 'Helping Hand').max, 2); assert.ok(
 const hardy = B.derive({ ...fighter, bg: 'Tester', bgKit: 'A' });
 assert.equal(hardy.maxHp, '59', 'pack feat with an hp effect: +2 per level'); assert.ok(hardy.skills.stealth); assert.equal(hardy.currency.gp, 54, 'a background without a kit gives 50 GP');
 console.log('pack tests passed');
+
+// The engine counts in switched-on features and equipped magic items (what the Play page shows).
+vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'modules/srd/items.js'), 'utf8'));
+const barb = B.derive({ species: 'Dwarf', cls: 'Barbarian', level: 5, sub: 'Path of the Berserker', bg: 'Soldier', base: B.suggestScores('Barbarian'), kit: 0 });
+const axe = barb.weapons[0], plain = F.weaponProfile(F.derive(barb), axe).dmgBonus;
+barb.fxOn = ['Rage'];
+let bp = F.derive(barb); assert.equal(F.weaponProfile(bp, axe).dmgBonus, plain + 2, 'Rage damage'); assert.ok(bp.resist.includes('slashing')); assert.equal(bp.attacks, 2);
+const ac0 = bp.ac, dex0 = bp.saveBonus('dex');
+barb.inventory.push({ id: 1, name: 'Cloak of Protection', qty: 1 });
+assert.equal(F.derive(barb).ac, ac0, 'not attuned: no effect');
+barb.inventory[barb.inventory.length - 1].attuned = true; bp = F.derive(barb);
+assert.equal(bp.ac, ac0 + 1); assert.equal(bp.saveBonus('dex'), dex0 + 1);
+console.log('effect tests passed');
