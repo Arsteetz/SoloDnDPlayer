@@ -3,3 +3,4 @@ node_modules/
 .env*
 # Packs made from books: never commit (the repo and its Pages site are public)
 modules/private/
+tracker-packs*.json
