@@ -17,7 +17,7 @@ assert.equal(T.rollD20(6, 'adv', max).total, 26);
 assert.equal(T.attackOutcome(20, 21, 30), 'crit'); assert.equal(T.attackOutcome(1, 30, 5), 'miss'); assert.equal(T.attackOutcome(10, 16, 16), 'hit'); assert.equal(T.attackOutcome(10, 15, 16), 'miss'); assert.equal(T.attackOutcome(10, 15, null), 'hit?');
 
 // Charger: melee only, once a turn, back after End Turn; damage option adds 1d8, push adds none.
-const riders = T.RIDER_PRESETS.map((p, i) => ({ id: i + 1, used: false, ...JSON.parse(JSON.stringify(p)) }));
+const riders = [{ id: 1, used: false, name: 'Charger', appliesTo: 'melee', limit: 'turn', options: [{ label: '+1d8 damage', dice: '1d8' }, { label: 'Push 10 ft', note: 'Push the target up to 10 ft away.' }] }];   // a pack feat's rider
 const charger = riders[0];
 assert.ok(T.ridersFor(riders, sword).includes(charger)); assert.ok(!T.ridersFor(riders, bow).includes(charger));
 assert.deepEqual(T.damageParts(c, sword, [{ id: 1, name: 'Charger', ...charger.options[0] }]).map(p => p.dice), ['1d8+3', '1d8']);
@@ -111,3 +111,11 @@ console.log('tracker tests passed');
   assert.equal(T.foePB({ cr: '10' }), 4);
 }
 console.log('monster and companion fix tests passed');
+
+// Journal: story as paragraphs, log lines (HTML) as italic lines, by day.
+assert.equal(T.htmlText('<b>Sword</b>: 15 <span class="muted">(d20 12 +3)</span><br>✨ A &amp; B'), 'Sword: 15 (d20 12 +3)\n✨ A & B');
+const jmd = T.journalMarkdown({ days: { 2: { title: 'The chapel' } }, entries: [
+  { day: 1, kind: 'story', text: 'We set out.' }, { day: 1, kind: 'mech', text: '<b>Perception</b>: 14' }, { day: 1, kind: 'mech', text: 'Casts <b>Bless</b>*' },
+  { day: 2, kind: 'story', text: 'Bells.' }] }, null, ['Mira']);
+assert.equal(jmd, '---\nparty:\n  - "[[Mira]]"\n---\n\n# Day 1\n\nWe set out.\n\n*Perception: 14*  \n*Casts Bless\\**\n\n# Day 2: The chapel\n\nBells.\n');
+assert.equal(T.journalMarkdown({ entries: [{ day: 1, kind: 'story', text: 'a' }, { day: 3, kind: 'story', text: 'c' }] }, [3]), '# Day 3\n\nc\n');
