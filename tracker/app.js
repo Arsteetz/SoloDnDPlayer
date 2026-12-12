@@ -115,7 +115,7 @@
   const slotOpen = (c, n) => (n === 1 && !!freeSmite(c)) || Object.entries(c.spellSlots || {}).some(([l, s]) => +l >= n && +s.max - (+s.used || 0) > 0);
   // A feature's options: its own, or (Metamagic) the ones you learned, each costing Sorcery Points (Metamagic Adept: its own points),
   // and the ones other features add (a subclass's Channel Divinity, optionOf, addOption: F.extraOptions).
-  const optionsOf = (c, d, p) => (d.metamagic ? [].concat((c.choices || {})[d.feat ? d.name : 'Metamagic'] || (c.choices || {}).Metamagic || []).map(n => ({ name: n, text: F.METAMAGIC[n] || '', cost: { res: d.feat ? d.name : 'Font of Magic', n: parseInt(F.METAMAGIC[n], 10) || 1 } })) : d.options || [])
+  const optionsOf = (c, d, p) => (d.metamagic ? [].concat((d.feat && ((c.choices || {})[d.name + ': metamagic'] || (c.choices || {})[d.name])) || (c.choices || {}).Metamagic || []).map(n => ({ name: n, text: F.METAMAGIC[n] || '', cost: { res: d.feat ? d.name : 'Font of Magic', n: parseInt(F.METAMAGIC[n], 10) || 1 } })) : d.options || [])
     .concat(p && !d.item ? F.extraOptions(p, d.name) : []);
   // What a feature's own use costs: use.cost, or a use of the feature it is an option of (cd: true, optionOf)
   const costOf = d => (d.use && d.use.cost) || (d.cd || d.optionOf || (d.cdOption && d.toggle) ? { res: d.optionOf || 'Channel Divinity', n: 1 } : null);
