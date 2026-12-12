@@ -1,0 +1,520 @@
+// =====================================================================
+// CONTENT PACKS: one data format for feats, subclasses, classes, species,
+// spells, magic items and monsters, so a new source (a book you own, homebrew) is
+// data, not code. Load after engine/features.js (and engine/spells.js).
+//
+// A pack is a plain object (a .js file that calls register, or a .json file
+// imported from the Rules Browser):
+//   SRDEngine.content.register({
+//     id: 'phb-2024', name: "Player's Handbook (2024)", private: true, version: 1,
+//     feats:      { 'Tough': { cat: 'origin', text: '...', fx: [{ type: 'hp', value: 'level' }] } },
+//     subclasses: { 'Battle Master': { cls: 'Fighter', features: [ {name, level, text, ...} ] } },
+//     classes:    { 'Artificer': { hitDie: 8, saves: ['con', 'int'], caster: { type: 'half', ability: 'int' },
+//                                  skillChoices: { count: 2, options: [...] }, features: [...] } },
+//     species:    { 'Goliath': { speed: 35, size: 'Medium', senses: '', traits: [ {name, text, fx, uses...} ] } },
+//     backgrounds: { 'Farmer': { abilities: ['str', 'con', 'wis'], skills: ['animal', 'nature'], feat: 'Tough', tool: "Carpenter's Tools",
+//                                kit: { items: [[1, 'Sickle'], [1, 'Shovel']], gp: 30 } } },   // kit: the character creator's starting equipment (A)
+//     spells:     { 'Hex': { level: 1, school: 'Enchantment', classes: ['Warlock'], castTime: 'bonus', text: '...' } },
+//     items:      { 'flame-tongue': { name: 'Flame Tongue', type: 'weapon', rarity: 'rare', attune: true, ... } },
+//     monsters:   { 'Ice Troll': { cr: '9', ac: 15, hp: 105, abilities: {...}, actions: [ {name, text, kind, toHit, damage} ] } },   // SRDEngine.MONSTERS shape
+//     hooks:      { divineFury: { onHit(h, ctx, parts) {...} } }   // .js packs only: code for a hook its features name
+//   });
+// Every entry is checked first. A broken entry is skipped and reported
+// (SRDEngine.content.problems(), the Rules Browser's Content tab); the rest
+// of the pack still loads. A pack never replaces SRD content.
+//
+// Features (in feats, classes, subclasses, species) use the format described
+// at the top of engine/features.js: uses/recharge/act/fx/toggle/use/hook/choices.
+// Drop-in loading: list pack files in modules/packs.js (see that file).
+// =====================================================================
+(function (root) {
+  const E = root.SRDEngine = root.SRDEngine || {};
+  const C = E.content = E.content || {};
+  const F = () => E.features;
+  const G = name => { try { return root.eval(`typeof ${name} !== 'undefined' ? ${name} : null`); } catch (e) { return null; } };   // sheet tables (js/data.js)
+
+  const ABILS = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+  const trainOk = t => typeof t === 'string' && t.split(' ').filter(Boolean).every(k => TRAINING_KEYS.includes(k));
+  const TRAINING_KEYS = ['simple', 'martial', 'martialLight', 'martialFL', 'martialFLT', 'martialBow', 'light', 'medium', 'heavy', 'shield'];   // engine/features.js trainingOf
+  const DAMAGE = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder', 'all'];
+  // Effect types the rules understand (engine/features.js). Anything else is kept as text and reported.
+  const FX_TYPES = ['abil', 'abilSet', 'ac', 'acBase', 'adv', 'attacks', 'attackersAdv', 'attune', 'condImmune', 'critRange', 'dmgBonus', 'evasion', 'gwf', 'hp', 'immune', 'init', 'jack',
+    'martialArts', 'mastery', 'masteryExtra', 'maxHealing', 'minTotal', 'noAdvAgainst', 'pactWeapon', 'passiveBuff', 'reliable', 'resist', 'save', 'saveProf',
+    'sense', 'speed', 'spellDC', 'toHit', 'twf'];
+  // Programmed triggers (engine/features.js rules). A pack can point a feature at one of these.
+  const HOOKS = ['arcaneRecovery', 'archdruid', 'brutalStrike', 'colossusSlayer', 'countercharm', 'crusher', 'cunningStrike', 'cuttingWords', 'darkOnesBlessing',
+    'darkOnesLuck', 'deflectAttacks', 'discipleOfLife', 'disciplinedSurvivor', 'divineSmite', 'divineStrike', 'eldritchSmite', 'firesBurn', 'frenzy', 'frostsChill',
+    'grappler', 'guardedMind', 'halflingLuck', 'heavyArmorMaster', 'heavyWeaponMastery', 'heroicWarrior', 'hillsTumble', 'holyNimbus', 'hordeBreaker', 'huntersMark',
+    'hurlThroughHell', 'improveFate', 'indomitable', 'inspiringLeader', 'irresistible', 'lastStand', 'lifedrinker', 'lucky', 'martialArts', 'mindlessRage',
+    'multiattackDefense', 'naturesWard', 'openHand', 'peerlessAim', 'peerlessSkill', 'perfectFocus', 'persistentRage', 'piercer', 'primalKnowledge', 'primalStrike',
+    'radiantStrikes', 'relentlessEndurance', 'relentlessRage', 'retaliation', 'savageAttacker', 'selfRestoration', 'slasher', 'sneakAttack', 'sorcerousRestoration',
+    'spellRecall', 'stonesEndurance', 'stormsThunder', 'strokeOfLuck', 'studiedAttacks', 'stunningStrike', 'superiorDefense', 'superiorInspiration', 'superiorPrey',
+    'survivor', 'tacticalMind', 'uncannyDodge', 'uncannyMetabolism'];
+  const RECHARGE = ['long', 'short', 'shortOne'];            // features: Long Rest, Short Rest, 1 back on a Short Rest
+  const ITEM_RECHARGE = ['dawn', 'long', 'short', 'never']; // items: or dice ("1d6+1" charges at dawn)
+  const ACTS = ['action', 'bonus', 'reaction', 'free', 'magic', 'attack'];   // attack: replaces one attack (Breath Weapon)
+  const FEAT_CATS = ['origin', 'general', 'fightingStyle', 'epic'];
+  const SCHOOLS = ['Abjuration', 'Conjuration', 'Divination', 'Enchantment', 'Evocation', 'Illusion', 'Necromancy', 'Transmutation'];
+  const ITEM_TYPES = ['weapon', 'armor', 'shield', 'ammunition', 'potion', 'ring', 'rod', 'scroll', 'staff', 'wand', 'wondrous'];
+  const RARITY = ['common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact'];
+  const MON_LISTS = ['traits', 'actions', 'bonusActions', 'reactions', 'legendaryActions'];   // stat block sections (engine/monsters.js shape)
+  const CR_OK = cr => /^(0|1\/8|1\/4|1\/2|[1-9]|[12]\d|30)$/.test(String(cr));
+  const ITEM_MODS = ['acBonus', 'attackBonus', 'saveBonus', 'checkBonus', 'attackBonusDice', 'saveBonusDice', 'checkBonusDice', 'adv', 'dis', 'advSaves', 'disSaves',
+    'advSkills', 'disSkills', 'attackersDis', 'attackersAdv', 'speedBonus', 'resist', 'immune', 'vuln', 'damageBonus', 'note'];
+
+  const packs = [];          // { id, name, private, version, counts, problems }
+  const allProblems = [];    // { pack, type, entry, level: 'error'|'warning', message }
+
+  // ---------- checking ----------
+  const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+  const kitOk = k => !!(isObj(k) && Array.isArray(k.items) && k.items.every(x => Array.isArray(x) && Number.isInteger(x[0]) && x[0] > 0 && typeof x[1] === 'string') && Number.isFinite(k.gp));   // starting equipment: a background's kit, a class's kits
+  function specOk(spec) {
+    if (spec === undefined) return true;
+    if (isObj(spec)) return Object.keys(spec).every(k => /^\d+$/.test(k) && specOk(spec[k]));
+    if (typeof spec === 'number') return isFinite(spec);
+    return typeof spec === 'string' && /^(-?\d+|level|pb|halfUp|halfDown|(str|dex|con|int|wis|cha)(Mod|Raw)|\d+\s*\*\s*level)$/.test(spec.trim());
+  }
+  // dice: '2d6', '1d10+LEVEL', 'HALFUPd6', 'PB', {1: '1d6', 5: '1d8'}
+  // also 'WISd6' (a die per point of modifier), 'MA' / '3*MA' (Martial Arts dice), '1d6+HALFDOWN'
+  const diceOk = d => d === undefined || (isObj(d) ? Object.values(d).every(diceOk) : /^\s*([0-9]*|HALFUP|HALFDOWN|PB|LEVEL|STR|DEX|CON|INT|WIS|CHA)d\d+(\s*[+-]\s*([0-9]+|[A-Z]+))*\s*$|^\s*([0-9]+|PB|LEVEL|STR|DEX|CON|INT|WIS|CHA|([0-9]+\*)?MA)(\s*[+-]\s*([0-9]+|[A-Z]+))*\s*$/i.test(String(d)));
+  // A hook name is fine when the rules program it, or a pack (this one, or one loaded before) brings code for it.
+  const hookOk = n => HOOKS.includes(n) || !!(F().HOOK_CODE && F().HOOK_CODE[n]) || !!(pending.hooks && pending.hooks[n]);
+  function checkRider(r, w, rep) {
+    [].concat(r).forEach(x => {
+      if (!isObj(x)) return rep.error(`${w}: rider must be an object ({dice, type, once, cost, save...})`);
+      if (x.dice !== undefined && !diceOk(x.dice)) rep.error(`${w}: rider dice ${JSON.stringify(x.dice)} isn't dice`);
+      if (x.cost !== undefined && !(isObj(x.cost) && typeof x.cost.res === 'string')) rep.error(`${w}: rider cost must be { res: 'Resource name', n }`);
+      if (x.save !== undefined && !(isObj(x.save) && ABILS.includes(x.save.abil))) rep.error(`${w}: rider save must be { abil, dc }`);
+      if (x.code !== undefined && !hookOk(x.code)) rep.warn(`${w}: rider code "${x.code}" isn't a hook with code`);
+    });
+  }
+  function checkFx(list, where, rep) {
+    if (list === undefined) return;
+    if (!Array.isArray(list)) return rep.error(`${where}: fx must be a list`);
+    list.forEach((x, i) => {
+      if (!isObj(x) || !x.type) return rep.error(`${where}: fx #${i + 1} needs a type`);
+      if (!FX_TYPES.includes(x.type)) rep.warn(`${where}: effect type "${x.type}" isn't one the rules apply (kept as text)`);
+      if (x.value !== undefined && !Array.isArray(x.value) && typeof x.value !== 'boolean' && !(x.type === 'sense' || x.type === 'martialArts') && !specOk(x.value)) rep.error(`${where}: fx "${x.type}" value ${JSON.stringify(x.value)} isn't a number spec`);
+      if ((x.type === 'resist' || x.type === 'immune') && (!Array.isArray(x.value) || x.value.some(v => !DAMAGE.includes(String(v).toLowerCase())))) rep.error(`${where}: ${x.type} needs a list of damage types`);
+    });
+  }
+  // A feature: {name, level?, text, uses?, recharge?, act?, fx?, toggle?, choices?, hook?, use?}
+  function checkFeature(f, where, rep, o = {}) {
+    if (!isObj(f)) return rep.error(`${where}: not an object`);
+    const nm = f.name || o.name;
+    if (!nm) rep.error(`${where}: needs a name`);
+    const w = `${where}${f.name ? ` "${f.name}"` : ''}`;
+    if (typeof f.text !== 'string' || !f.text.trim()) rep.error(`${w}: needs text (what it does, in a sentence or two)`);
+    if (o.level && !(Number.isInteger(f.level) && f.level >= 1 && f.level <= 20)) rep.error(`${w}: level must be 1-20`);
+    if (f.uses !== undefined && !specOk(f.uses)) rep.error(`${w}: uses ${JSON.stringify(f.uses)} isn't a number spec (2, 'pb', 'chaMod', {1:2, 5:3}...)`);
+    if (f.recharge !== undefined && !(RECHARGE.includes(f.recharge) || (isObj(f.recharge) && Object.values(f.recharge).every(r => RECHARGE.includes(r))))) rep.error(`${w}: recharge must be one of ${RECHARGE.join(', ')}`);
+    if (f.uses !== undefined && f.recharge === undefined) rep.warn(`${w}: has uses but no recharge (Long Rest assumed)`);
+    if (f.act !== undefined && !ACTS.includes(f.act)) rep.error(`${w}: act must be one of ${ACTS.join(', ')}`);
+    if (f.training !== undefined && !trainOk(f.training)) rep.error(`${w}: training must be a string of ${TRAINING_KEYS.join(', ')}`);
+    checkFx(f.fx, w, rep);
+    if (f.toggle !== undefined) { if (!isObj(f.toggle)) rep.error(`${w}: toggle must be {endsOn, fx}`); else checkFx(f.toggle.fx, `${w} (toggle)`, rep); }
+    if (f.hook !== undefined && !hookOk(f.hook)) rep.warn(`${w}: hook "${f.hook}" has no code in the rules (kept as text)`);
+    if (f.rider !== undefined) checkRider(f.rider, w, rep);
+    (Array.isArray(f.options) ? f.options : []).forEach(o => { if (isObj(o) && o.rider !== undefined) checkRider(o.rider, `${w} → ${o.name}`, rep); if (isObj(o)) checkFx(o.fx, `${w} → ${o.name}`, rep); if (isObj(o) && !o.name) rep.error(`${w}: every option needs a name`); });
+    if (f.pick !== undefined && !(isObj(f.pick) && typeof f.pick.key === 'string' && specOk(f.pick.count))) rep.error(`${w}: pick must be { key: 'Maneuvers', count: 3 or {3: 3, 7: 5} }`);
+    if (f.spells !== undefined && !(isObj(f.spells) && Object.entries(f.spells).every(([k, v]) => /^\d+$/.test(k) && Array.isArray(v) && v.every(s => typeof s === 'string')))) rep.error(`${w}: spells must be { level: ['Spell name', ...] }`);
+    if (f.poolDie !== undefined && !/^d(4|6|8|10|12)$/.test(String(f.poolDie))) rep.error(`${w}: poolDie must be d4, d6, d8, d10 or d12`);
+    if (f.choices !== undefined) {
+      if (!Array.isArray(f.choices) || !f.choices.length) rep.error(`${w}: choices must be a non-empty list`);
+      else f.choices.forEach((c, i) => { const n = typeof c === 'string' ? c : c && c.name; if (!n) rep.error(`${w}: choice #${i + 1} needs a name`); if (isObj(c)) { checkFx(c.fx, `${w} → ${n}`, rep); if (c.uses !== undefined && !specOk(c.uses)) rep.error(`${w} → ${n}: uses ${JSON.stringify(c.uses)} isn't a number spec`); if (c.recharge !== undefined && !RECHARGE.includes(c.recharge)) rep.error(`${w} → ${n}: recharge must be one of ${RECHARGE.join(', ')}`); if (c.training !== undefined && !trainOk(c.training)) rep.error(`${w} → ${n}: training must be a string of ${TRAINING_KEYS.join(', ')}`); if (c.hook && !hookOk(c.hook)) rep.warn(`${w} → ${n}: hook "${c.hook}" has no code (kept as text)`); if (c.rider !== undefined) checkRider(c.rider, `${w} → ${n}`, rep); } });
+    }
+    if (f.roll !== undefined && !diceOk(f.roll)) rep.error(`${w}: roll ${JSON.stringify(f.roll)} isn't dice`);
+  }
+  function checkFeatureList(list, where, rep, o) {
+    if (!Array.isArray(list)) return rep.error(`${where}: features must be a list`);
+    const seen = new Set();
+    list.forEach((f, i) => { checkFeature(f, `${where} feature #${i + 1}`, rep, o); if (f && f.name) { const k = `${f.name}@${f.level || 0}`; if (seen.has(k)) rep.warn(`${where}: "${f.name}" listed twice at the same level`); seen.add(k); } });
+  }
+
+  const EVENTS = ['attackMods', 'defenseMods', 'onHit', 'onMiss', 'onRoll', 'onFail', 'onDamaged', 'onDropToZero', 'onInitiative', 'onTurnStart', 'onTurnEnd', 'onRest', 'condImmune', 'onUse', 'canUse', 'onFeature', 'weapon',
+    'derive', 'onSneak', 'onCunning', 'before', 'after', 'unpaid', 'canArm', 'asks'];
+  const preparedBy = {};     // pack name -> subclasses whose always-prepared spells it listed
+  const bgPack = {};         // background name -> the pack that added it
+  const SKILL_KEYS = ['athletics', 'acrobatics', 'sleight', 'stealth', 'arcana', 'history', 'investigation', 'nature', 'religion', 'animal', 'insight', 'medicine', 'perception', 'survival', 'deception', 'intimidation', 'performance', 'persuasion'];   // js/data.js SKILLS
+  const TYPES = {
+    hooks: {
+      label: 'hook',
+      check(name, d, rep) {
+        if (HOOKS.includes(name)) return rep.error(`hook: "${name}" is programmed by the rules; a pack can't replace it`);
+        const fns = Object.entries(d);
+        if (!fns.length || !fns.every(([, v]) => typeof v === 'function')) return rep.error('hook: must be an object of functions ({ onHit(h, ctx, parts) {...} }). Only .js packs can carry code.');
+        fns.forEach(([k]) => { if (!EVENTS.includes(k)) rep.warn(`hook: "${k}" isn't an event the rules call (events: ${EVENTS.join(', ')})`); });
+      },
+      add(name, d, pack) { if (!F().addHooks({ [name]: d }, { source: pack.name }).length) throw new Error('another pack already programs this hook'); }
+    },
+    feats: {
+      label: 'feat',
+      check(name, d, rep) {
+        checkFeature(Object.assign({ name }, d), 'feat', rep);
+        if (!FEAT_CATS.includes(d.cat)) rep.error(`feat: cat must be one of ${FEAT_CATS.join(', ')}`);
+        if (d.level !== undefined && !(Number.isInteger(d.level) && d.level >= 1 && d.level <= 20)) rep.error('feat: level must be 1-20');
+        if (d.asi !== undefined) {
+          const a = d.asi;
+          if (!isObj(a) || !(a.any || (Array.isArray(a.options) && a.options.length && a.options.every(x => ABILS.includes(x))))) rep.error('feat: asi needs any: true or options: [abilities]');
+          else if (!(Number.isInteger(a.amount || 1) && (a.max === undefined || Number.isInteger(a.max)))) rep.error('feat: asi amount/max must be whole numbers');
+        }
+        if (d.prereq !== undefined && !isObj(d.prereq)) rep.error("feat: prereq must be an object ({ any: { str: 13 } }, { caster: true }, { species: 'Dwarf' }, { feat: 'Strike of the Giants' })");
+        if (d.prereq && d.prereq.any && !Object.entries(d.prereq.any).every(([k, v]) => ABILS.includes(k) && Number.isInteger(v))) rep.error('feat: prereq.any must map abilities to scores');
+        ['species', 'feat'].forEach(k => { const v = d.prereq && d.prereq[k]; if (v !== undefined && !(typeof v === 'string' ? v.trim() : Array.isArray(v) && v.length && v.every(x => typeof x === 'string' && x.trim()))) rep.error(`feat: prereq.${k} must be a name or a list of names (any one of them)`); });
+        if (F().FEATS[name] && !F().FEATS[name].pack) rep.error(`feat: "${name}" is an SRD feat; a pack can't replace it`);
+      },
+      add(name, d, pack) { F().addFeats({ [name]: d }, { source: pack.name }); }
+    },
+    subclasses: {
+      label: 'subclass',
+      check(name, d, rep) {
+        if (!d.cls) return rep.error('subclass: needs cls (the class it belongs to)');
+        if (!(F().CLASSES[d.cls] || pending.classes[d.cls])) rep.error(`subclass: class "${d.cls}" isn't loaded`);
+        if (F().SUBCLASSES[name] && !F().SUBCLASSES[name].pack) rep.error(`subclass: "${name}" is an SRD subclass; a pack can't replace it`);
+        if (d.caster && !(d.caster.type === 'third' && ABILS.includes(d.caster.ability))) rep.error("subclass: caster must be { type: 'third', ability } (a one-third caster such as the Eldritch Knight)");
+        checkFeatureList(d.features, 'subclass', rep, { level: true });
+      },
+      add(name, d, pack) {
+        F().SUBCLASSES[name] = Object.assign({ cls: d.cls, features: d.features.map(f => Object.assign({}, f)), pack: pack.name, text: d.text || '' }, d.caster ? { caster: d.caster } : {});
+        // Always-prepared spells (feature.spells = {3: [...], 5: [...]}) go where the builder reads them
+        const sp = {}; d.features.forEach(f => Object.entries(f.spells || {}).forEach(([lv, names]) => { sp[lv] = (sp[lv] || []).concat(names); }));
+        if (Object.keys(sp).length) { E.ALWAYS_PREPARED = E.ALWAYS_PREPARED || {}; if (!E.ALWAYS_PREPARED[name]) { E.ALWAYS_PREPARED[name] = sp; (preparedBy[pack.name] = preparedBy[pack.name] || []).push(name); } }
+        const CL = G('CLASSES');
+        if (CL && CL[d.cls]) { CL[d.cls].subclasses = CL[d.cls].subclasses || []; if (!CL[d.cls].subclasses.includes(name)) CL[d.cls].subclasses.push(name); }
+      }
+    },
+    classes: {
+      label: 'class',
+      check(name, d, rep) {
+        if (F().CLASSES[name] && !(G('CLASSES') || {})[name]?.pack) rep.error(`class: "${name}" is an SRD class; a pack can't replace it`);
+        if (![6, 8, 10, 12].includes(d.hitDie)) rep.error('class: hitDie must be 6, 8, 10 or 12');
+        // sidekick: true (Tasha's sidekicks, js/sidekick.js): the saves come from a feature's choice, so none or one is fine
+        if (!Array.isArray(d.saves) || (d.sidekick ? d.saves.length > 2 : d.saves.length !== 2) || !d.saves.every(a => ABILS.includes(a))) rep.error(d.sidekick ? 'class: saves must be up to two abilities' : 'class: saves must be two abilities');
+        if (d.caster && !(['full', 'half', 'pact'].includes(d.caster.type) && ABILS.includes(d.caster.ability))) rep.error("class: caster must be null or { type: 'full'|'half'|'pact', ability }");
+        // optional tables of a class's own: slots by class level, cantrips [count, +1 at, +1 at], spells known by level, ASI levels, spell lists
+        if (d.caster && d.caster.slots !== undefined && !(Array.isArray(d.caster.slots) && d.caster.slots.length === 20 && d.caster.slots.every(r => Array.isArray(r) && r.every(n => Number.isInteger(n) && n >= 0)))) rep.error('class: caster.slots must be 20 rows of slot counts');
+        if (d.cantrips !== undefined && !(Array.isArray(d.cantrips) && d.cantrips.length === 3 && d.cantrips.every(Number.isInteger))) rep.error('class: cantrips must be [count, level for +1, level for +1]');
+        if (d.known !== undefined && !(Array.isArray(d.known) && d.known.length === 20 && d.known.every(Number.isInteger))) rep.error('class: known must be 20 counts');
+        if (d.asi !== undefined && !(Array.isArray(d.asi) && d.asi.every(n => Number.isInteger(n) && n >= 1 && n <= 20))) rep.error('class: asi must be a list of levels');
+        if (d.spellLists !== undefined && !(Array.isArray(d.spellLists) && d.spellLists.length && d.spellLists.every(x => typeof x === 'string'))) rep.error('class: spellLists must name the classes whose spells it casts');
+        if (d.training !== undefined && !(Array.isArray(d.training) && d.training.length === 3 && d.training.every(x => trainOk(x)))) rep.error(`class: training must be three strings [weapons, armor, multiclass] of ${TRAINING_KEYS.join(', ')}`);
+        if (d.skillChoices && !(Number.isInteger(d.skillChoices.count) && Array.isArray(d.skillChoices.options))) rep.error('class: skillChoices must be { count, options: [skill keys] }');
+        const SK = G('SKILLS'); if (SK && d.skillChoices && Array.isArray(d.skillChoices.options)) d.skillChoices.options.forEach(s => { if (!SK[s]) rep.warn(`class: unknown skill key "${s}"`); });
+        if (d.kits !== undefined && !(Array.isArray(d.kits) && d.kits.length && d.kits.every(kitOk))) rep.error('class: kits must be a list of { items: [[quantity, name], ...], gp: number } (starting equipment A, B, ...)');
+        checkFeatureList(d.features, 'class', rep, { level: true });
+      },
+      add(name, d, pack) {
+        F().CLASSES[name] = d.features.map(f => Object.assign({}, f));
+        F().PACK_CLASSES[name] = { caster: d.caster || null, training: d.training || null };
+        const CL = G('CLASSES');
+        if (CL) CL[name] = { hitDie: d.hitDie, saves: d.saves.slice(), caster: d.caster || null, skillChoices: d.skillChoices || { count: 2, options: [] },
+          startWeapon: d.startWeapon || null, subclasses: (CL[name] && CL[name].subclasses) || [], features: d.features.map(f => Object.assign({}, f)), pack: pack.name };
+        if (CL) ['sidekick', 'asi', 'cantrips', 'known', 'spellLists'].forEach(k => { if (d[k] !== undefined) CL[name][k] = d[k]; });
+        if (CL && d.kits) CL[name].kits = d.kits.map(k => ({ items: k.items.map(x => x.slice()), gp: k.gp }));   // the character creator's starting equipment (js/builder.js)
+      }
+    },
+    species: {
+      label: 'species',
+      check(name, d, rep) {
+        if (F().SPECIES[name] && !F().SPECIES[name].pack) rep.error(`species: "${name}" is an SRD species; a pack can't replace it`);
+        if (d.speed !== undefined && !Number.isInteger(d.speed)) rep.error('species: speed must be a number of feet (30)');
+        checkFeatureList(d.traits || [], 'species', rep, {});
+        const sc = d.skillChoice;
+        if (sc !== undefined) {
+          if (!(isObj(sc) && Number.isInteger(sc.count) && sc.count > 0 && (sc.options === 'all' || Array.isArray(sc.options)))) rep.error("species: skillChoice must be { count, options: [skill keys] or 'all', label }");
+          else {
+            if (Array.isArray(sc.options)) sc.options.forEach(k => { if (!SKILL_KEYS.includes(k)) rep.warn(`species: unknown skill key "${k}" in skillChoice`); });
+            if (!sc.label) rep.warn('species: skillChoice has no label (it will show as "Skills")');
+          }
+        }
+      },
+      add(name, d, pack) {
+        const traits = (d.traits || []).map(f => Object.assign({}, f)); traits.pack = pack.name;
+        F().SPECIES[name] = traits;
+        const SP = G('SPECIES');
+        if (SP) SP[name] = { speed: `${d.speed || 30}ft`, size: d.size || 'Medium', senses: d.senses || '', traits: traits.map(t => `${t.name}: ${t.text}`).join(' '),
+          trackers: traits.filter(t => t.uses !== undefined).map(t => ({ name: t.name, level: t.level, uses: t.uses, recharge: t.recharge || 'long', roll: t.roll, text: t.text })), pack: pack.name };
+        // species-level skill pick (the SRD shape: Elf Keen Senses); skipped when a trait of that name already asks for it
+        const sc = d.skillChoice, label = sc && (sc.label || 'Skills');
+        if (SP && sc && !traits.some(t => t.skillChoice && t.name === label))
+          SP[name].skillChoice = { count: sc.count, options: sc.options === 'all' ? SKILL_KEYS.slice() : sc.options.filter(k => SKILL_KEYS.includes(k)), label };
+      }
+    },
+    backgrounds: {
+      label: 'background',
+      check(name, d, rep) {
+        const B = G('BACKGROUNDS');
+        if ((B && B[name] && !B[name].pack) || (F().BG_FEATS && F().BG_FEATS[name] && !bgPack[name])) rep.error(`background: "${name}" is an SRD background; a pack can't replace it`);
+        if (!(Array.isArray(d.abilities) && d.abilities.length === 3 && new Set(d.abilities).size === 3 && d.abilities.every(a => ABILS.includes(a)))) rep.error('background: abilities must list three different abilities (str, dex, con, int, wis, cha)');
+        if (!(Array.isArray(d.skills) && d.skills.length === 2 && d.skills[0] !== d.skills[1] && d.skills.every(k => SKILL_KEYS.includes(k)))) rep.error(`background: skills must list two different skills (${SKILL_KEYS.join(', ')})`);
+        if (typeof d.feat !== 'string' || !d.feat.trim()) rep.error('background: needs feat (its origin feat)');
+        else if (F().featDef && !F().featDef(d.feat) && !(pending.feats || {})[String(d.feat).replace(/\s*\(.*$/, '')]) rep.warn(`background: the feat "${d.feat}" isn't loaded, so it will only be a note`);
+        if (d.tool !== undefined && typeof d.tool !== 'string') rep.error('background: tool must be text');
+        if (d.kit !== undefined && !kitOk(d.kit)) rep.error('background: kit must be { items: [[quantity, name], ...], gp: number }');
+      },
+      add(name, d, pack) {
+        if (F().BG_FEATS) F().BG_FEATS[name] = d.feat;
+        bgPack[name] = pack.name;
+        const B = G('BACKGROUNDS');
+        if (B) B[name] = { abilities: d.abilities.slice(), skills: d.skills.slice(), feat: d.feat, tool: d.tool || '', kit: d.kit ? { items: d.kit.items.map(x => x.slice()), gp: d.kit.gp } : null, pack: pack.name };
+      }
+    },
+    spells: {
+      label: 'spell',
+      check(name, d, rep) {
+        if (!(Number.isInteger(d.level) && d.level >= 0 && d.level <= 9)) rep.error('spell: level must be 0-9 (0 = cantrip)');
+        if (d.school && !SCHOOLS.includes(d.school)) rep.warn(`spell: school "${d.school}" isn't one of the eight`);
+        if (!Array.isArray(d.classes) || !d.classes.length) rep.error('spell: classes must list the classes that get it');
+        if (typeof d.text !== 'string' || !d.text.trim()) rep.error('spell: needs text');
+        if (d.save && !ABILS.includes(d.save)) rep.error('spell: save must be an ability (dex, wis...)');
+        if (d.castTime && !['action', 'bonus', 'reaction', '1 minute', '10 minutes', '1 hour', '8 hours', '12 hours', '24 hours'].includes(d.castTime)) rep.warn(`spell: castTime "${d.castTime}" (action, bonus, reaction...)`);
+        if (E.SPELLS && E.SPELLS[slug(name)] && !E.SPELLS[slug(name)].pack) rep.error(`spell: "${name}" is an SRD spell; a pack can't replace it`);
+        [].concat(d.damage || []).forEach(x => { if (isObj(x) && !diceOk(x.dice)) rep.error(`spell: damage dice ${JSON.stringify(x.dice)}`); });
+      },
+      add(name, d, pack) { E.SPELLS = E.SPELLS || {}; E.SPELLS[slug(name)] = Object.assign({ name, castTime: 'action', concentration: false, ritual: false }, d, { slug: slug(name), pack: pack.name }); }
+    },
+    items: {
+      label: 'magic item',
+      check(id, d, rep) {
+        if (!d.name) rep.error('item: needs a name');
+        if (!ITEM_TYPES.includes(d.type)) rep.error(`item: type must be one of ${ITEM_TYPES.join(', ')}`);
+        if (d.rarity && !RARITY.includes(String(d.rarity).toLowerCase())) rep.warn(`item: rarity "${d.rarity}"`);
+        if (typeof d.text !== 'string' || !d.text.trim()) rep.error('item: needs text');
+        if (d.bonus !== undefined && !(Number.isInteger(d.bonus) && d.bonus >= 0 && d.bonus <= 3)) rep.error('item: bonus must be 0-3 (+1, +2, +3 items)');
+        if (d.mods !== undefined) { if (!isObj(d.mods)) rep.error('item: mods must be an object'); else Object.keys(d.mods).forEach(k => { if (!ITEM_MODS.includes(k)) rep.error(`item: unknown mod "${k}" (known: ${ITEM_MODS.join(', ')})`); }); }
+        checkFx(d.fx, 'item', rep);
+        if (d.charges !== undefined && !Number.isInteger(d.charges)) rep.error('item: charges must be a whole number');
+        if (d.recharge !== undefined && !diceOk(d.recharge) && !ITEM_RECHARGE.includes(d.recharge)) rep.error('item: recharge must be dice ("1d6+1" at dawn) or dawn/long/short/never');
+        if (d.spent !== undefined && !['d20', 'gone'].includes(d.spent)) rep.error("item: spent must be 'd20' (destroyed on a 1) or 'gone'");
+        if (d.options !== undefined) {
+          if (!Array.isArray(d.options) || !d.charges) rep.error('item: options must be a list, on an item with charges');
+          else d.options.forEach(o => {
+            if (!isObj(o) || !o.name) return rep.error('item: each option needs a name');
+            if (o.cost !== undefined && !(Number.isInteger(o.cost) && o.cost >= 0 && o.cost <= d.charges)) rep.error(`item: option "${o.name}" cost must be 0 (at will) to ${d.charges} charges`);
+            if (o.cast !== undefined && typeof o.cast !== 'string') rep.error(`item: option "${o.name}" cast must be a spell name`);
+            if (o.act !== undefined && !ACTS.includes(o.act)) rep.error(`item: option "${o.name}" act "${o.act}"`);
+            if (o.use !== undefined && !isObj(o.use)) rep.error(`item: option "${o.name}" use must be an object`);
+          });
+        }
+        [].concat((d.weapon && d.weapon.extraDamage) || []).forEach(x => { if (!isObj(x) || !diceOk(x.dice) || !(DAMAGE.includes(String(x.type || '').toLowerCase()) || x.type === 'weapon')) rep.error("item: weapon.extraDamage needs {dice, type} (type can be 'weapon': the weapon's own type)"); });
+        if (d.type === 'weapon' && d.weapon && d.weapon.base && F().weaponInfo && !F().weaponInfo(d.weapon.base)) rep.warn(`item: weapon.base "${d.weapon.base}" isn't a known weapon`);
+        if (d.use !== undefined && !isObj(d.use)) rep.error('item: use must be { text, heal, tempHp, consumable, apply }');
+        if (d.use && d.use.apply !== undefined && !isObj(d.use.apply)) rep.error('item: use.apply must be a feature use block');
+        if (d.use && d.use.heal && !diceOk(d.use.heal)) rep.error(`item: use.heal ${JSON.stringify(d.use.heal)} isn't dice`);
+        if (E.ITEMS && E.ITEMS[id] && !E.ITEMS[id].pack) rep.error(`item: "${id}" is an SRD item; a pack can't replace it`);
+      },
+      add(id, d, pack) { E.ITEMS = E.ITEMS || {}; E.ITEMS[id] = Object.assign({ id }, d, { pack: pack.name }); }
+    },
+    monsters: {
+      label: 'monster',
+      check(name, d, rep) {
+        const s = slug(name);
+        if (!s) return rep.error('monster: the name needs letters or digits');
+        if (E.MONSTERS && E.MONSTERS[s] && !E.MONSTERS[s].pack) rep.error(`monster: "${s}" is an SRD monster; a pack can't replace it`);
+        if (d.name !== undefined && (typeof d.name !== 'string' || !d.name.trim())) rep.error('monster: name must be text');
+        const nm = String(d.name || name).toLowerCase(), twin = Object.entries(E.MONSTERS || {}).find(([k, m]) => k !== s && String(m.name).toLowerCase() === nm);
+        if (twin) rep.error(`monster: the monster "${twin[0]}" already has the name "${d.name || name}"; the enemy list finds monsters by name`);
+        if (!CR_OK(d.cr)) rep.error("monster: cr must be '0', '1/8', '1/4', '1/2' or 1-30");
+        if (!(Number.isInteger(d.ac) && d.ac > 0)) rep.error('monster: ac must be a whole number');
+        if (!(Number.isInteger(d.hp) && d.hp > 0)) rep.error('monster: hp must be a whole number above 0');
+        if (d.hpDice !== undefined && !diceOk(d.hpDice)) rep.error(`monster: hpDice ${JSON.stringify(d.hpDice)} isn't dice`);
+        if (!(isObj(d.abilities) && ABILS.every(a => Number.isInteger(d.abilities[a]) && d.abilities[a] >= 1 && d.abilities[a] <= 30))) rep.error('monster: abilities must give str, dex, con, int, wis and cha scores (1-30)');
+        if (d.speed !== undefined && !(isObj(d.speed) && Object.values(d.speed).every(v => Number.isInteger(v) && v >= 0))) rep.error('monster: speed must be feet by kind ({ walk: 30, fly: 60 })');
+        ['saves', 'skills'].forEach(k => { if (d[k] !== undefined && !(isObj(d[k]) && Object.values(d[k]).every(Number.isInteger))) rep.error(`monster: ${k} must map names to whole-number bonuses`); });
+        ['resist', 'immune', 'vuln'].forEach(k => { if (d[k] !== undefined && !(Array.isArray(d[k]) && d[k].every(v => DAMAGE.includes(String(v).toLowerCase())))) rep.error(`monster: ${k} must be a list of damage types`); });
+        if (d.conditionImmune !== undefined && !(Array.isArray(d.conditionImmune) && d.conditionImmune.every(v => typeof v === 'string'))) rep.error('monster: conditionImmune must be a list of conditions');
+        MON_LISTS.forEach(k => {
+          if (d[k] === undefined) return;
+          if (!Array.isArray(d[k])) return rep.error(`monster: ${k} must be a list`);
+          d[k].forEach((a, i) => {
+            const w = `monster: ${k} #${i + 1}${isObj(a) && a.name ? ` "${a.name}"` : ''}`;
+            if (!isObj(a) || typeof a.name !== 'string' || !a.name.trim() || typeof a.text !== 'string' || !a.text.trim()) return rep.error(`${w} needs a name and text`);
+            if (a.toHit !== undefined && !Number.isInteger(a.toHit)) rep.error(`${w}: toHit must be a whole number`);
+            if (a.save !== undefined && !(isObj(a.save) && ABILS.includes(a.save.abil) && Number.isInteger(a.save.dc))) rep.error(`${w}: save must be { abil, dc }`);
+            if (a.damage !== undefined && !(Array.isArray(a.damage) && a.damage.every(x => isObj(x) && diceOk(x.dice) && x.dice !== undefined && DAMAGE.includes(String(x.type || '').toLowerCase())))) rep.error(`${w}: damage must be a list of { dice, type }`);
+            if (a.recharge !== undefined && !(Number.isInteger(a.recharge) && a.recharge >= 2 && a.recharge <= 6)) rep.error(`${w}: recharge must be 2-6 (5 means Recharge 5-6)`);
+            if (a.toHit !== undefined && a.kind === undefined) rep.warn(`${w}: has toHit but no kind (melee or ranged); treated as melee`);
+          });
+        });
+        if (!(d.actions || []).length) rep.warn('monster: no actions, so on its turn it can only move and Dodge');
+      },
+      add(name, d, pack) {
+        const s = slug(name), R = E.rules || {}, m = v => Math.floor(((v || 10) - 10) / 2), cr = String(d.cr), copy = JSON.parse(JSON.stringify(d));
+        MON_LISTS.forEach(k => (copy[k] || []).forEach(a => { if (a.toHit !== undefined && a.kind === undefined) a.kind = 'melee'; }));
+        E.MONSTERS = E.MONSTERS || {};
+        E.MONSTERS[s] = Object.assign({ name, size: 'Medium', type: '', alignment: '', speed: { walk: 30 }, senses: '', languages: '',
+          initBonus: m(d.abilities.dex), passivePerception: 10 + ((d.skills || {}).perception ?? m(d.abilities.wis)),
+          xp: (R.XP_BY_CR || {})[cr] || 0, pb: R.pbForCR ? R.pbForCR(cr) : 2, actions: [] }, copy, { cr, pack: pack.name });
+      }
+    }
+  };
+  const ORDER = ['hooks', 'classes', 'subclasses', 'species', 'feats', 'backgrounds', 'spells', 'items', 'monsters'];
+  // Sections that other engine files handle (C.section). LATER lists the ones whose file loads after
+  // the packs (engine/setting.js: settings), so a pack's section waits for its handler instead of a warning.
+  const EXTRA = {}, LATER = ['settings'], waiting = [];
+  const slug = n => String(n).toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  let pending = { classes: {}, hooks: {}, feats: {} };
+
+  // Checks a pack without loading it. Returns [{type, entry, level, message}].
+  function validate(pack) {
+    const out = [];
+    if (!isObj(pack)) return [{ type: 'pack', entry: '', level: 'error', message: 'A pack must be an object.' }];
+    if (!pack.id || !/^[a-z0-9][a-z0-9-]*$/.test(pack.id)) out.push({ type: 'pack', entry: '', level: 'error', message: 'id must be lowercase letters, digits and dashes (e.g. "phb-2024")' });
+    if (!pack.name) out.push({ type: 'pack', entry: '', level: 'error', message: 'needs a name' });
+    Object.keys(pack).forEach(k => { if (!['id', 'name', 'private', 'version', 'source', 'license', 'notes'].includes(k) && !TYPES[k] && !EXTRA[k] && !LATER.includes(k)) out.push({ type: 'pack', entry: k, level: 'warning', message: `unknown section "${k}" (sections: ${ORDER.join(', ')})` }); });
+    pending = { classes: Object.assign({}, pack.classes || {}), hooks: Object.assign({}, isObj(pack.hooks) ? pack.hooks : {}), feats: Object.assign({}, isObj(pack.feats) ? pack.feats : {}) };
+    ORDER.forEach(type => {
+      const sec = pack[type]; if (sec === undefined) return;
+      if (!isObj(sec)) { out.push({ type, entry: '', level: 'error', message: `${type} must be an object keyed by name` }); return; }
+      Object.entries(sec).forEach(([name, d]) => {
+        const rep = { error: m => out.push({ type, entry: name, level: 'error', message: m }), warn: m => out.push({ type, entry: name, level: 'warning', message: m }) };
+        if (!isObj(d)) return rep.error('must be an object');
+        try { TYPES[type].check(name, d, rep); } catch (e) { rep.error(`couldn't be checked: ${e.message}`); }
+      });
+    });
+    pending = { classes: {}, hooks: {}, feats: {} };
+    return out;
+  }
+
+  // Loads a pack: every entry that passes its check. Returns { id, counts, problems }.
+  function register(pack, meta = {}) {
+    if (!F()) throw new Error('Load engine/features.js before engine/content.js.');
+    const problems = validate(pack);
+    const bad = new Set(problems.filter(p => p.level === 'error').map(p => `${p.type}|${p.entry}`));
+    const counts = {};
+    if (bad.has('pack|')) { record(pack, problems, counts, meta); return { id: pack && pack.id, counts, problems }; }
+    const prev = packs.find(p => p.id === pack.id);
+    if (prev) unregister(pack.id);
+    ORDER.forEach(type => {
+      Object.entries(pack[type] || {}).forEach(([name, d]) => {
+        if (bad.has(`${type}|${name}`)) return;
+        const owner = ownerOf(type, name);
+        if (owner && owner !== pack.name) { problems.push({ type, entry: name, level: 'error', message: `already loaded by the pack "${owner}"; give this one a different name` }); return; }
+        try { TYPES[type].add(name, d, pack); counts[type] = (counts[type] || 0) + 1; }
+        catch (e) { problems.push({ type, entry: name, level: 'error', message: `couldn't load: ${e.message}` }); }
+      });
+    });
+    Object.keys(pack).filter(k => EXTRA[k] || LATER.includes(k)).forEach(k => { if (EXTRA[k]) addExtra(k, pack, counts, problems); else waiting.push({ k, pack }); });
+    record(pack, problems, counts, meta);
+    if (root.FX && root.FX.invalidate) root.FX.invalidate();
+    return { id: pack.id, counts, problems };
+  }
+  function record(pack, problems, counts, meta) {
+    const id = (pack && pack.id) || '(no id)';
+    for (let i = allProblems.length - 1; i >= 0; i--) if (allProblems[i].pack === id) allProblems.splice(i, 1);
+    problems.forEach(p => allProblems.push(Object.assign({ pack: id }, p)));
+    const i = packs.findIndex(p => p.id === id);
+    const row = { id, name: (pack && pack.name) || id, private: !!(pack && pack.private), version: pack && pack.version, counts, problems: problems.length, from: meta.from || 'file', data: meta.keep ? pack : undefined };
+    if (i >= 0) packs[i] = row; else packs.push(row);
+    if (problems.length && root.console) console.warn(`Content pack "${id}": ${problems.length} problem(s)`, problems);
+  }
+  function addExtra(k, pack, counts, problems) {
+    try { const r = EXTRA[k].add(pack[k], pack) || {}; counts[k] = r.count || 0; (r.problems || []).forEach(m => problems.push(Object.assign({ type: k, entry: '', level: 'error' }, typeof m === 'string' ? { message: m } : m))); }
+    catch (e) { problems.push({ type: k, entry: '', level: 'error', message: `couldn't load: ${e.message}` }); }
+  }
+  // Another engine file adds a pack section: C.section('settings', { add(sectionData, pack) -> {count, problems}, remove(packId) }).
+  // Packs that loaded before the handler existed are handed over now.
+  function section(name, handler) {
+    EXTRA[name] = handler;
+    for (let i = 0; i < waiting.length; i++) {
+      if (waiting[i].k !== name) continue;
+      const { pack } = waiting.splice(i--, 1)[0]; const row = packs.find(p => p.id === pack.id); const problems = [];
+      addExtra(name, pack, row ? row.counts : {}, problems);
+      if (problems.length) { problems.forEach(p => allProblems.push(Object.assign({ pack: pack.id }, p))); if (row) row.problems += problems.length; if (root.console) console.warn(`Content pack "${pack.id}": ${problems.length} problem(s)`, problems); }
+    }
+  }
+  // Takes a pack's entries back out (used when a pack is loaded again, or removed from the Rules Browser).
+  function unregister(id) {
+    Object.values(EXTRA).forEach(h => { try { if (h.remove) h.remove(id); } catch (e) { /* ignore */ } });
+    const f = F();
+    if (f.removeHooks && packOf(id)) f.removeHooks(packOf(id));
+    (preparedBy[packOf(id)] || []).forEach(n => { if (E.ALWAYS_PREPARED) delete E.ALWAYS_PREPARED[n]; }); delete preparedBy[packOf(id)];
+    Object.keys(f.FEATS).forEach(n => { if (f.FEATS[n].pack && packOf(id) === f.FEATS[n].pack) delete f.FEATS[n]; });
+    Object.keys(f.SUBCLASSES).forEach(n => { const s = f.SUBCLASSES[n]; if (s.pack && packOf(id) === s.pack) { delete f.SUBCLASSES[n]; const CL = G('CLASSES'); if (CL && CL[s.cls]) CL[s.cls].subclasses = (CL[s.cls].subclasses || []).filter(x => x !== n); } });
+    const CL = G('CLASSES'); Object.keys(CL || {}).forEach(n => { if (CL[n].pack && packOf(id) === CL[n].pack) { delete CL[n]; delete f.CLASSES[n]; delete f.PACK_CLASSES[n]; } });
+    Object.keys(f.SPECIES).forEach(n => { if (f.SPECIES[n].pack && packOf(id) === f.SPECIES[n].pack) { delete f.SPECIES[n]; const SP = G('SPECIES'); if (SP) delete SP[n]; } });
+    Object.keys(bgPack).forEach(n => { if (bgPack[n] === packOf(id)) { delete bgPack[n]; if (f.BG_FEATS) delete f.BG_FEATS[n]; const B = G('BACKGROUNDS'); if (B && B[n] && B[n].pack) delete B[n]; } });
+    Object.keys(E.SPELLS || {}).forEach(k => { if (E.SPELLS[k].pack && packOf(id) === E.SPELLS[k].pack) delete E.SPELLS[k]; });
+    Object.keys(E.ITEMS || {}).forEach(k => { if (E.ITEMS[k].pack && packOf(id) === E.ITEMS[k].pack) delete E.ITEMS[k]; });
+    Object.keys(E.MONSTERS || {}).forEach(k => { if (E.MONSTERS[k].pack && packOf(id) === E.MONSTERS[k].pack) delete E.MONSTERS[k]; });
+    if (f.PACKS) delete f.PACKS[packOf(id)];
+    const i = packs.findIndex(p => p.id === id); if (i >= 0) packs.splice(i, 1);
+  }
+  const packOf = id => (packs.find(p => p.id === id) || {}).name;
+  // Which pack an entry came from (undefined: SRD or not loaded)
+  function ownerOf(type, name) {
+    const f = F(), CL = G('CLASSES');
+    const x = type === 'hooks' ? (f.HOOK_CODE || {})[name] : type === 'feats' ? f.FEATS[name] : type === 'subclasses' ? f.SUBCLASSES[name] : type === 'classes' ? CL && CL[name] : type === 'species' ? f.SPECIES[name]
+      : type === 'backgrounds' ? (bgPack[name] ? { pack: bgPack[name] } : null)
+      : type === 'spells' ? (E.SPELLS || {})[slug(name)] : type === 'monsters' ? (E.MONSTERS || {})[slug(name)] : (E.ITEMS || {})[name];
+    return x && x.pack;
+  }
+
+  // ---------- JSON packs imported in the browser (kept in localStorage) ----------
+  const STORE = 'srd.contentPacks';
+  // A broken value (not a list, or holes in it) reads as no packs rather than stopping the page.
+  const stored = () => { try { const v = JSON.parse(root.localStorage.getItem(STORE) || '[]'); return Array.isArray(v) ? v.filter(isObj) : []; } catch (e) { return []; } };
+  function importJSON(text) {
+    let pack; try { pack = typeof text === 'string' ? JSON.parse(text) : text; } catch (e) { return { problems: [{ type: 'pack', entry: '', level: 'error', message: `Not valid JSON: ${e.message}` }], counts: {} }; }
+    const r = register(pack, { from: 'imported', keep: true });
+    if (!r.problems.some(p => p.type === 'pack' && p.level === 'error') && root.localStorage) {
+      const list = stored().filter(p => p.id !== pack.id); list.push(pack);
+      try { root.localStorage.setItem(STORE, JSON.stringify(list)); } catch (e) { r.problems.push({ type: 'pack', entry: '', level: 'warning', message: `Loaded, but not saved for next time: ${e.message}` }); }
+    }
+    return r;
+  }
+  function removeImported(id) {
+    if (root.localStorage) root.localStorage.setItem(STORE, JSON.stringify(stored().filter(p => p.id !== id)));
+    unregister(id);
+  }
+  // Book packs (modules/private/..., solo/tables-private.js) are off unless switched on in the Rules Browser
+  // (localStorage soloDndPacksOn = { all, [path]: true|false }). The SRD start: a browser that never ran the app starts
+  // with them off; one that already has saves keeps them on (they hold the PHB subclasses and the campaign it plays).
+  // ?packs=all in the page address turns every pack on for that page (the tests use it).
+  const ON_KEY = 'soloDndPacksOn';
+  const isPrivate = p => /(^|\/)private\/|tables-private\.js$/.test(String(p));
+  function packsOn() {
+    const ls = root.localStorage; if (!ls) return { all: true };
+    let on = null; try { on = JSON.parse(ls.getItem(ON_KEY) || 'null'); } catch (e) { on = null; }
+    if (!on || typeof on !== 'object' || Array.isArray(on)) {
+      const used = ['soloDndParty', 'soloDndSave', 'soloDndCharacters', 'soloDndEngineGame'].some(k => ls.getItem(k) !== null);
+      on = { all: used }; try { ls.setItem(ON_KEY, JSON.stringify(on)); } catch (e) {}
+    }
+    return on;
+  }
+  const clean = p => String(p).replace(/^\/+|^modules\//g, '');
+  function enabled(p) {
+    p = clean(p); if (!isPrivate(p)) return true;
+    if (root.location && /[?&]packs=all\b/.test(root.location.search || '')) return true;
+    const on = packsOn(); return p in on ? !!on[p] : !!on.all;
+  }
+  function setEnabled(p, v) {
+    p = clean(p); const on = packsOn(); on[p] = !!v;
+    try { root.localStorage.setItem(ON_KEY, JSON.stringify(on)); } catch (e) {}
+  }
+  const listedFiles = [];
+  // Pack files listed in modules/packs.js: written as <script> tags while the page loads, in order.
+  function load(paths) {
+    if (typeof document === 'undefined' || document.readyState !== 'loading') return false;
+    [].concat(paths || []).forEach(p => { if (!listedFiles.includes(clean(p))) listedFiles.push(clean(p)); });
+    [].concat(paths || []).filter(enabled).forEach(p => document.write(`<script src="modules/${String(p).replace(/^\/+|^modules\//g, '')}" onerror="this.remove(); SRDEngine.content.missing(${JSON.stringify(String(p)).replace(/"/g, '&quot;')})"><\/script>`));
+    return true;
+  }
+  const missingFiles = [];
+
+  Object.assign(C, {
+    VERSION: '1.0.0', FX_TYPES, HOOKS, ITEM_MODS, ITEM_TYPES, RECHARGE, ACTS, FEAT_CATS, TYPES: ORDER.slice(),
+    register, validate, unregister, importJSON, removeImported, load, section,
+    missing: p => missingFiles.push(p),
+    isPrivate, enabled, setEnabled,
+    listed: () => listedFiles.concat(listedFiles.includes('solo/tables-private.js') ? [] : ['solo/tables-private.js']).map(p => ({ path: p, private: isPrivate(p), on: enabled(p) })),
+    packs: () => packs.map(p => Object.assign({}, p, { data: undefined })),
+    problems: id => allProblems.filter(p => !id || p.pack === id),
+    missingFiles: () => missingFiles.slice(),
+    summary: () => packs.map(p => `${p.name}: ${Object.entries(p.counts).map(([k, n]) => `${n} ${k}`).join(', ') || 'nothing loaded'}${p.problems ? ` (${p.problems} problem${p.problems > 1 ? 's' : ''})` : ''}`).join('; ')
+  });
+
+  // JSON packs you imported before, then the pack files listed in modules/packs.js
+  if (root.localStorage && F()) stored().forEach(p => { try { register(p, { from: 'imported', keep: true }); } catch (e) { /* reported */ } });
+  if (typeof document !== 'undefined' && document.readyState === 'loading') document.write('<script src="modules/packs.js" onerror="this.remove()"><\/script>');
+})(typeof window !== 'undefined' ? window : globalThis);

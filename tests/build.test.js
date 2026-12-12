@@ -1,0 +1,60 @@
+// node tests/build.test.js : the Character Creator's rules (tracker/build.js)
+const assert = require('assert'), vm = require('vm'), fs = require('fs'), path = require('path');
+globalThis.window = globalThis;
+// plain browser scripts: js/data.js declares its tables with top-level const, so run them as scripts, not modules
+for (const f of ['js/data.js', 'engine/monsters.js', 'engine/spells.js', 'engine/features.js', 'tracker/logic.js', 'tracker/build.js'])
+  vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), { filename: f });
+const B = globalThis.Build, T = globalThis.Tracker;
+
+// Dwarf Champion 5: matches saves/Test_Fighter_level5.json from the old dashboard (49 HP).
+const fighter = { species: 'Dwarf', cls: 'Fighter', level: 5, sub: 'Champion', bg: 'Soldier', base: B.suggestScores('Fighter'), bgBonus: { str: 2, con: 1 }, asi: { str: 2 },
+  picks: { 'Fighting Style': 'Defense' }, skillsClass: ['acrobatics', 'animal'], kit: 0, name: 'Test' };
+let c = B.derive(fighter);
+assert.equal(c.stats.str, 19); assert.equal(c.maxHp, '49'); assert.equal(c.ac, '17', 'Chain Mail 16 + Defense');
+assert.deepEqual(Object.keys(c.skills).sort(), ['acrobatics', 'animal', 'athletics', 'intimidation']);
+assert.ok(c.saves.str && c.saves.con);
+const uses = n => c.trackers.find(t => t.name === n);
+assert.equal(uses('Second Wind').max, 3); assert.equal(uses('Action Surge').recharge, 'short'); assert.equal(uses('Stonecunning').max, 3);
+assert.ok(uses('Improved Critical'), 'subclass features from level 3'); assert.ok(uses('Feat: Savage Attacker'));
+assert.equal(c.weapons[0].name, 'Greatsword'); assert.equal(T.attackBonus(c, c.weapons[0]), 7);
+assert.equal(c.currency.gp, 18);
+assert.deepEqual(B.choicesOf(fighter).map(x => x.name), ['Fighting Style']);
+assert.equal(B.asiCount('Fighter', 6), 2); assert.equal(B.asiCount('Wizard', 6), 1);
+
+// Level up keeps damage taken, used features and gear.
+c.hp = '40'; uses('Second Wind').used = 2; c.inventory.push({ id: 1, name: 'Rope', qty: 1 });
+const up = B.derive({ ...fighter, level: 6 }, c);
+assert.equal(up.maxHp, '58'); assert.equal(up.hp, '49'); assert.equal(up.trackers.find(t => t.name === 'Second Wind').used, 2); assert.ok(up.inventory.some(i => i.name === 'Rope'));
+
+// Casters: slots, pact magic, always-prepared spells, lineage speed.
+const lock = B.derive({ species: 'Elf', cls: 'Warlock', level: 5, sub: 'Fiend Patron', bg: 'Sage', base: B.suggestScores('Warlock'), picks: { 'Elven Lineage': 'Wood Elf' }, cantrips: ['Eldritch Blast'], spells: ['Hex'], kit: 0 });
+assert.equal(lock.spellSlots[3].max, 2); assert.ok(lock.pactMagic); assert.equal(lock.speed, '35ft'); assert.equal(lock.spellAbility, 'cha');
+assert.ok(lock.spells.some(s => s.name === 'Fireball')); assert.equal(lock.spells.find(s => s.name === 'Eldritch Blast').damage, '1d10 Force');
+const pal = B.derive({ species: 'Human', cls: 'Paladin', level: 5, sub: 'Oath of Devotion', bg: 'Soldier', base: B.suggestScores('Paladin'), kit: 0 });
+assert.deepEqual([pal.spellSlots[1].max, pal.spellSlots[2].max], [4, 2]); assert.equal(pal.ac, '18', 'Chain Mail + Shield');
+assert.equal(B.cantripCount('Wizard', 4), 4); assert.equal(B.preparedCount('Wizard', 1), 4); assert.equal(B.maxSpellLevel('Ranger', 5), 2);
+assert.deepEqual(B.ridersFor({ cls: 'Rogue', level: 1 }).map(r => r.name), ['Sneak Attack']); assert.equal(B.ridersFor({ cls: 'Paladin', level: 1 }).length, 0);
+assert.equal(B.pointBuyCost({ str: 15, dex: 15, con: 15, int: 8, wis: 8, cha: 8 }), 27);
+assert.equal(B.derive({ species: 'Human', cls: 'Monk', level: 1, bg: 'Sage', base: B.suggestScores('Monk'), kit: 0 }).ac, '14', 'Unarmored Defense: 10 + DEX 2 + WIS 2');
+
+// Sidekicks: CR 1/2 or lower, attacks keep the stat block's numbers.
+assert.equal(B.sidekick('ogre', { cls: 'Warrior Sidekick', level: 1 }), null);
+assert.ok(B.sidekickCreatures('Expert Sidekick').every(m => m.languages) && B.sidekickCreatures('Warrior Sidekick').some(m => m.key === 'wolf'));
+const g = B.sidekick('guard', { cls: 'Warrior Sidekick', level: 3 });
+assert.equal(g.maxHp, '23'); assert.equal(T.attackBonus(g, g.weapons[0]), 3); assert.equal(T.damageParts(g, g.weapons[0], [])[0].dice, '1d6+1'); assert.ok(g.skills.perception);
+B.sidekickLevel(g, 4); assert.equal(g.maxHp, '29');
+console.log('build tests passed');
+
+// A content pack (engine/content.js) feeds the same tables the creator reads: a sidekick class brings features and slots.
+vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'engine/content.js'), 'utf8'));
+globalThis.SRDEngine.content.register({ id: 'test', name: 'Test pack', version: 1,
+  feats: { 'Hardy': { cat: 'origin', text: 'More Hit Points.', fx: [{ type: 'hp', value: '2*level' }] } },
+  backgrounds: { 'Tester': { abilities: ['str', 'dex', 'con'], skills: ['athletics', 'stealth'], feat: 'Hardy', tool: 'Dice' } },
+  classes: { 'Helper': { sidekick: true, hitDie: 8, saves: [], caster: { type: 'half', ability: 'wis', slots: Array.from({ length: 20 }, (_, i) => [i < 2 ? 2 : 3]) }, skillChoices: { count: 1, options: ['insight'] },
+    features: [{ name: 'Helping Hand', level: 1, uses: 2, recharge: 'short', text: 'Help as a Bonus Action.' }, { name: 'Later', level: 9, text: 'Not yet.' }] } } });
+assert.deepEqual(B.sidekickClasses(), ['Helper']);
+const h = B.sidekick('guard', { cls: 'Helper', level: 3 });
+assert.equal(h.trackers.find(t => t.name === 'Helping Hand').max, 2); assert.ok(!h.trackers.some(t => t.name === 'Later')); assert.equal(h.spellSlots[1].max, 3); assert.equal(h.spellAbility, 'wis');
+const hardy = B.derive({ ...fighter, bg: 'Tester', bgKit: 'A' });
+assert.equal(hardy.maxHp, '59', 'pack feat with an hp effect: +2 per level'); assert.ok(hardy.skills.stealth); assert.equal(hardy.currency.gp, 54, 'a background without a kit gives 50 GP');
+console.log('pack tests passed');
