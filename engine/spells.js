@@ -23,6 +23,31 @@
   const FIX = { 'Banishment': { condition: 'incapacitated' }, 'Blindness/Deafness': { condition: 'blinded' }, 'Hideous Laughter': { condition: 'prone, incapacitated' },
     'Power Word Stun': { condition: 'stunned' }, 'Ray of Sickness': { condition: 'poisoned' }, 'Flame Strike': { upcast: { dice: '1d6', per: 1 } }, 'Chain Lightning': { targets: 4, upcastTargets: 1 } };
   Object.values(E.SPELLS).forEach(s => { if (FIX[s.name]) Object.keys(FIX[s.name]).forEach(k => { if (s[k] == null) s[k] = FIX[s.name][k]; }); });
+  // What the cast asks or leaves behind (tracker/logic.js castDef): choose {key, options} fills '$choice'; onHit is a rider on your hits
+  // while the spell lasts (diceIf: a feature that changes its dice); effect.mods values keyed by slot ({2:1, 3:2}); 'mod' = your
+  // spellcasting modifier; summon {monster | filter {type, maxCr}, count} adds creatures; shape {type, maxCr, not} takes a form.
+  const DMG = ['Acid', 'Cold', 'Fire', 'Lightning', 'Poison'], ABL = ['str', 'dex', 'con', 'int', 'wis', 'cha'], typed = (dice, options, key = 'Damage type') => ({ choose: { key, options }, damage: [{ dice, type: '$choice' }] });
+  const foe = (mods, turns = 600) => ({ who: 'foes', targets: 1, turns, mods }), ally = (mods, turns = 600, more) => Object.assign({ who: 'allies', targets: 1, turns, mods }, more);
+  const SPEC = {
+    'Spirit Guardians': typed('3d8', ['Radiant', 'Necrotic']), "Dragon's Breath": typed('3d6', DMG), 'Sorcerous Burst': typed('1d8', DMG.concat('Psychic', 'Thunder')),
+    'Glyph of Warding': typed('5d8', ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder']), 'Conjure Elemental': typed('8d8', ['Lightning', 'Thunder', 'Fire', 'Cold'], 'Element (damage type)'),
+    'Protection from Energy': { choose: { key: 'Resistance to', options: ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'] }, effect: ally({ resist: ['$choice'] }) },
+    'Fire Shield': { choose: { key: 'Resistance to (warm: Cold, chill: Fire)', options: ['Cold', 'Fire'] }, effect: { who: 'self', turns: 100, mods: { resist: ['$choice'] } } },
+    'Resistance': { choose: { key: 'Damage type', options: ['Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning', 'Necrotic', 'Piercing', 'Poison', 'Radiant', 'Slashing', 'Thunder'] } },
+    'Enhance Ability': { choose: { key: 'Ability', options: ['str', 'dex', 'int', 'wis', 'cha'] }, effect: ally({ advChecks: ['$choice'] }, 600, { upcastTargets: 1 }) },
+    'Contagion': { choose: { key: 'Ability', options: ABL }, effect: foe({ saveDis: '$choice' }, 100) },
+    'Bestow Curse': { choose: { key: 'Curse', options: ['Disadvantage on one ability', 'Disadvantage on attacks against you', 'WIS save or Dodge', 'Extra 1d8 Necrotic'] }, effect: foe({ curse: '$choice' }, 10) },
+    'Hex': { choose: { key: 'Ability (Disadvantage on its checks)', options: ABL }, damage: [], effect: foe({ checkDis: '$choice' }), onHit: { dice: '1d6', type: 'Necrotic', appliesTo: 'all', ask: 'Is the target hexed?' } },
+    "Hunter's Mark": { damage: [], effect: foe({}), onHit: { dice: '1d6', type: 'Force', appliesTo: 'all', ask: 'Is the target marked?', diceIf: { 'Foe Slayer': '1d10' } } },
+    'Divine Favor': { onHit: { dice: '1d4', type: 'Radiant', appliesTo: 'any' } },
+    'True Strike': { onHit: { dice: { 5: '1d6', 11: '2d6', 17: '3d6' }, type: 'Radiant', appliesTo: 'any', once: 'hit', turns: 1 } },
+    'Magic Weapon': { effect: ally({ attackBonus: { 2: 1, 3: 2, 6: 3 }, damageBonus: { 2: 1, 3: 2, 6: 3 } }) },
+    'Aid': { effect: { who: 'allies', targets: 3, turns: 4800, mods: { maxHp: { 2: 5, 3: 10, 4: 15, 5: 20, 6: 25, 7: 30, 8: 35, 9: 40 } } } },
+    'Find Steed': { heal: undefined, summon: {} }, 'Find Familiar': { summon: { filter: { type: 'Beast', maxCr: 0 } } }, 'Giant Insect': { summon: {} }, 'Animate Objects': { summon: {} }, 'Summon Dragon': { summon: {} },
+    'Animate Dead': { summon: { monster: ['Skeleton', 'Zombie'], count: { 3: 1, 4: 3, 5: 5, 6: 7, 7: 9, 8: 11, 9: 13 } } }, 'Create Undead': { summon: { monster: ['Ghoul'], count: { 6: 3, 7: 4, 8: 5, 9: 6 } } },
+    'Polymorph': { shape: { type: 'Beast', maxCr: 'level' } }, 'True Polymorph': { shape: { maxCr: 'level' } }, 'Shapechange': { shape: { maxCr: 'level', not: ['Construct', 'Undead'] } }, 'Animal Shapes': { shape: { type: 'Beast', maxCr: 4 } },
+  };
+  Object.entries(SPEC).forEach(([n, x]) => { const s = E.findSpell(n); if (s) Object.assign(s, x); });
   // A class that casts other classes' spells (Tasha's Spellcaster sidekick: CLASSES[cls].spellLists) gets those lists.
   const listsOf = cls => { const C = typeof CLASSES !== 'undefined' && CLASSES && CLASSES[cls]; return C && Array.isArray(C.spellLists) ? C.spellLists : [cls]; };
   E.spellListsOf = listsOf;

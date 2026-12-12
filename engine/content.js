@@ -16,6 +16,9 @@
 //                                kit: { items: [[1, 'Sickle'], [1, 'Shovel']], gp: 30 } } },   // kit: the character creator's starting equipment (A)
 //     spells:     { 'Hex': { level: 1, school: 'Enchantment', classes: ['Warlock'], castTime: 'bonus', text: '...' } },
 //     items:      { 'flame-tongue': { name: 'Flame Tongue', type: 'weapon', rarity: 'rare', attune: true, ... } },
+//                 // also: choices [{name, fx, mods}] (pick kept on the inventory line), attuneBy ['Wizard'] | 'spellcaster', training,
+//                 // weapon.base, options without charges ({uses, recharge:'dawn'} or cost 0), option use { self: {name, mods, rounds},
+//                 // restore: {res, n|dice}, slotBack: max slot level }, up: extra charges for higher slot levels
 //     monsters:   { 'Ice Troll': { cr: '9', ac: 15, hp: 105, abilities: {...}, actions: [ {name, text, kind, toHit, damage} ] } },   // SRDEngine.MONSTERS shape
 //     hooks:      { divineFury: { onHit(h, ctx, parts) {...} } }   // .js packs only: code for a hook its features name
 //   });
@@ -40,7 +43,7 @@
   // Effect types the rules understand (engine/features.js). Anything else is kept as text and reported.
   const FX_TYPES = ['abil', 'abilSet', 'ac', 'acBase', 'adv', 'attacks', 'attackersAdv', 'attune', 'condImmune', 'critRange', 'dmgBonus', 'evasion', 'gwf', 'hp', 'immune', 'init', 'jack',
     'martialArts', 'mastery', 'masteryExtra', 'maxHealing', 'minTotal', 'noAdvAgainst', 'pactWeapon', 'passiveBuff', 'reliable', 'resist', 'save', 'saveProf',
-    'sense', 'speed', 'spellDC', 'toHit', 'twf'];
+    'sense', 'speed', 'spellAtk', 'spellDC', 'toHit', 'twf', 'ignoreResist'];
   // Programmed triggers (engine/features.js rules). A pack can point a feature at one of these.
   const HOOKS = ['arcaneRecovery', 'archdruid', 'brutalStrike', 'colossusSlayer', 'countercharm', 'crusher', 'cunningStrike', 'cuttingWords', 'darkOnesBlessing',
     'darkOnesLuck', 'deflectAttacks', 'discipleOfLife', 'disciplinedSurvivor', 'divineSmite', 'divineStrike', 'eldritchSmite', 'firesBurn', 'frenzy', 'frostsChill',
@@ -287,10 +290,13 @@
         if (d.recharge !== undefined && !diceOk(d.recharge) && !ITEM_RECHARGE.includes(d.recharge)) rep.error('item: recharge must be dice ("1d6+1" at dawn) or dawn/long/short/never');
         if (d.spent !== undefined && !['d20', 'gone'].includes(d.spent)) rep.error("item: spent must be 'd20' (destroyed on a 1) or 'gone'");
         if (d.options !== undefined) {
-          if (!Array.isArray(d.options) || !d.charges) rep.error('item: options must be a list, on an item with charges');
+          if (!Array.isArray(d.options)) rep.error('item: options must be a list');
           else d.options.forEach(o => {
             if (!isObj(o) || !o.name) return rep.error('item: each option needs a name');
-            if (o.cost !== undefined && !(Number.isInteger(o.cost) && o.cost >= 0 && o.cost <= d.charges)) rep.error(`item: option "${o.name}" cost must be 0 (at will) to ${d.charges} charges`);
+            // without charges: at will (cost 0) or its own uses (recharge 'dawn', 'long' or 'short')
+            if (d.charges && o.cost !== undefined && !(Number.isInteger(o.cost) && o.cost >= 0 && o.cost <= d.charges)) rep.error(`item: option "${o.name}" cost must be 0 (at will) to ${d.charges} charges`);
+            if (o.uses !== undefined && !specOk(o.uses)) rep.error(`item: option "${o.name}" uses isn't a number spec`);
+            if (o.recharge !== undefined && !ITEM_RECHARGE.includes(o.recharge)) rep.error(`item: option "${o.name}" recharge must be dawn, long or short`);
             if (o.cast !== undefined && typeof o.cast !== 'string') rep.error(`item: option "${o.name}" cast must be a spell name`);
             if (o.act !== undefined && !ACTS.includes(o.act)) rep.error(`item: option "${o.name}" act "${o.act}"`);
             if (o.use !== undefined && !isObj(o.use)) rep.error(`item: option "${o.name}" use must be an object`);
@@ -298,7 +304,10 @@
         }
         [].concat((d.weapon && d.weapon.extraDamage) || []).forEach(x => { if (!isObj(x) || !diceOk(x.dice) || !(DAMAGE.includes(String(x.type || '').toLowerCase()) || x.type === 'weapon')) rep.error("item: weapon.extraDamage needs {dice, type} (type can be 'weapon': the weapon's own type)"); });
         if (d.type === 'weapon' && d.weapon && d.weapon.base && F().weaponInfo && !F().weaponInfo(d.weapon.base)) rep.warn(`item: weapon.base "${d.weapon.base}" isn't a known weapon`);
-        if (d.use !== undefined && !isObj(d.use)) rep.error('item: use must be { text, heal, tempHp, consumable, apply }');
+        if (d.use !== undefined && !isObj(d.use)) rep.error('item: use must be { text, heal, tempHp, consumable, apply, self }');
+        if (d.training !== undefined && !trainOk(d.training)) rep.error(`item: training must be a string of ${TRAINING_KEYS.join(', ')}`);
+        if (d.attuneBy !== undefined && d.attuneBy !== 'spellcaster' && !(Array.isArray(d.attuneBy) && d.attuneBy.every(x => typeof x === 'string'))) rep.error("item: attuneBy must be ['Class', ...] or 'spellcaster'");
+        if (d.choices !== undefined) { if (!Array.isArray(d.choices) || !d.choices.every(c => isObj(c) && c.name)) rep.error('item: choices must be a list of { name, text, fx, mods }'); else d.choices.forEach(c => checkFx(c.fx, `item → ${c.name}`, rep)); }
         if (d.use && d.use.apply !== undefined && !isObj(d.use.apply)) rep.error('item: use.apply must be a feature use block');
         if (d.use && d.use.heal && !diceOk(d.use.heal)) rep.error(`item: use.heal ${JSON.stringify(d.use.heal)} isn't dice`);
         if (E.ITEMS && E.ITEMS[id] && !E.ITEMS[id].pack) rep.error(`item: "${id}" is an SRD item; a pack can't replace it`);

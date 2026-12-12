@@ -27,6 +27,9 @@ out.forEach(f => { if (/\.js$/.test(f.name)) { try { vm.runInContext(f.text, h, 
 const lists = x => JSON.parse(vm.runInContext('JSON.stringify(Object.fromEntries(Object.entries(SRDEngine.SPELLS).map(([k, s]) => [k, s.classes || []])))', x));
 const want = lists(g), have = lists(h), spellClasses = Object.fromEntries(Object.entries(want).filter(([k, v]) => have[k] && String(v) !== String(have[k])));
 if (Object.keys(spellClasses).length) out.push({ name: 'spell-classes.json', text: JSON.stringify({ spellClasses }) });
+// A private fixes file (modules/private/interaction-fixes/pack.js) patches the registered packs in place: it runs last, as code.
+const FIX = 'private/interaction-fixes/pack.js';
+if (fs.existsSync(U + FIX)) out.push({ name: FIX, text: fs.readFileSync(U + FIX, 'utf8') });
 fs.writeFileSync(OUT, JSON.stringify({ trackerPacks: out }));
 const count = s => vm.runInContext(`Object.keys(${s}).length`, h);
 console.log('packs', out.length, 'bytes', fs.statSync(OUT).size, 'skipped', skipped);
