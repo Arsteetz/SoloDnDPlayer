@@ -27,9 +27,9 @@
     try {
       const s = JSON.parse(localStorage.getItem(KEY));
       if (s && s.char) { s.roster = [{ char: s.char, riders: s.riders || [] }]; s.active = 0; delete s.char; delete s.riders; }   // saves from before the party
-      if (s && s.roster && s.roster.length) { if (s.tab === 'log') s.tab = 'fight'; return s; }
+      if (s && s.roster && s.roster.length) { if (s.tab === 'log') s.tab = 'fight'; s.journal = s.journal || { day: 1, days: {}, entries: [] }; return s; }
     } catch (e) { /* fall through to a fresh state */ }
-    return { mode: 'auto', tab: 'fight', roster: [{ char: blankChar(), riders: [] }], active: 0, enemies: [], log: [], round: 1 };
+    return { mode: 'auto', tab: 'fight', roster: [{ char: blankChar(), riders: [] }], active: 0, enemies: [], log: [], round: 1, journal: { day: 1, days: {}, entries: [] } };
   }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Could not save: storage is full.'); } };
   const HERO = () => S.roster[S.active] || S.roster[0];   // the hero (or sidekick) on screen
@@ -37,7 +37,9 @@
   const auto = () => S.mode === 'auto';
 
   // ---------- log + toast ----------
-  function log(text) { S.log.unshift({ t: Date.now(), text }); S.log = S.log.slice(0, 200); }
+  // Every log line also goes to the journal, on today's in-game day; Clear on the Play page leaves the journal alone.
+  function log(text) { S.log.unshift({ t: Date.now(), text }); S.log = S.log.slice(0, 200); jAdd('mech', text); }
+  const jAdd = (kind, text) => S.journal.entries.push({ t: Date.now(), day: S.journal.day, kind, text });
   let toastTimer;
   function toast(html) {
     const el = $('toast'); el.innerHTML = html; el.hidden = false;
@@ -287,11 +289,11 @@
   function render() {
     document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode)));
     document.querySelectorAll('nav.bottom button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === S.tab ? 'page' : 'false'));
-    ['sheet', 'fight'].forEach(t => { $('tab-' + t).hidden = S.tab !== t; });
+    ['sheet', 'fight', 'journal'].forEach(t => { $('tab-' + t).hidden = S.tab !== t; });
     // the monster list (1,500+ names with packs) is built once, and again only when packs add monsters
     const n = Object.keys(MONSTERS).length; let dl = $('monsterList');
     if (!dl || +dl.dataset.n !== n) { if (!dl) { dl = document.createElement('datalist'); dl.id = 'monsterList'; document.body.appendChild(dl); } dl.dataset.n = n; dl.innerHTML = Object.values(MONSTERS).map(m => `<option value="${esc(m.name)}">`).join(''); }
-    if (S.tab === 'sheet') renderSheet(); else renderFight();
+    if (S.tab === 'sheet') renderSheet(); else if (S.tab === 'journal') renderJournal(); else renderFight();
     save();
   }
 
@@ -534,9 +536,32 @@
       </div></section>
       <section class="card row gap wrap"><button data-act="rest" data-kind="short">Short rest</button><button data-act="rest" data-kind="long">Long rest</button></section>
       <section class="card"><h2>Story</h2><textarea id="notes" rows="5" placeholder="Write what happens. The rolls are kept below." aria-label="Story notes">${esc(c.notes)}</textarea>
+        <div class="row end"><button class="small" data-act="notesToJournal" title="Moves this text into the journal, on day ${S.journal.day}, and empties the box">Add to journal</button></div>
         <div class="row"><h3>Rolls</h3>${S.log.length ? '<button class="ghost small" data-act="clearLog">Clear</button>' : ''}</div>
         ${S.log.length ? `<ul class="log">${S.log.slice(0, 6).map(l => `<li>${l.text}</li>`).join('')}</ul>${S.log.length > 6 ? `<details><summary class="small muted">Older rolls (${S.log.length - 6})</summary><ul class="log">${S.log.slice(6).map(l => `<li>${l.text}</li>`).join('')}</ul></details>` : ''}` : '<p class="muted small">Rolls and damage show up here.</p>'}
       </section>`;
+  }
+
+  // ---------- Journal page: the story and every log line, by in-game day, exported as Markdown ----------
+  let jShown = null;   // the day on screen
+  const jDays = () => [...new Set([...S.journal.entries.map(e => e.day), S.journal.day])].sort((a, b) => a - b);
+  function renderJournal() {
+    const J = S.journal, ds = jDays(); if (!ds.includes(jShown)) jShown = J.day;
+    const info = J.days[jShown] || {}, list = J.entries.map((e, i) => [e, i]).filter(([e]) => e.day === jShown);
+    $('tab-journal').innerHTML = `
+      <section class="card"><div class="row"><h2>Journal</h2><button class="small" data-act="jNextDay">Start day ${J.day + 1}</button></div>
+        <div class="grid2"><label>Day <select id="jDay">${ds.slice().reverse().map(d => `<option value="${d}"${d === jShown ? ' selected' : ''}>Day ${d}${(J.days[d] || {}).title ? ': ' + esc(J.days[d].title) : ''}${d === J.day ? ' (today)' : ''}</option>`).join('')}</select></label>
+          <label>Title <input id="jTitle" value="${esc(info.title || '')}" placeholder="Give this day a title"></label></div></section>
+      <section class="card"><ul class="log">${list.map(([e, i]) => `<li class="row"><span${e.kind === 'story' ? '' : ' class="muted"'}>${e.kind === 'story' ? esc(e.text).replace(/\n/g, '<br>') : e.text}</span><button class="ghost small" data-act="jDel" data-i="${i}" aria-label="Delete this line">✕</button></li>`).join('') || '<li class="muted small">Nothing on this day yet. Rolls land here as you play.</li>'}</ul>
+        <label>Add a story line <textarea id="jStory" rows="3" placeholder="What happened?"></textarea></label>
+        <div class="row end"><button data-act="jAddStory">Add</button></div></section>
+      <section class="card row gap wrap"><button class="primary" data-act="jExport">Export day ${jShown} (Markdown)</button><button data-act="jExport" data-all="1">Export whole journal</button></section>`;
+  }
+  function jExport(all) {
+    const md = T.journalMarkdown(S.journal, all ? null : [jShown], S.roster.filter(x => !x.char.sidekick).map(x => x.char.name));
+    const title = (S.journal.days[jShown] || {}).title, name = all ? 'Journal' : `Day ${jShown}${title ? ' - ' + title : ''}`;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' })); a.download = name.replace(/[\\/:*?"<>|]/g, '_') + '.md'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
   // ---------- attack and spell flow (dialog) ----------
@@ -1384,6 +1409,11 @@
         T.CONDITIONS.filter(k => new RegExp(`\\b${k}\\b`, 'i').test((A.def || {}).condition || '')).forEach(k => { if (t.conditions) delete t.conditions[k]; });   // the condition it just took doesn't land
         A.rollText = (A.rollText || '') + ` Legendary Resistance: it succeeds instead (${lrLeft(t)} left).`; log(`<b>${esc(t.name)}</b> uses Legendary Resistance.`); return renderAttack(); }
       case 'clearLog': S.log = []; break;
+      case 'notesToJournal': { const t = String(c.notes || '').trim(); if (!t) return; jAdd('story', t); c.notes = ''; toast(`Added to the journal, day ${S.journal.day}.`); break; }
+      case 'jNextDay': S.journal.day += 1; jShown = S.journal.day; log(`📅 <b>Day ${S.journal.day} begins.</b>`); break;
+      case 'jAddStory': { const t = ($('jStory').value || '').trim(); if (!t) return; S.journal.entries.push({ t: Date.now(), day: jShown, kind: 'story', text: t }); break; }
+      case 'jDel': S.journal.entries.splice(+b.dataset.i, 1); break;
+      case 'jExport': return jExport(!!b.dataset.all);
       default: return;
     }
     render();
@@ -1391,6 +1421,8 @@
   document.addEventListener('change', ev => {
     const t = ev.target;
     if (t.id === 'notes') { C().notes = t.value; save(); }
+    else if (t.id === 'jDay') { jShown = +t.value; render(); }
+    else if (t.id === 'jTitle') { (S.journal.days[jShown] = S.journal.days[jShown] || {}).title = t.value.trim(); render(); }
     else if (t.id === 'gp') { (C().currency = C().currency || {}).gp = Math.max(0, +t.value || 0); render(); }
     else if (t.dataset && t.dataset.pctl) { const it = (C().inventory || []).find(x => x.id == t.dataset.id), x = it && packControls(C(), it)[+t.dataset.pctl]; if (x) { try { x.set(t.value); } catch (e) { E.content.note(x.pack.id, 'code', x.label, `its code failed at "${x.label}": ${e.message}`); } render(); } }
     else if (t.dataset && t.dataset.ichoice) { const it = (C().inventory || []).find(x => x.id == t.dataset.ichoice); if (it) { it.choice = t.value; render(); } }

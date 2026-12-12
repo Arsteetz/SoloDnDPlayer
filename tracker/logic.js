@@ -281,9 +281,36 @@
     return null;
   }
 
+
+  // ---------- journal: story lines and log lines by in-game day, as Markdown (Obsidian-friendly) ----------
+  // A log line is HTML the app wrote: <br> becomes a new line, tags go, entities are decoded.
+  const htmlText = h => String(h || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').trim();
+  // j: { days: { [day]: { title } }, entries: [{ day, kind: 'story'|'mech', text }] }. days: which days to write (all when left out).
+  // Story is plain paragraphs; a run of log lines is one paragraph of italic lines.
+  function journalMarkdown(j, days, party = []) {
+    const all = [...new Set((j.entries || []).map(e => e.day))].sort((a, b) => a - b);
+    const out = [];
+    (days || all).forEach(d => {
+      const info = (j.days || {})[d] || {}, list = (j.entries || []).filter(e => e.day === d);
+      out.push(`# Day ${d}${info.title ? `: ${info.title}` : ''}`, '');
+      let run = [];
+      const flush = () => { if (run.length) { out.push(run.join('  \n'), ''); run = []; } };
+      list.forEach(e => {
+        const t = e.kind === 'story' ? String(e.text || '').trim() : htmlText(e.text); if (!t) return;
+        if (e.kind === 'story') { flush(); out.push(t, ''); }
+        else t.split('\n').map(x => x.trim()).filter(Boolean).forEach(x => run.push(`*${x.replace(/\*/g, '\\*')}*`));
+      });
+      flush();
+    });
+    const names = party.filter(Boolean);
+    const head = names.length ? ['---', 'party:', ...names.map(n => `  - "[[${String(n).replace(/"/g, '\\"')}]]"`), '---', ''] : [];
+    return [...head, ...out].join('\n').replace(/\n+$/, '\n');
+  }
+
   root.Tracker = { ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
-    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry };
+    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown };
 })(typeof window !== 'undefined' ? window : globalThis);

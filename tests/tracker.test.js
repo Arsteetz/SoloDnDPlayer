@@ -111,3 +111,11 @@ console.log('tracker tests passed');
   assert.equal(T.foePB({ cr: '10' }), 4);
 }
 console.log('monster and companion fix tests passed');
+
+// Journal: story as paragraphs, log lines (HTML) as italic lines, by day.
+assert.equal(T.htmlText('<b>Sword</b>: 15 <span class="muted">(d20 12 +3)</span><br>✨ A &amp; B'), 'Sword: 15 (d20 12 +3)\n✨ A & B');
+const jmd = T.journalMarkdown({ days: { 2: { title: 'The chapel' } }, entries: [
+  { day: 1, kind: 'story', text: 'We set out.' }, { day: 1, kind: 'mech', text: '<b>Perception</b>: 14' }, { day: 1, kind: 'mech', text: 'Casts <b>Bless</b>*' },
+  { day: 2, kind: 'story', text: 'Bells.' }] }, null, ['Mira']);
+assert.equal(jmd, '---\nparty:\n  - "[[Mira]]"\n---\n\n# Day 1\n\nWe set out.\n\n*Perception: 14*  \n*Casts Bless\\**\n\n# Day 2: The chapel\n\nBells.\n');
+assert.equal(T.journalMarkdown({ entries: [{ day: 1, kind: 'story', text: 'a' }, { day: 3, kind: 'story', text: 'c' }] }, [3]), '# Day 3\n\nc\n');
