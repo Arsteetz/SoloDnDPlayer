@@ -39,4 +39,8 @@ H.onHit(ftr, p, env, { target: foe, wp: maul });
 assert.ok(foe.conditions && foe.conditions.prone, 'Topple knocks it Prone on a failed save');
 const axe = F.weaponProfile(p, { name: 'Greatsword', ability: 'str', dmgDice: '2d6', dmgType: 'Slashing', isProf: true, range: 'melee' });
 assert.ok(H.onMiss(ftr, p, env, { target: foe, wp: axe }).some(x => /Graze/.test(x.text)));
+// The hero's own resistances apply to damage taken (Dwarven Resilience: poison), and a sheet's own lists too (a sidekick's stat block).
+const dw = make({ species: 'Dwarf', cls: 'Fighter', level: 1, picks: { 'Fighting Style': 'Defense' } }); dw.hp = dw.maxHp;
+d = H.takeDamage(dw, F.derive(dw), { round: 1 }, [{ amount: 9, type: 'poison' }, { amount: 4, type: 'slashing' }], {}); assert.equal(d.total, 8); assert.ok(d.notes.some(n => /resists poison/.test(n)));
+dw.vuln = ['fire']; d = H.takeDamage(dw, F.derive(dw), { round: 1 }, [{ amount: 3, type: 'fire' }], {}); assert.equal(d.total, 6);
 console.log('host tests passed');

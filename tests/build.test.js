@@ -28,7 +28,7 @@ assert.equal(up.maxHp, '58'); assert.equal(up.hp, '49'); assert.equal(up.tracker
 
 // Casters: slots, pact magic, always-prepared spells, lineage speed.
 const lock = B.derive({ species: 'Elf', cls: 'Warlock', level: 5, sub: 'Fiend Patron', bg: 'Sage', base: B.suggestScores('Warlock'), picks: { 'Elven Lineage': 'Wood Elf' }, cantrips: ['Eldritch Blast'], spells: ['Hex'], kit: 0 });
-assert.equal(lock.spellSlots[3].max, 2); assert.ok(lock.pactMagic); assert.equal(lock.speed, '35ft'); assert.equal(lock.spellAbility, 'cha');
+assert.equal(lock.spellSlots[3].max, 2); assert.ok(lock.pactMagic); assert.equal(lock.speed, '30ft'); assert.equal(F.derive(lock).speed, 35, 'Wood Elf +5 once, from the engine'); assert.equal(lock.spellAbility, 'cha');
 assert.ok(lock.spells.some(s => s.name === 'Fireball')); assert.equal(lock.spells.find(s => s.name === 'Eldritch Blast').damage, '1d10 Force');
 const pal = B.derive({ species: 'Human', cls: 'Paladin', level: 5, sub: 'Oath of Devotion', bg: 'Soldier', base: B.suggestScores('Paladin'), kit: 0 });
 assert.deepEqual([pal.spellSlots[1].max, pal.spellSlots[2].max], [4, 2]); assert.equal(pal.ac, '18', 'Chain Mail + Shield');
@@ -114,7 +114,7 @@ console.log('feat and sidekick choice tests passed');
   const inv = () => B.multiOf(lock).find(m => m.key === 'Eldritch Invocations').options.map(o => o.name);
   assert.ok(!inv().includes('Thirsting Blade'), 'needs Pact of the Blade'); lock.picks['Eldritch Invocations'] = ['Pact of the Blade']; assert.ok(inv().includes('Thirsting Blade'));
   lock.picks['Eldritch Invocations'] = ['Pact of the Tome', 'Lessons of the First Ones'];
-  assert.deepEqual(B.multiOf(lock).map(m => m.key).slice(1), ['Pact of the Tome: spells 1', 'Pact of the Tome: spells 2', 'Lessons of the First Ones']);
+  assert.deepEqual(B.multiOf(lock).map(m => m.key).slice(1, 4), ['Pact of the Tome: spells 1', 'Pact of the Tome: spells 2', 'Lessons of the First Ones']);
   lock.picks['Pact of the Tome: spells 1'] = ['Guidance']; lock.picks['Lessons of the First Ones'] = ['Alert'];
   const sh = B.derive(lock); assert.ok(sh.spells.some(x => x.name === 'Guidance')); assert.ok(sh.trackers.some(t => t.name === 'Feat: Alert'));
   const rog = { species: 'Human', cls: 'Rogue', level: 11, bg: 'Soldier', base: B.suggestScores('Rogue'), kit: 0, skillsClass: ['stealth', 'acrobatics', 'perception', 'insight'] };
@@ -126,3 +126,47 @@ console.log('feat and sidekick choice tests passed');
   assert.equal(B.wildShapeCR(4), 0.5); assert.equal(B.wildShapeCR(9, true), 3);
 }
 console.log('class audit tests passed');
+
+// Species, backgrounds and feats audit: species spells with free casts, feat picks, feat uses, ASI at 19.
+{
+  const el = { species: 'Elf', cls: 'Fighter', level: 5, bg: 'Soldier', base: B.suggestScores('Fighter'), kit: 0, picks: { 'Elven Lineage': 'High Elf' }, cantrips: [], spells: [] };
+  const sp = B.derive(el).spells; assert.ok(sp.find(x => x.name === 'Misty Step').free, 'species spell gets a free cast'); assert.ok(!sp.find(x => x.name === 'Prestidigitation').free);
+  assert.deepEqual(B.multiOf({ ...el, bg: 'Acolyte' }).filter(m => /Magic Initiate/.test(m.key)).map(m => m.count), [2, 1]);
+  assert.equal(B.multiOf({ ...el, feats: ['Skilled'] }).find(m => m.key === 'Skilled: skills').count, 3);
+  assert.equal(B.asiCount('Fighter', 19), 7);
+  assert.equal(B.derive({ ...el, species: 'Dragonborn', picks: { 'Draconic Ancestry': 'Red' } }).trackers.find(t => t.name === 'Breath Weapon').max, 3);
+}
+console.log('species and feat audit tests passed');
+
+// Monsters and sidekicks audit: conditional damage as a rider, stat block defenses on the sheet, and what a sidekick class asks.
+{
+  const M = globalThis.SRDEngine.MONSTERS, key = n => Object.keys(M).find(k => M[k].name === n);
+  const gw = B.sidekick(key('Goblin Warrior'), { any: true, cls: 'Companion', level: 1 });
+  assert.equal(gw.weapons[0].dmgDice, '1d6'); assert.equal(gw.sidekick.riders[0].weapon, 'Scimitar'); assert.equal(gw.sidekick.riders[0].options[0].dice, '1d4');
+  assert.equal(T.ridersFor(gw.sidekick.riders, gw.weapons[1]).length, 1, 'the Shortbow rider only'); assert.equal(T.ridersFor(gw.sidekick.riders, gw.weapons[1])[0].weapon, 'Shortbow');
+  const sk = B.sidekick(key('Skeleton'), { any: true, cls: 'Companion', level: 1 });
+  assert.deepEqual([sk.immune, sk.vuln, sk.condImmune], [['poison'], ['bludgeoning'], ['exhaustion', 'poisoned']]);
+  globalThis.SRDEngine.content.register({ id: 'test3', name: 'Test 3', version: 1, classes: { 'Helper Two': { sidekick: true, hitDie: 8, saves: [], asi: [4, 8], skillChoices: { count: 2, options: ['stealth', 'insight'] },
+    features: [{ name: 'Expertise', level: 3, expertise: { 3: 2, 15: 4 }, text: 'Two skills.' }, { name: 'Sharp', level: 6, text: 'Pick.', choices: [{ name: 'Wisdom', fx: [{ type: 'saveProf', target: ['wis'] }] }] }] } } });
+  const a0 = B.sidekickAsks('Helper Two', 0, 5); assert.deepEqual([a0.asi, a0.skills, a0.expertise, a0.choices.length], [1, 2, 2, 0]);
+  const a6 = B.sidekickAsks('Helper Two', 5, 6); assert.deepEqual([a6.asi, a6.skills, a6.expertise, a6.choices.map(f => f.name)], [0, 0, 0, ['Sharp']]);
+  const hp = B.sidekick(key('Guard'), { cls: 'Helper Two', level: 5, asi: { dex: 2 }, skills: ['stealth'], expertise: ['stealth'] });
+  assert.equal(hp.stats.dex, M[key('Guard')].abilities.dex + 2); assert.ok(hp.skills.stealth && hp.expertise.stealth);
+  B.sidekickLevel(hp, 6, { picks: { Sharp: 'Wisdom' } }); assert.equal(hp.level, '6'); assert.ok(F.derive(hp).saveProf.includes('wis'));
+}
+console.log('monster and sidekick audit tests passed');
+
+// Spells and items audit: spell effects in the profile, the spell attack bonus of an item, and SRD spell fields.
+{
+  const S = globalThis.SRDEngine.SPELLS, sp = n => Object.values(S).find(x => x.name === n);
+  const wz = B.derive({ species: 'Human', cls: 'Wizard', level: 5, bg: 'Sage', base: B.suggestScores('Wizard'), kit: 0, cantrips: [], spells: [] }), ac0 = F.derive(wz).ac;
+  wz.spellFx = ['Bless', 'Mage Armor', 'Heroism', 'Blur'].map(n => ({ name: n, mods: sp(n).effect.mods }));
+  const p = F.derive(wz);
+  assert.equal(p.ac, 13 + p.mods.dex); assert.ok(p.ac > ac0); assert.deepEqual(p.d20Dice('save').map(x => x.dice), ['1d4']); assert.ok(p.condImmune.includes('frightened'));
+  assert.equal(p.attackers[0].mode, 'dis');
+  wz.spellFx = [{ name: 'Barkskin', mods: sp('Barkskin').effect.mods }]; assert.equal(F.derive(wz).ac, 17);
+  wz.spellFx = []; globalThis.SRDEngine.ITEMS['test-rod'] = { id: 'test-rod', name: 'Test Rod +2', type: 'rod', attune: true, text: 'You gain a bonus to spell attack rolls and to the saving throw DCs of your spells.', fx: [{ type: 'spellDC', value: 2 }] };
+  wz.inventory.push({ id: 9, name: 'Test Rod +2', qty: 1, attuned: true }); const q = F.derive(wz); assert.equal(q.spellAtk, 2); assert.equal(q.spellDC, 2);
+  assert.equal(sp('Hold Person').condition, 'paralyzed'); assert.equal(sp('Banishment').condition, 'incapacitated'); assert.equal(sp('Chain Lightning').upcastTargets, 1);
+}
+console.log('spell and item audit tests passed');
