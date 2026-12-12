@@ -1,0 +1,140 @@
+// Pure rules helpers for the mobile tracker: dice, modifiers, attacks, riders, damage.
+// No DOM here, so tests/tracker.test.js can run it under node.
+(function (root) {
+  const ABILS = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+  const SKILLS = { athletics:'str', acrobatics:'dex', sleight:'dex', stealth:'dex', arcana:'int', history:'int', investigation:'int', nature:'int', religion:'int', animal:'wis', insight:'wis', medicine:'wis', perception:'wis', survival:'wis', deception:'cha', intimidation:'cha', performance:'cha', persuasion:'cha' };
+  const SKILL_NAMES = { athletics:'Athletics', acrobatics:'Acrobatics', sleight:'Sleight of Hand', stealth:'Stealth', arcana:'Arcana', history:'History', investigation:'Investigation', nature:'Nature', religion:'Religion', animal:'Animal Handling', insight:'Insight', medicine:'Medicine', perception:'Perception', survival:'Survival', deception:'Deception', intimidation:'Intimidation', performance:'Performance', persuasion:'Persuasion' };
+  const CONDITIONS = ['blinded','charmed','deafened','frightened','grappled','incapacitated','invisible','paralyzed','petrified','poisoned','prone','restrained','stunned','unconscious'];
+
+  const mod = score => Math.floor((Number(score) || 10) / 2) - 5;
+  const sign = n => (n >= 0 ? '+' : '') + n;
+  const level = c => Math.max(1, Math.min(20, parseInt(c.level, 10) || 1));
+  const prof = c => Math.ceil(level(c) / 4) + 1;
+  const abilMod = (c, a) => mod(c.stats && c.stats[a]);
+  const saveBonus = (c, a) => abilMod(c, a) + (c.saves && c.saves[a] ? prof(c) : 0);
+  const skillBonus = (c, s) => abilMod(c, SKILLS[s]) + (c.skills && c.skills[s] ? prof(c) : 0) + (c.expertise && c.expertise[s] ? prof(c) : 0);
+  const attackBonus = (c, w) => abilMod(c, w.ability || 'str') + (w.isProf ? prof(c) : 0) + (Number(w.atkBonus) || 0);
+  const damageMod = (c, w) => abilMod(c, w.ability || 'str') + (Number(w.dmgBonus) || 0);
+
+  // Dice text with tokens: PB, LVL, HALFLVL (half level, rounded up) and STR..CHA (modifiers).
+  // "HALFLVLd6" at level 5 -> "3d6"; "1d8+STR" with STR 17 -> "1d8+3".
+  function resolveDice(expr, c) {
+    const tok = { PB: prof(c), LVL: level(c), HALFLVL: Math.ceil(level(c) / 2) };
+    ABILS.forEach(a => { tok[a.toUpperCase()] = abilMod(c, a); });
+    return String(expr || '').toUpperCase().replace(/\s+/g, '')
+      .replace(/HALFLVL|LVL|PB|STR|DEX|CON|INT|WIS|CHA/g, t => String(tok[t]))
+      .replace(/\+-/g, '-').replace(/-\+/g, '-').replace(/--/g, '+').toLowerCase();
+  }
+
+  // "2d6+3-1d4" -> [{n:2,d:6,s:1},{k:3},{n:1,d:4,s:-1}]
+  function parseDice(expr) {
+    const terms = [];
+    const re = /([+-]?)(\d*)d(\d+)|([+-]?)(\d+)/gi;
+    let m;
+    while ((m = re.exec(String(expr || '').replace(/\s+/g, '')))) {
+      if (m[3]) terms.push({ n: m[2] === '' ? 1 : +m[2], d: +m[3], s: m[1] === '-' ? -1 : 1 });
+      else terms.push({ k: (m[4] === '-' ? -1 : 1) * +m[5] });
+    }
+    return terms;
+  }
+
+  const d = (sides, rng = Math.random) => 1 + Math.floor(rng() * sides);
+
+  // Roll dice text; crit doubles the dice, not the flat bonus.
+  function roll(expr, { crit = false, rng = Math.random } = {}) {
+    let total = 0; const parts = [];
+    for (const t of parseDice(expr)) {
+      if (t.k !== undefined) { total += t.k; parts.push(sign(t.k)); continue; }
+      const n = t.n * (crit ? 2 : 1); const rolls = [];
+      for (let i = 0; i < n; i++) rolls.push(d(t.d, rng));
+      const sum = rolls.reduce((a, b) => a + b, 0) * t.s;
+      total += sum; parts.push(`${t.s < 0 ? '-' : '+'}${n}d${t.d}[${rolls.join(',')}]`);
+    }
+    return { total: Math.max(0, total), text: parts.join(' ').replace(/^\+/, '') };
+  }
+
+  // Text for "tell me what to roll": doubles dice on a crit.
+  function diceLabel(expr, crit) {
+    return parseDice(expr).map((t, i) => t.k !== undefined ? sign(t.k) : `${t.s < 0 ? '-' : (i ? '+' : '')}${t.n * (crit ? 2 : 1)}d${t.d}`)
+      .join('').replace(/^\+/, '') || '0';
+  }
+
+  // adv: 'normal' | 'adv' | 'dis'
+  function rollD20(bonus, adv = 'normal', rng = Math.random) {
+    const a = d(20, rng), b = adv === 'normal' ? null : d(20, rng);
+    const nat = b === null ? a : adv === 'adv' ? Math.max(a, b) : Math.min(a, b);
+    return { nat, total: nat + bonus, rolls: b === null ? [a] : [a, b] };
+  }
+
+  // Attack result against an AC (ac may be null when there is no target).
+  function attackOutcome(nat, total, ac) {
+    if (nat === 20) return 'crit';
+    if (nat === 1) return 'miss';
+    if (ac == null || ac === '') return 'hit?';
+    return total >= Number(ac) ? 'hit' : 'miss';
+  }
+
+  // ---------- Riders: situational on-hit features (Charger, Sneak Attack, ...) ----------
+  // { id, name, ask, appliesTo: 'melee'|'ranged'|'any', limit: 'turn'|'short'|'long'|'none',
+  //   options: [{ label, dice?, note? }], used: false }
+  const RIDER_PRESETS = [
+    { name: 'Charger', appliesTo: 'melee', limit: 'turn', ask: 'Moved 10+ ft in a straight line toward the target right before this hit (Attack action)?',
+      options: [{ label: '+1d8 damage', dice: '1d8' }, { label: 'Push 10 ft', note: 'Push the target up to 10 ft away (no more than one size larger than you).' }] },
+    { name: 'Sneak Attack', appliesTo: 'any', limit: 'turn', ask: 'Finesse or ranged weapon, and Advantage or an ally within 5 ft of the target?',
+      options: [{ label: '+HALFLVLd6 damage', dice: 'HALFLVLd6' }] },
+    { name: 'Great Weapon Master', appliesTo: 'melee', limit: 'turn', ask: 'Heavy weapon, as part of the Attack action?',
+      options: [{ label: '+PB damage', dice: 'PB' }] },
+    { name: "Hunter's Mark", appliesTo: 'any', limit: 'none', ask: 'Is the target marked?',
+      options: [{ label: '+1d6 Force damage', dice: '1d6' }] },
+    { name: 'Divine Smite', appliesTo: 'melee', limit: 'none', ask: 'Spend a spell slot to smite? (Mark the slot on your sheet.)',
+      options: [{ label: 'Level 1 slot: +2d8', dice: '2d8' }, { label: 'Level 2 slot: +3d8', dice: '3d8' }, { label: 'Level 3 slot: +4d8', dice: '4d8' }] },
+  ];
+
+  const weaponKind = w => (String(w.range || 'melee').toLowerCase().startsWith('melee') ? 'melee' : 'ranged');
+
+  // Riders that can trigger on a hit with this weapon right now.
+  const ridersFor = (riders, w) => (riders || []).filter(r => !r.used && (r.appliesTo === 'any' || r.appliesTo === weaponKind(w)));
+
+  // Spend the chosen riders: anything limited is marked used until its reset.
+  function spendRiders(riders, picks) {
+    for (const p of picks) { const r = riders.find(x => x.id === p.id); if (r && r.limit !== 'none') r.used = true; }
+  }
+
+  // when: 'turn' (End Turn), 'short' (short rest resets turn + short), 'long' (resets everything).
+  function resetRiders(riders, when) {
+    const order = { turn: ['turn'], short: ['turn', 'short'], long: ['turn', 'short', 'long'] }[when] || [];
+    (riders || []).forEach(r => { if (order.includes(r.limit)) r.used = false; });
+  }
+
+  // Damage text for a hit: the weapon's dice + modifier, then each picked rider's dice.
+  function damageParts(c, w, picks) {
+    const m = damageMod(c, w);
+    const parts = [{ label: w.name, dice: resolveDice(w.dmgDice || '1d4', c) + (m ? sign(m) : '') }];
+    for (const p of picks) if (p.dice) parts.push({ label: p.name, dice: resolveDice(p.dice, c) });
+    return parts;
+  }
+
+  // HP change on an enemy or the hero: temp HP soaks damage first.
+  function applyDamage(target, amount) {
+    let n = Math.max(0, Number(amount) || 0);
+    const temp = Number(target.tempHp) || 0;
+    const soak = Math.min(temp, n);
+    target.tempHp = temp - soak; n -= soak;
+    target.hp = Math.max(0, (Number(target.hp) || 0) - n);
+    return target.hp;
+  }
+  const applyHeal = (target, amount) => {
+    target.hp = Math.min(Number(target.maxHp) || 0, (Number(target.hp) || 0) + Math.max(0, Number(amount) || 0));
+    return target.hp;
+  };
+
+  // A fresh enemy from an SRD monster (engine/monsters.js) or a custom name.
+  function makeEnemy(mon, name, uid) {
+    if (!mon) return { id: uid, name: name || 'Enemy', hp: 10, maxHp: 10, ac: 10, custom: true, notes: '' };
+    return { id: uid, key: mon.key, name: name || mon.name, hp: mon.hp, maxHp: mon.hp, ac: mon.ac, notes: '' };
+  }
+
+  root.Tracker = { ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
+    attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
+    resetRiders, damageParts, applyDamage, applyHeal, makeEnemy };
+})(typeof window !== 'undefined' ? window : globalThis);
