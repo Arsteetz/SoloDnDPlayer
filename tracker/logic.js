@@ -85,8 +85,6 @@
       options: [{ label: '+HALFLVLd6 damage', dice: 'HALFLVLd6' }] },
     { name: 'Great Weapon Master', appliesTo: 'melee', limit: 'turn', ask: 'Heavy weapon, as part of the Attack action?',
       options: [{ label: '+PB damage', dice: 'PB' }] },
-    { name: "Hunter's Mark", appliesTo: 'any', limit: 'none', ask: 'Is the target marked?',
-      options: [{ label: '+1d6 Force damage', dice: '1d6' }] },
     { name: 'Divine Smite', appliesTo: 'melee', limit: 'turn', ask: "Spend a spell slot to smite (a Bonus Action)? The slot is marked for you, or your free Paladin's Smite cast is used first. +1d8 against a Fiend or Undead.",
       options: [1, 2, 3, 4, 5].map(n => ({ label: `Level ${n} slot: +${n + 1}d8`, dice: `${n + 1}d8`, slot: n, type: 'radiant' })) },
   ];
@@ -175,6 +173,19 @@
     return { id: uid, key: mon.key, name: name || mon.name, hp: mon.hp, maxHp: mon.hp, ac: mon.ac, notes: '' };
   }
 
+  // A spell as cast (engine/spells.js SPEC): the option picked fills '$choice' (an "Acid/Cold" damage type is a choice too), effect
+  // values keyed by slot ({2:5, 3:10}) take this slot's, 'mod' is the caster's spellcasting modifier. No pick: the options joined.
+  const choiceOf = d => d && (d.choose || ((x => x && { key: 'Damage type', options: x.type.split('/') })((d.damage || []).find(x => /\//.test(x.type || '')))));
+  const bySlot = (v, s) => { const ks = Object.keys(v).map(Number).sort((a, b) => a - b); let r = v[ks[0]]; ks.forEach(k => { if (s >= k) r = v[k]; }); return r; };
+  function castDef(d, choice, slot, mod) {
+    const cs = choiceOf(d); if (!d || !(cs || d.effect || d.onHit || d.summon)) return d;
+    const pick = choice || (cs ? cs.options.join('/') : ''), slotted = v => v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length && Object.keys(v).every(k => /^\d+$/.test(k));
+    const sub = v => v === '$choice' ? pick : v === 'mod' && mod != null ? mod : Array.isArray(v) ? v.map(sub) : slotted(v) ? sub(bySlot(v, slot)) : v;
+    return Object.assign({}, d, { damage: (d.damage || []).map(x => cs && (x.type === '$choice' || /\//.test(x.type || '')) ? Object.assign({}, x, { type: pick }) : x),
+      effect: d.effect && Object.assign({}, d.effect, { mods: Object.fromEntries(Object.entries(d.effect.mods || {}).map(([k, v]) => [k, sub(v)])) }),
+      onHit: d.onHit && Object.assign({}, d.onHit, { type: sub(d.onHit.type) }), summon: d.summon && Object.assign({}, d.summon, { count: sub(d.summon.count) || 1 }) });
+  }
+
   // Damage after Resistance, Immunity and Vulnerability, part by part. def: { resist, immune, vuln } lists of damage types.
   // Resistance and Vulnerability to the same type cancel out.
   function adjustDamage(def, parts) {
@@ -235,5 +246,5 @@
   root.Tracker = { ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
-    adjustDamage, caresAbout, foeDamage, multiattack, foeLimit, legendaryCost, castGroups };
+    adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -2,6 +2,7 @@
 const assert = require('assert');
 require('../tracker/logic.js');
 require('../engine/monsters.js');
+require('../engine/spells.js');
 const T = globalThis.Tracker;
 const c = { level: '5', stats: { str: 17, dex: 10, con: 14, int: 8, wis: 12, cha: 15 }, saves: { str: true }, skills: { athletics: true }, expertise: {} };
 const sword = { name: 'Longsword', ability: 'str', dmgDice: '1d8', isProf: true, range: 'melee' };
@@ -21,8 +22,10 @@ const charger = riders[0];
 assert.ok(T.ridersFor(riders, sword).includes(charger)); assert.ok(!T.ridersFor(riders, bow).includes(charger));
 assert.deepEqual(T.damageParts(c, sword, [{ id: 1, name: 'Charger', ...charger.options[0] }]).map(p => p.dice), ['1d8+3', '1d8']);
 assert.equal(T.damageParts(c, sword, [{ id: 1, name: 'Charger', ...charger.options[1] }]).length, 1);
-T.spendRiders(riders, [{ id: 1 }, { id: 4 }]);
-assert.ok(charger.used); assert.ok(!riders[3].used, "Hunter's Mark has no limit");
+const always = { id: 99, limit: 'none', used: false }; riders.push(always);
+T.spendRiders(riders, [{ id: 1 }, { id: 99 }]);
+assert.ok(charger.used); assert.ok(!always.used, 'a rider with no limit stays');
+assert.ok(!T.RIDER_PRESETS.some(r => r.name === "Hunter's Mark"), "Hunter's Mark comes from casting the spell");
 assert.ok(!T.ridersFor(riders, sword).includes(charger));
 T.resetRiders(riders, 'turn'); assert.ok(!charger.used);
 const perRest = { id: 9, limit: 'long', used: true }; T.resetRiders([perRest], 'short'); assert.ok(perRest.used); T.resetRiders([perRest], 'long'); assert.ok(!perRest.used);
@@ -65,5 +68,23 @@ assert.ok(!T.ridersFor([surge], { spell: true }).length, 'pool empty'); T.resetR
   assert.equal(T.foeLimit(red.traits[0]).n, 3); assert.equal(T.foeLimit(gob), null);
   assert.equal(T.legendaryCost({ name: 'Wing', text: '(Costs 2 Actions) The dragon beats its wings.' }), 2);
   assert.deepEqual(T.castGroups(red.actions.find(a => a.name === 'Spellcasting').text).map(g => [g.label, g.n, g.spells.length]), [['At Will', 0, 3], ['1/Day', 1, 1]]);
+}
+// A spell as cast: the option picked fills '$choice', an "A/B" damage type is a choice, effect values keyed by slot, the summon count.
+{
+  const S = globalThis.SRDEngine.findSpell;
+  assert.deepEqual(T.choiceOf(S('Chromatic Orb')).options.slice(0, 2), ['Acid', 'Cold']);
+  assert.equal(T.castDef(S('Chromatic Orb'), 'Fire', 1).damage[0].type, 'Fire');
+  assert.equal(T.castDef(S('Spirit Guardians'), 'Necrotic', 3).damage[0].type, 'Necrotic');
+  assert.equal(T.castDef(S('Sorcerous Burst'), '', 0).damage[0].type, 'Acid/Cold/Fire/Lightning/Poison/Psychic/Thunder', 'no pick: the options');
+  assert.deepEqual(T.castDef(S('Protection from Energy'), 'Fire', 3).effect.mods.resist, ['Fire']);
+  assert.deepEqual(T.castDef(S('Enhance Ability'), 'dex', 2).effect.mods.advChecks, ['dex']);
+  const mw = s => T.castDef(S('Magic Weapon'), '', s).effect.mods.attackBonus; assert.deepEqual([mw(2), mw(4), mw(6), mw(9)], [1, 2, 3, 3]);
+  assert.equal(T.castDef(S('Aid'), '', 4).effect.mods.maxHp, 15);
+  assert.equal(T.castDef(S('Heroism'), '', 1, 3).effect.mods.tempHpEachTurn, 3, 'mod: the caster\'s');
+  const hex = T.castDef(S('Hex'), 'wis', 1); assert.equal(hex.effect.mods.checkDis, 'wis'); assert.equal(hex.onHit.dice, '1d6'); assert.equal(hex.damage.length, 0, 'no damage on the cast');
+  assert.equal(S("Hunter's Mark").onHit.diceIf['Foe Slayer'], '1d10');
+  assert.equal(T.castDef(S('Animate Dead'), '', 5).summon.count, 5); assert.equal(T.castDef(S('Find Familiar'), '', 1).summon.count, 1);
+  assert.ok(!S('Find Steed').heal, 'Find Steed heals no one'); assert.equal(S('Polymorph').shape.type, 'Beast');
+  assert.equal(T.castDef(S('Fireball'), '', 5), S('Fireball'), 'nothing to fill: the same entry');
 }
 console.log('tracker tests passed');

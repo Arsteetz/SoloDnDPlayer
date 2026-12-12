@@ -87,6 +87,8 @@
   // Concentration ends: a new Concentration spell, a failed save, 0 HP, a rest, or you drop it.
   function endConcentration(c, why) {
     if (!c.concentrating) return; const k = concKey(c), gone = dropFx(f => f.conc === k);
+    S.roster.filter(h => h.conc === k).forEach(h => { const i = S.roster.indexOf(h); gone.push(h.char.name);   // its summons leave, its forms end
+      if (h.formOf != null) { S.active = i; leaveForm(); } else { S.roster.splice(i, 1); if (S.active > i || S.active >= S.roster.length) S.active = Math.max(0, S.active - 1); } });
     log(`Concentration on <b>${esc(c.concentrating)}</b> ends${why ? ` (${why})` : ''}.${gone.length ? ` It ends for ${esc(gone.join(', '))}.` : ''}`); c.concentrating = ''; c.concSlot = 0;
   }
   // Damage while concentrating: a CON save (the engine's DC, Advantage from War Caster and the like), rolled in Auto mode.
@@ -101,6 +103,7 @@
     log(msg); toast(msg); if (!ok) endConcentration(c);
   }
   const spellAbil = (c, p) => c.spellAbility || ['int', 'wis', 'cha'].sort((x, y) => p.mods[y] - p.mods[x])[0];
+  const abOf = (c, p, sp) => (sp && sp.ability) || spellAbil(c, p);   // a granted spell's own ability (a feat's, a species', a non-caster's feature)
   const itemDef = it => F.itemDef(it);
   const tracked = (c, name) => (c.trackers || []).find(t => +t.max > 0 && (t.name === name || t.name.startsWith(name + ':') || t.name === 'Feat: ' + name));
   const isOn = (c, name) => (c.fxOn || []).includes(name);
@@ -342,7 +345,7 @@
   // A hero's c.spellFx and an enemy's e.spellFx: [{ name, mods, until, turns, conc }]. The engine's profile reads a hero's.
   // conc: "caster|spell", so the effect ends with that Concentration; until: the round it runs out (1 minute = 10 rounds).
   const concKey = c => `${c.name || 'Hero'}|${c.concentrating || ''}`;
-  const fxOf = d => ({ name: d.name, mods: (d.effect || {}).mods || {}, turns: (d.effect || {}).turns || 10, until: S.round + ((d.effect || {}).turns || 10), conc: d.concentration ? concKey(C()) : '' });
+  const fxOf = d => ({ name: d.name + (d.choose && A && A.choice ? ` (${ABN[A.choice] || A.choice})` : ''), mods: (d.effect || {}).mods || {}, turns: (d.effect || {}).turns || 10, until: S.round + ((d.effect || {}).turns || 10), conc: d.concentration ? concKey(C()) : '' });
   function addFx(x, f) { x.spellFx = (x.spellFx || []).filter(g => g.name !== f.name).concat(Object.assign({}, f)); }
   // Ends the effects (and the riders, holds and conditions they made) that pass test; returns who lost one.
   function dropFx(test) {
@@ -359,16 +362,19 @@
   const fxHint = list => list.length ? ` <span class="muted">${esc(list.map(x => `${/^-/.test(x.dice) ? '' : '+'}${x.dice} ${x.src}`).join(', '))}</span>` : '';
   const foeFx = (e, k) => [].concat(...((e && e.spellFx) || []).map(f => (f.mods || {})[k] ? [{ dice: f.mods[k], src: f.name }] : []));
   const foeFxOn = (e, k) => ((e && e.spellFx) || []).filter(f => (f.mods || {})[k]).map(f => f.name);
-  // What some spells do that their entries don't say in fields: Temporary HP, a damage rider while it lasts, a creature to add.
+  // What some spells do that their entries don't say in fields: Temporary HP (riders are the spell's onHit, engine/spells.js).
   const SPELL_XTRA = {
     'False Life': { tempHp: '2d4+4', up: 5 }, 'Armor of Agathys': { tempHp: '5', up: 5, note: 'A creature that hits you with a melee attack takes 5 Cold damage per slot level while these Temporary HP last.' },
-    'Divine Favor': { rider: { dice: '1d4', type: 'radiant', appliesTo: 'any' } }, Hex: { rider: { dice: '1d6', type: 'necrotic', appliesTo: 'any', ask: 'Is the target hexed?' } },
   };
-  const summons = d => /^(Find Familiar|Find (Greater )?Steed|Summon |Conjure |Animate Dead|Create Undead|Giant Insect|Animate Objects)/.test(d.name);
-  const smite = d => !!(d && (d.saveRider || /after hitting/i.test(d.castTimeText || '')));
+  // a creature to add: the spell's summon, else (pack spells without one) its name; 2024 Conjure spells are areas, not creatures
+  const summons = d => !!d.summon || /^(Find Familiar|Find (Greater )?Steed|Summon |Animate Dead|Create Undead|Giant Insect|Animate Objects|Tiny Servant|Creeping Claw|Animate Carcass|Danse Macabre|Infernal Calling)/.test(d.name);
+  const smite = d => !!(d && (d.saveRider || /after (hitting|you hit)/i.test(d.castTimeText || '')));
+  const sameName = (a, b) => String(a).replace(/’/g, "'") === String(b).replace(/’/g, "'");
   // At the end of a turn: effects that ran out, and enemies held by a spell repeat their save.
   function fxTick() {
     const gone = dropFx(f => f.until && f.until <= S.round), notes = gone.length ? [`Effects ended: ${gone.join(', ')}`] : [];
+    // Heroism: Temporary HP each turn. shortcut: given at every End turn (the app has no per-hero turn start)
+    S.roster.forEach(({ char: x }) => (x.spellFx || []).forEach(f => { const v = +(f.mods || {}).tempHpEachTurn || 0; if (v > (+x.tempHp || 0)) { x.tempHp = v; notes.push(`${x.name || 'Hero'} has ${v} Temporary HP (${f.name})`); } }));
     S.enemies.forEach(e => (e.holds || []).slice().forEach(hd => {
       if (+e.hp <= 0) return; const m = monOf(e), bonus = m ? ((m.saves || {})[hd.abil] != null ? +m.saves[hd.abil] : T.mod(m.abilities[hd.abil])) : 0;
       if (!auto()) { notes.push(`${e.name} repeats its ${ABN[hd.abil]} save against ${hd.spell} (d20 ${T.sign(bonus)} vs DC ${hd.dc}): untick its conditions if it succeeds`); return; }
@@ -400,13 +406,17 @@
     if (x.tempHp) { const ch = (S.roster[(A.fxTo || [S.active])[0]] || HERO()).char, dice = x.tempHp + (up && x.up ? `+${up * x.up}` : '');
       if (auto() || !/d/.test(dice)) { const r = T.roll(dice); ch.tempHp = Math.max(+ch.tempHp || 0, r.total); out.push(`${ch.name || 'Hero'} has ${r.total} Temporary HP (${r.text})`); }
       else out.push(`Roll ${dice} and add it with the Temp button`); if (x.note) out.push(x.note); }
-    const temp = { conc: d.concentration ? concKey(c) : '', until: S.round + 10 };
-    if (x.rider) HERO().riders = HERO().riders.filter(r => r.name !== d.name).concat({ id: uid(), name: d.name, appliesTo: x.rider.appliesTo, limit: 'none', ask: x.rider.ask || `While ${d.name} lasts.`, temp, options: [{ label: `+${x.rider.dice} ${x.rider.type}`, dice: x.rider.dice, type: x.rider.type }] });
+    const temp = { conc: d.concentration ? concKey(c) : '', until: S.round + 10 }, oh = d.onHit;
+    // a rider while the spell lasts (Hex, Hunter's Mark: Foe Slayer's die); it replaces an older one of the same name (the old Hunter's Mark preset)
+    if (oh) { const p = P(c), dice = String(F.dice(Object.entries(oh.diceIf || {}).reduce((v, [f, x]) => (p.has(f) ? x : v), oh.dice), p.ctx)), t = String(oh.type || '').toLowerCase();
+      HERO().riders = HERO().riders.filter(r => !sameName(r.name, d.name));
+      if (dice) { HERO().riders.push({ id: uid(), name: d.name, appliesTo: oh.appliesTo === 'weapon' ? 'any' : oh.appliesTo || 'all', limit: oh.once === 'turn' ? 'turn' : 'none', ask: oh.ask || `While ${d.name} lasts.`,
+        temp: Object.assign({ once: oh.once === 'hit' || undefined }, temp, { until: S.round + (oh.turns || (d.effect || {}).turns || 10) }), options: [{ label: `+${dice} ${oh.type || ''}`.trim(), dice, type: t }] });
+        out.push(`${d.name} is offered on your hits while it lasts (+${dice} ${t})`); } }
     if (smite(d)) { const sd = T.spellDice(d, P(c).level, A.slot || A.lvl), dc = atkNow().dc;
       HERO().riders = HERO().riders.filter(r => r.name !== d.name).concat({ id: uid(), name: d.name, appliesTo: 'melee', limit: 'none', ask: 'Your next melee hit while it lasts.', temp: Object.assign({ once: true }, temp),
         options: [{ label: sd.dice ? `+${sd.dice} ${sd.type}` : d.name, dice: sd.dice || undefined, type: String(sd.type || '').toLowerCase(), note: d.save ? `${ABN[d.save]} save DC ${dc}. ${String(d.text || '').slice(0, 220)}` : '' }] });
       out.push(`${d.name} is ready: pick it in the attack dialog on your next hit`); }
-    if (x.rider) out.push(`${d.name} is offered on your hits while it lasts`);
     return out;
   }
 
@@ -441,8 +451,9 @@
       ${caster ? `<section class="card"><div class="row"><h2>Spells</h2><span class="row gap" style="margin:0"><button class="ghost small" data-act="addSpell">Add spell</button>${(c.build || c.sidekick) && c.spellAbility ? '<button class="ghost small" data-act="pickSpells">Choose spells</button>' : ''}</span></div>
         <p class="small">Save DC <b>${8 + pb + p.mods[ab] + p.spellDC}</b> · Spell attack <b>${T.sign(pb + p.mods[ab])}</b></p>
         ${slots.map(([lv, s]) => `<div class="res"><b>Level ${lv} slots</b><div class="pips">${Array.from({ length: +s.max }, (_, i) => `<button class="pip ${i < (+s.max - (+s.used || 0)) ? 'on' : ''}" data-act="slot" data-lv="${lv}" data-i="${i}" aria-label="Level ${lv} slot ${i + 1}"></button>`).join('')}</div></div>`).join('')}
-        ${(c.spells || []).map(sp => { const d = spellDef(sp), lvl = d ? d.level : +sp.level || 0, sd = d ? T.spellDice(d, p.level, lvl) : { dice: sp.damage || '' };
-          return `<button class="attack" data-act="cast" data-id="${sp.id}"><b>${esc(sp.name)}</b><span>${lvl ? 'Level ' + lvl : 'Cantrip'}${d && d.attack ? ` · ${T.sign(pb + p.mods[ab])} to hit` : d && d.save ? ` · ${ABN[d.save]} save` : ''}${sd.dice ? ` · ${esc(sd.dice)} ${esc(sd.type || '')}` : ''}${d && d.concentration ? ' · Concentration' : ''}</span></button>`; }).join('')}
+        ${(c.spells || []).map(sp => { const d = T.castDef(spellDef(sp), '', 0), lvl = d ? d.level : +sp.level || 0, sd = d ? T.spellDice(d, p.level, lvl) : { dice: sp.damage || '' }, a = abOf(c, p, sp);
+          const how = sp.atWill && lvl ? ' · At will' : freeLeft(c, sp) > 0 ? ' · Free cast' : '';   // a granted spell: its own ability, its free or at-will casts
+          return `<button class="attack" data-act="cast" data-id="${sp.id}"><b>${esc(sp.name)}</b><span>${lvl ? 'Level ' + lvl : 'Cantrip'}${how}${d && d.attack ? ` · ${T.sign(pb + p.mods[a] + (p.spellAtk || 0))} to hit` : d && d.save ? ` · ${ABN[d.save]} save${a !== ab ? ` DC ${8 + pb + p.mods[a] + p.spellDC}` : ''}` : ''}${sd.dice ? ` · ${esc(sd.dice)} ${esc(sd.type || '')}` : ''}${d && d.concentration ? ' · Concentration' : ''}</span></button>`; }).join('')}
       </section>` : ''}
       ${rows.length ? `<section class="card"><h2>Features and items</h2>${rows.map(r => actionRow(c, p, r)).join('')}</section>` : ''}
       <section class="card"><div class="row"><h2>Enemies</h2>${S.enemies.length ? '<button class="ghost small" data-act="foeInit">Roll initiative</button>' : ''}</div>
@@ -482,22 +493,27 @@
     const c = C(), def = spellDef(sp), lvl = def ? def.level : +sp.level || 0;
     const slots = lvl ? Object.entries(c.spellSlots || {}).filter(([n, s]) => +n >= lvl && s.max - s.used > 0).map(([n]) => +n) : [];
     const why = adv(P(c), 'attack_spell');
-    const fr = freeLeft(c, sp) > 0;   // a species or feat spell: once per Long Rest without a slot, offered first
-    A = { sp, def, lvl, slots, slot: fr ? 0 : slots[0] || 0, free: fr, ally: S.active, hit: 1, targetId: (S.enemies.find(e => e.hp > 0) || {}).id || '', adv: why.length ? 'adv' : 'normal', why, outcome: null, picks: [], dmgDone: false };
+    const fr = freeLeft(c, sp) > 0, cs = T.choiceOf(def);   // a granted spell: its free cast (no slot) is offered first; an at-will one never asks
+    A = { sp, def, raw: def, choice: cs ? cs.options[0] : '', lvl, slots, slot: fr || sp.atWill ? 0 : slots[0] || 0, free: fr && !sp.atWill, ally: S.active, hit: 1, targetId: (S.enemies.find(e => e.hp > 0) || {}).id || '', adv: why.length ? 'adv' : 'normal', why, outcome: null, picks: [], dmgDone: false };
     renderAttack(); $('dlg').showModal();
   }
-  // A granted spell's free casts left: the feat's own uses (Magic Initiate), else once per Long Rest.
-  const freeLeft = (c, sp) => !sp.free ? 0 : sp.free.res ? (t => (t ? left(t) : 0))(tracked(c, sp.free.res.replace(/^Feat: /, ''))) : 1 - (+sp.free.used || 0);
+  // A granted spell's free casts left (row.free {res, used, cost, share}): the feature's or feat's uses it spends (cost each), else once per
+  // Long Rest, shared by the rows with the same share label. row.needSlot: your slots only.
+  const freeLeft = (c, sp) => { const f = !sp.needSlot && sp.free; if (!f) return 0;
+    if (f.res) { const t = tracked(c, f.res.replace(/^Feat: /, '')); return t ? Math.floor(left(t) / (+f.cost || 1)) : 0; }
+    return 1 - Math.max(...(c.spells || []).filter(x => x === sp || (f.share && x.free && x.free.share === f.share)).map(x => +x.free.used || 0)); };
+  const freeLabel = (c, sp) => sp.free.res ? `Free cast (${sp.free.res.replace(/^Feat: /, '')}: ${freeLeft(c, sp)} left${+sp.free.cost > 1 ? `, ${sp.free.cost} uses each` : ''})` : `Free cast (once per Long Rest${sp.free.share ? `, one of ${sp.free.share}` : ''})`;
   // What the open dialog attacks with: its name, attack bonus, damage dice and (for a spell) how it resolves.
   function atkNow() {
     const c = C(), p = P(c), t = targetNow(), m = t && t.key && MONSTERS[t.key];
     if (A.sp) {
-      const ab = spellAbil(c, p), d = A.def;
+      const ab = abOf(c, p, A.sp), d = A.def;
       const sd = d ? T.spellDice(d, p.level, (A.slot || A.lvl) + (A.high ? 1 : 0)) : { dice: (String(A.sp.damage || '').match(/[\dd+\-\s]+/i) || [''])[0].trim(), type: '', hits: 1 };
       if (d && d.heal && d.heal.addMod && p.mods[ab]) sd.dice += T.sign(p.mods[ab]);
-      const kind = smite(d) || (!sd.dice && !(d && (d.attack || d.save))) ? 'util' : !d ? 'auto' : d.heal ? 'heal' : d.attack ? 'attack' : d.save ? 'save' : 'auto';
+      const kind = smite(d) || (d && d.onHit) || (!sd.dice && !(d && (d.attack || d.save))) ? 'util' : !d ? 'auto' : d.heal ? 'heal' : d.attack ? 'attack' : d.save ? 'save' : 'auto';
       // what features add to a spell's damage (the engine's dmgBonus effects for cantrips or spells), then the extras you picked
-      const lvl0 = !(d ? d.level : +A.sp.level), plus = kind === 'heal' || !sd.dice || A.sp.feature ? 0 : p.of('dmgBonus').filter(x => x.target === 'spell' || (x.target === 'cantrip' && lvl0)).reduce((n, x) => n + p.val(x), 0);
+      // (scoped by the engine: a class's cantrips, a school, a damage type, named spells)
+      const plus = kind === 'heal' || !sd.dice || A.sp.feature ? 0 : F.spellDamageBonusFor(p, { spell: d || A.sp, level: d ? d.level : +A.sp.level || 0 });
       // a spell with two damage types (Flame Strike, Ice Storm) rolls each part with its type; a higher slot adds to the part with the same die
       const slot = (A.slot || A.lvl) + (A.high ? 1 : 0), die = x => (/d(\d+)/.exec(x || '') || [])[1];
       const each = d && !d.heal && (d.damage || []).length > 1 ? d.damage.map(x => Object.assign(T.spellDice(Object.assign({}, d, { damage: [x], upcast: d.upcast && die(d.upcast.dice) === die(x.dice) ? d.upcast : undefined }), p.level, slot), { type: x.type })) : [sd];
@@ -518,13 +534,14 @@
   function pay() {
     if (!A.sp || A.paid) return; A.paid = true;
     if (A.slot) C().spellSlots[A.slot].used++;
-    else if (A.free) { const t = A.sp.free.res && tracked(C(), A.sp.free.res.replace(/^Feat: /, '')); if (t) t.used = (+t.used || 0) + 1; else A.sp.free.used = 1; }
+    else if (A.free) { const f = A.sp.free, t = f.res && tracked(C(), f.res.replace(/^Feat: /, '')); if (t) t.used = (+t.used || 0) + (+f.cost || 1); else f.used = 1; }
     if (A.high) { const t = tracked(C(), 'Overcast'); if (t) t.used = (+t.used || 0) + 1; }
-    if (A.def && A.def.concentration) { endConcentration(C(), `casting ${A.sp.name}`); C().concentrating = A.sp.name; C().concSlot = A.slot || A.lvl; }
-    log(`Casts <b>${esc(A.sp.name)}</b>${A.slot ? ` with a level ${A.slot} slot` : A.free ? ' (free cast)' : ''}${A.high ? ' (Highcast: one level higher)' : ''}${A.def && A.def.concentration ? ' (Concentration)' : ''}.`);
+    if (A.def && A.def.concentration) { endConcentration(C(), `casting ${A.sp.name}`); C().concentrating = A.sp.name; C().concSlot = A.slot || A.lvl; C().concChoice = A.choice || ''; }
+    log(`Casts <b>${esc(A.sp.name)}</b>${A.choice ? ` (${esc(ABN[A.choice] || A.choice)})` : ''}${A.slot ? ` with a level ${A.slot} slot` : A.free ? ' (free cast)' : A.sp.atWill && A.lvl ? ' (at will)' : ''}${A.high ? ' (Highcast: one level higher)' : ''}${A.def && A.def.concentration ? ' (Concentration)' : ''}.`);
   }
   function renderAttack() {
-    const c = C(), n = atkNow(), target = targetNow(), d = A.def;
+    if (A.sp) A.def = T.castDef(A.raw, A.choice, (A.slot || A.lvl) + (A.high ? 1 : 0), P(C()).mods[abOf(C(), P(C()), A.sp)]);   // the option picked, this slot's values
+    const c = C(), n = atkNow(), target = targetNow(), d = A.def, cs = T.choiceOf(A.raw);
     const live = S.enemies.filter(e => e.hp > 0), ef = d && d.effect, up = d ? Math.max(0, (A.slot || A.lvl) - (d.level || 0)) : 0;
     // several targets: an area, or a spell with more than one (Hold Person upcast, Bane, Bless)
     const maxT = !d ? 1 : d.area || (ef && ef.who === 'foes' && !ef.targets) ? 99 : (d.targets || (ef && ef.targets) || 1) + (d.upcastTargets || (ef && ef.upcastTargets) || 0) * up;
@@ -537,15 +554,17 @@
     else if (multi && !A.outcome) h += `<fieldset><legend>Targets${maxT < 99 ? ` (up to ${maxT})` : ''}</legend><div class="chips">${live.map(e => `<button class="chip ${A.multi.includes(e.id) ? 'on' : ''}" data-act="castTo" data-id="${e.id}" data-max="${maxT}">${esc(e.name)} (${e.hp} HP)</button>`).join('')}</div></fieldset>`;
     else if (n.kind === 'util' && ef && ef.who === 'allies' && S.roster.length > 1 && !A.paid) { const mx = (ef.targets || 1) + (ef.upcastTargets || 0) * up; A.fxTo = A.fxTo || [S.active];
       h += `<fieldset><legend>Who gets it (up to ${mx})</legend><div class="chips">${S.roster.map((x, i) => `<button class="chip ${A.fxTo.includes(i) ? 'on' : ''}" data-act="fxTo" data-i="${i}" data-max="${mx}">${esc(x.char.name || 'Hero')}</button>`).join('')}</div></fieldset>`; }
-    else if (n.kind !== 'util') h += `<label>Target <select id="atkTarget">${live.map(e => `<option value="${e.id}" ${e.id == A.targetId ? 'selected' : ''}>${esc(e.name)} (AC ${esc(e.ac)}, ${e.hp} HP)</option>`).join('')}<option value="" ${!target ? 'selected' : ''}>No target</option></select></label>`;
-    if (A.sp && A.lvl && !A.paid) h += `<label>Spell slot <select id="castSlot">${A.slots.map(l => `<option value="${l}" ${l === A.slot ? 'selected' : ''}>Level ${l} (${c.spellSlots[l].max - c.spellSlots[l].used} left)</option>`).join('')}${freeLeft(c, A.sp) > 0 ? `<option value="free" ${A.free ? 'selected' : ''}>Free cast (once per Long Rest)</option>` : ''}<option value="0" ${!A.slot && !A.free ? 'selected' : ''}>${A.slots.length ? 'No slot (ritual, item, free casting)' : 'No slots left: cast without one'}</option></select></label>`;
+    else if (n.kind !== 'util' || (ef && ef.who === 'foes' && !A.paid && live.length)) h += `<label>Target <select id="atkTarget">${live.map(e => `<option value="${e.id}" ${e.id == A.targetId ? 'selected' : ''}>${esc(e.name)} (AC ${esc(e.ac)}, ${e.hp} HP)</option>`).join('')}<option value="" ${!target ? 'selected' : ''}>No target</option></select></label>`;
+    if (cs && !A.paid) h += `<label>${esc(cs.key)} <select id="castChoice">${cs.options.map(o => `<option value="${esc(o)}" ${o === A.choice ? 'selected' : ''}>${esc(ABN[o] || o)}</option>`).join('')}</select></label>`;
+    if (A.sp && A.lvl && !A.paid && A.sp.atWill) h += '<p class="small">At will: no slot.</p>';
+    else if (A.sp && A.lvl && !A.paid) h += `<label>Spell slot <select id="castSlot">${A.slots.map(l => `<option value="${l}" ${l === A.slot ? 'selected' : ''}>Level ${l} (${c.spellSlots[l].max - c.spellSlots[l].used} left)</option>`).join('')}${freeLeft(c, A.sp) > 0 ? `<option value="free" ${A.free ? 'selected' : ''}>${esc(freeLabel(c, A.sp))}</option>` : ''}<option value="0" ${!A.slot && !A.free ? 'selected' : ''}>${A.slots.length ? 'No slot (ritual, item, free casting)' : 'No slots left: cast without one'}</option></select></label>`;
     const oc = tracked(c, 'Overcast');   // Thaumaturge Highcast: the slot counts one level higher
     if (A.sp && A.slot && !A.paid && oc && left(oc) > 0 && (P(c).list.find(e => e.name === 'Overcast') || {}).def) h += `<label class="small"><input type="checkbox" id="castHigh" ${A.high ? 'checked' : ''}> Highcast: the slot counts as level ${A.slot + 1} (1 Overcast use)</label>`;
     if (n.hits > 1) h += `<p class="small">${A.hit} of ${n.hits}: each one is its own attack roll.</p>`;
     const ms = Object.values(A.msaves), noDmg = !n.parts.length, landed = ['hit', 'crit', 'fail'].includes(A.outcome) || (A.outcome === 'saved' && d && d.saveHalf && !noDmg)
       || (A.outcome === 'multi' && (A.multi || []).some(id => A.msaves[id] === 'fail' || (A.msaves[id] === 'saved' && d && d.saveHalf && !noDmg)));
     const done = A.dmgDone || (A.outcome && A.outcome !== 'hit?' && (!landed || noDmg));
-    if (n.kind === 'util') { h += A.paid ? `<p class="result">${A.castDone || '<b class="hit">Cast.</b>'}</p>${d && summons(d) ? '<button class="wide" data-act="companion">Add the creature to the party</button>' : ''}` : '<button class="primary wide" data-act="castNow">Cast</button>'; }
+    if (n.kind === 'util') { h += A.paid ? `<p class="result">${A.castDone || '<b class="hit">Cast.</b>'}</p>` : '<button class="primary wide" data-act="castNow">Cast</button>'; }
     else if (n.kind === 'heal' || n.kind === 'auto') { if (!A.dmgDone) h += damageStep(c, n, target); }
     else if (!A.outcome && n.kind === 'save' && multi && A.multi.length > 1) {
       h += `<p class="instr">Each target makes a <b>${ABN[d.save]} save against DC ${n.dc}</b>${d.saveHalf ? ' (half damage on a success)' : ''}.</p>${auto() ? '<button class="primary wide" data-act="saveAll">Roll their saves</button>' : ''}`
@@ -571,6 +590,7 @@
       else if (!done) h += damageStep(c, n, target);
     }
     if (A.dmgDone && n.kind !== 'attack' && n.kind !== 'save') h += `<p class="result">${A.rollText || ''}</p>`;
+    if (A.paid && d && (d.shape || (n.kind === 'util' && summons(d)))) h += `<button class="wide" data-act="castCreature">${d.shape ? 'Take the form' : `Add the creature${(d.summon || {}).count > 1 ? `s (${d.summon.count})` : ''} to the party`}</button>`;
     if (done && A.hit < n.hits) h += `<button class="primary wide" data-act="nextHit">Next one (${A.hit + 1} of ${n.hits})</button>`;
     if (A.sp && d) h += `${d.area && A.dmgDone ? '<p class="small muted">Area spell: give the same damage to the others it caught with their Damage box.</p>' : ''}<details><summary class="small muted">Spell text</summary><p class="small">${esc(d.text || '')}</p></details>`;
     h += `<div class="row end gap">${A.sp && !A.paid && (A.sp.custom || !C().build) ? '<button class="ghost danger small" data-act="spellDel">Remove spell</button>' : ''}<button class="ghost" data-act="close">${done || A.paid ? 'Done' : 'Cancel'}</button></div>`;
@@ -629,6 +649,9 @@
       if (res.length === 1) msg += ` → ${res[0][0].hp}/${res[0][0].maxHp} HP${res[0][0].hp <= 0 ? ' <b>Down!</b>' : ''}`;
       else if (res.length > 1) msg += '<br>' + res.map(([t, r, f]) => `${esc(t.name)} takes ${r.total}${f < 1 ? ' (half)' : ''} → ${t.hp}/${t.maxHp}${t.hp <= 0 ? ' <b>Down!</b>' : ''}`).join('<br>');
       if (A.def && A.def.drain && dealt) { const hv = Math.floor(dealt * A.def.drain); T.applyHeal(C(), hv); msg += `<br>${esc(C().name || 'You')} regains ${hv} HP.`; }   // Vampiric Touch
+      // Improved Blessed Strikes with Potent Spellcasting: a Cleric cantrip that deals damage gives 2 x WIS Temporary HP (to you here)
+      const pc = P(c); if (A.sp && !A.lvl && dealt && pc.has('Improved Blessed Strikes') && pc.list.some(e => e.name === 'Blessed Strikes' && (e.choice || {}).name === 'Potent Spellcasting') && ((A.def || {}).classes || []).includes('Cleric')) {
+        const v = 2 * Math.max(0, pc.mods.wis); if (v > (+c.tempHp || 0)) { c.tempHp = v; msg += `<br>${esc(c.name || 'You')}: ${v} Temporary HP (Potent Spellcasting).`; } }
       if (notes.length) msg += `<br>${notes.map(esc).join('<br>')}`;
     }
     log(msg); toast(msg); A.dmgDone = true; A.rollText = msg; renderAttack(); render();
@@ -697,14 +720,16 @@
   }
 
   // ---------- a creature for the party: a companion (familiar, Primal Companion, summon) or a Wild Shape form ----------
-  let pickFor = null;   // { kind: 'companion' | 'wild', q }
-  function openCreatures(kind) {
-    const c = C(); pickFor = pickFor && pickFor.kind === kind ? pickFor : { kind, q: '' };
-    const max = kind === 'wild' ? window.Build.wildShapeCR(T.level(c), /Moon/.test(c.subClass || '')) : 99, q = pickFor.q.toLowerCase();
-    const xs = Object.entries(MONSTERS).filter(([, m]) => (kind !== 'wild' || (/beast/i.test(m.type) && window.Build.crNum(m.cr) <= max && (T.level(c) >= 8 || !(m.speed || {}).fly)))
+  let pickFor = null;   // { kind: 'companion' | 'wild', q, s }; s: a spell's summon or shape ({ spell, conc, monster, filter, count, type, maxCr, not })
+  function openCreatures(kind, s = null) {
+    const c = C(); pickFor = pickFor && pickFor.kind === kind && pickFor.s === s ? pickFor : { kind, q: '', s };
+    const f = s && (s.filter || s), lim = f && (f.maxCr === 'level' ? T.level(c) : f.maxCr), max = s ? (lim != null ? lim : 99) : kind === 'wild' ? window.Build.wildShapeCR(T.level(c), /Moon/.test(c.subClass || '')) : 99, q = pickFor.q.toLowerCase();
+    const fits = m => s ? (!s.monster || [].concat(s.monster).includes(m.name)) && (!f.type || new RegExp(f.type, 'i').test(m.type)) && window.Build.crNum(m.cr) <= max && !(f.not || []).some(x => new RegExp(x, 'i').test(m.type))
+      : kind !== 'wild' || (/beast/i.test(m.type) && window.Build.crNum(m.cr) <= max && (T.level(c) >= 8 || !(m.speed || {}).fly));
+    const xs = Object.entries(MONSTERS).filter(([, m]) => fits(m)
       && (!q || m.name.toLowerCase().includes(q) || String(m.type).toLowerCase().includes(q))).sort((a, b) => window.Build.crNum(b[1].cr) - window.Build.crNum(a[1].cr) || a[1].name.localeCompare(b[1].name)).slice(0, 60);
-    $('dlgBody').innerHTML = `<h2>${kind === 'wild' ? 'Wild Shape' : 'Add a companion'}</h2>
-      <p class="muted small">${kind === 'wild' ? `A Beast of CR ${max < 1 ? '1/' + 1 / max : max} or lower${T.level(c) < 8 ? ' without a fly Speed' : ''}. You keep your HP, INT, WIS, CHA and proficiencies, and gain ${T.level(c)} Temporary HP. It spends a Wild Shape use.` : 'Any creature, at its stat block: a familiar, a Primal Companion, a steed, a summon. It joins the party with its own sheet.'}</p>
+    $('dlgBody').innerHTML = `<h2>${s ? esc(s.spell) : kind === 'wild' ? 'Wild Shape' : 'Add a companion'}</h2>
+      <p class="muted small">${s ? `${kind === 'wild' ? 'The form: you gain Temporary HP equal to its HP.' : `It joins the party${s.count > 1 ? ` (${s.count} of them)` : ''} with its own sheet.`}${s.conc ? ' It ends with your Concentration.' : ''}${max < 99 ? ` CR ${max} or lower.` : ''}` : kind === 'wild' ? `A Beast of CR ${max < 1 ? '1/' + 1 / max : max} or lower${T.level(c) < 8 ? ' without a fly Speed' : ''}. You keep your HP, INT, WIS, CHA and proficiencies, and gain ${T.level(c)} Temporary HP. It spends a Wild Shape use.` : 'Any creature, at its stat block: a familiar, a Primal Companion, a steed, a summon. It joins the party with its own sheet.'}</p>
       <input id="crQ2" placeholder="Search creatures" value="${esc(pickFor.q)}" aria-label="Search creatures">
       ${xs.map(([k, m]) => `<button class="pickcard" data-act="creaturePick" data-k="${esc(k)}"><b>${esc(m.name)}</b><span>CR ${esc(m.cr)} · ${esc(m.size)} ${esc(m.type)} · AC ${m.ac} · ${m.hp} HP</span></button>`).join('') || '<p class="muted">No creature fits.</p>'}
       <div class="row end"><button class="ghost" data-act="close">Cancel</button></div>`;
@@ -712,7 +737,14 @@
   }
   function pickCreature(key) {
     const c = C();
-    if (pickFor.kind === 'wild') {
+    const s = pickFor.s;
+    if (s && pickFor.kind === 'wild') {   // a spell's form (Polymorph, Shapechange): no Wild Shape use; Temporary HP = the form's HP
+      const f = window.Build.wildShape(key, c); f.tempHp = String(Math.max(+c.tempHp || 0, MONSTERS[key].hp)); f.form.spell = s.spell;
+      S.roster.push({ char: f, riders: JSON.parse(JSON.stringify(HERO().riders)), formOf: S.active, conc: s.conc }); S.active = S.roster.length - 1;
+      log(`<b>${esc(c.name)}</b> takes the shape of a <b>${esc(MONSTERS[key].name)}</b> (${esc(s.spell)}, ${f.tempHp} Temporary HP).`);
+    } else if (s) { for (let i = 0; i < (s.count || 1); i++) { const f = window.Build.sidekick(key, { any: true, cls: 'Companion', level: 1 }); S.roster.push({ char: f, riders: [], conc: s.conc }); (f.sidekick.riders || []).forEach(r => S.roster[S.roster.length - 1].riders.push(Object.assign({ id: uid() }, JSON.parse(JSON.stringify(r))))); }
+      log(`<b>${esc(MONSTERS[key].name)}</b>${s.count > 1 ? ` x${s.count}` : ''} joins the party (${esc(s.spell)}).`);
+    } else if (pickFor.kind === 'wild') {
       const t = tracked(c, 'Wild Shape'); if (t && left(t) < 1) return toast('No Wild Shape uses left.');
       if (t) t.used = (+t.used || 0) + 1;
       const f = window.Build.wildShape(key, c); f.trackers = f.trackers.filter(x => !(+x.max > 0)).concat(JSON.parse(JSON.stringify((c.trackers || []).filter(x => +x.max > 0))));
@@ -1088,6 +1120,7 @@
         (c.spells = c.spells || []).push(sp); $('dlg').close(); break;
       }
       case 'spellDel': c.spells = c.spells.filter(x => x.id != A.sp.id); $('dlg').close(); break;
+      case 'castCreature': { const d = A.def; return openCreatures(d.shape ? 'wild' : 'companion', Object.assign({ spell: d.name, conc: d.concentration ? concKey(c) : '' }, d.shape || d.summon)); }
       case 'castNow': { pay(); const xs = castExtras(); const msg = `<b>${esc(A.sp.name)}</b> is cast.${noteHtml(xs)}`; if (xs.length) log(msg); toast(msg); A.castDone = msg; renderAttack(); return render(); }
       case 'castTo': { const i = +id, mx = +b.dataset.max || 99;
         A.multi = A.multi.includes(i) ? A.multi.filter(x => x !== i) : A.multi.concat(i).slice(-mx); A.targetId = A.multi[0] || ''; return renderAttack(); }
@@ -1102,7 +1135,7 @@
           A.msaves[i] = v; lines.push(`${esc(t.name)} ${ABN[ab]} save <b>${tot}</b> <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(bonus)}${x.text ? ', ' + esc(x.text) : ''}${mr ? ', Magic Resistance' : ''})</span> ${v === 'saved' ? 'saved' : 'failed'}${lr ? ' (Legendary Resistance)' : ''}`); });
         A.outcome = 'multi'; A.rollText = `DC ${n.dc}<br>${lines.join('<br>')}`; log(`<b>${esc(n.name)}</b>: ${A.rollText}`); spellLands(); return renderAttack();
       }
-      case 'castAgain': { const sp = (c.spells || []).find(x => x.name === c.concentrating); if (!sp) return; openCast(sp); A.paid = true; A.slot = +c.concSlot || A.lvl; A.free = false; log(`<b>${esc(sp.name)}</b> again (no slot: it is still going).`); return renderAttack(); }
+      case 'castAgain': { const sp = (c.spells || []).find(x => x.name === c.concentrating); if (!sp) return; openCast(sp); A.paid = true; A.slot = +c.concSlot || A.lvl; A.free = false; A.choice = c.concChoice || A.choice; log(`<b>${esc(sp.name)}</b> again (no slot: it is still going).`); return renderAttack(); }
       case 'nextHit': A.hit++; A.outcome = null; A.dmgDone = false; A.rollText = ''; return renderAttack();
       case 'saveRoll': {
         pay(); const n = atkNow(), ab = A.def.save, bonus = (n.m.saves || {})[ab] != null ? n.m.saves[ab] : T.mod(n.m.abilities[ab]);
@@ -1249,12 +1282,13 @@
     else if (t.id === 'foeTo' && FA) { FA.to = [+t.value]; renderFoe(); }
     else if (t.dataset && t.dataset.act === 'foeInitIn') { const e = S.enemies.find(x => x.id == t.dataset.id); if (e) { e.init = parseInt(t.value, 10) || 0; S.enemies.sort((x, y) => (+y.init || 0) - (+x.init || 0)); render(); } }
     else if (t.id === 'castSlot') { A.free = t.value === 'free'; A.slot = A.free ? 0 : +t.value; renderAttack(); }
+    else if (t.id === 'castChoice') { A.choice = t.value; renderAttack(); }
     else if (t.id === 'castHigh') { A.high = t.checked; renderAttack(); }
     else if (t.id === 'castAlly') { A.ally = +t.value; renderAttack(); }
     else if (t.id === 'importFile' && t.files[0]) importSave(t.files[0]);
   });
   document.addEventListener('input', ev => {
-    if (ev.target.id === 'crQ2' && pickFor) { pickFor.q = ev.target.value; openCreatures(pickFor.kind); const i = $('crQ2'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+    if (ev.target.id === 'crQ2' && pickFor) { pickFor.q = ev.target.value; openCreatures(pickFor.kind, pickFor.s); const i = $('crQ2'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
   });
   $('dlg').addEventListener('close', () => { A = null; FA = null; $('dlgBody').innerHTML = ''; render(); });
 
