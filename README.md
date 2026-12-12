@@ -8,6 +8,13 @@ A phone-first D&D character tracker. Open `index.html` (or the GitHub Pages site
 - **Log**: every roll and HP change.
 - **Import / Export**: a JSON file. Save files from the old Solo Adventurer's Dashboard import too (see `saves/`).
 
+## Character Creator
+**New hero** (Sheet, under Party) walks through Species, Class and level, Background, Abilities (standard array, point buy, roll or manual, plus the background bonus and level-up improvements), Skills, feature choices (Fighting Style, Divine Order, lineages...), Equipment, Spells and Name. It fills the sheet: HP, AC from armor, saves, attacks from the weapons, feature uses, spell slots, spells and gear. **Level up** on a hero made this way asks only what the new level adds. Content is the SRD 5.2.1: 12 classes with one subclass each, 9 species, 4 backgrounds.
+
+**Add sidekick** builds a companion from any SRD creature of Challenge Rating 1/2 or lower: its scores, AC, attacks, traits and skills, with Hit Points that grow per level. The sidekick class features are not in this repo (they come from a book), so add them under Edit.
+
+The Party chips switch between heroes and sidekicks; each keeps its own sheet and situational features.
+
 ## Dice mode (top right)
 - **Auto roll**: the app rolls attacks, checks and damage, and takes the damage off the enemy you targeted.
 - **I roll**: the app tells you which dice to roll. You tap Hit, Miss or Crit, then type in the damage you rolled, and it comes off the enemy.
@@ -19,5 +26,8 @@ Ready-made: Charger, Sneak Attack, Great Weapon Master, Hunter's Mark, Divine Sm
 
 ## Code
 - `tracker/logic.js`: rules helpers (dice, modifiers, riders, damage). `npm test` runs `tests/tracker.test.js` against it.
+- `tracker/build.js`: the Character Creator's rules (choices in, sheet out) and sidekicks; `tests/build.test.js`.
+- `tracker/creator.js`: the creator's screens.
 - `tracker/app.js`, `tracker/app.css`: the page.
+- `js/data.js`, `engine/features.js`, `engine/spells.js`: SRD species, backgrounds, classes, features, weapons and spells, kept from the old dashboard.
 - `engine/monsters.js`: SRD 5.2.1 monsters (System Reference Document 5.2.1 by Wizards of the Coast, CC-BY-4.0).

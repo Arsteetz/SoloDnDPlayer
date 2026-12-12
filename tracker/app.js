@@ -19,11 +19,16 @@
 
   let S = load();
   function load() {
-    try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.char) return s; } catch (e) { /* fall through to a fresh state */ }
-    return { mode: 'auto', tab: 'sheet', char: blankChar(), riders: [], enemies: [], log: [], round: 1 };
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY));
+      if (s && s.char) { s.roster = [{ char: s.char, riders: s.riders || [] }]; s.active = 0; delete s.char; delete s.riders; }   // saves from before the party
+      if (s && s.roster && s.roster.length) return s;
+    } catch (e) { /* fall through to a fresh state */ }
+    return { mode: 'auto', tab: 'sheet', roster: [{ char: blankChar(), riders: [] }], active: 0, enemies: [], log: [], round: 1 };
   }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Could not save: storage is full.'); } };
-  const C = () => S.char;
+  const HERO = () => S.roster[S.active] || S.roster[0];   // the hero (or sidekick) on screen
+  const C = () => HERO().char;
   const auto = () => S.mode === 'auto';
 
   // ---------- log + toast ----------
@@ -75,7 +80,7 @@
     const resources = (c.trackers || []).filter(t => +t.max > 0);
     const slots = Object.entries(c.spellSlots || {}).filter(([, s]) => +s.max > 0);
     $('tab-sheet').innerHTML = `
-      <section class="card hero"><div class="row"><div><h1>${esc(c.name || 'New hero')}</h1><p class="muted">${esc(sub)}</p></div><button class="ghost" data-act="edit">Edit</button></div>
+      <section class="card hero"><div class="row"><div><h1>${esc(c.name || 'New hero')}</h1><p class="muted">${esc(sub)}</p></div><div class="row gap" style="margin:0"><button class="ghost small" data-act="levelUp">Level up</button><button class="ghost small" data-act="edit">Edit</button></div></div>
         <div class="vitals">
           <div><b>${esc(c.ac)}</b><span>AC</span></div>
           <button data-act="init"><b>${T.sign(T.abilMod(c, 'dex'))}</b><span>Init</span></button>
@@ -96,17 +101,27 @@
       ${resources.length ? `<section class="card"><h2>Uses</h2>${resources.map(t => `<div class="res"><div><b>${esc(t.name)}</b><small class="muted">${esc({ long: 'Long Rest', short: 'Short Rest', shortOne: '1 back on Short Rest' }[t.recharge] || '')}</small></div>
         <div class="pips">${Array.from({ length: +t.max }, (_, i) => `<button class="pip ${i < (+t.max - (+t.used || 0)) ? 'on' : ''}" data-act="use" data-id="${t.id}" data-i="${i}" aria-label="${esc(t.name)} use ${i + 1}"></button>`).join('')}</div></div>`).join('')}</section>` : ''}
       ${slots.length ? `<section class="card"><h2>Spell slots</h2>${slots.map(([lv, s]) => `<div class="res"><b>Level ${lv}</b><div class="pips">${Array.from({ length: +s.max }, (_, i) => `<button class="pip ${i < (+s.max - (+s.used || 0)) ? 'on' : ''}" data-act="slot" data-lv="${lv}" data-i="${i}" aria-label="Level ${lv} slot ${i + 1}"></button>`).join('')}</div></div>`).join('')}</section>` : ''}
-      ${(c.spells || []).length ? `<section class="card"><details><summary><h2>Spells</h2></summary>${c.spells.map(sp => `<div class="res"><div><b>${esc(sp.name)}</b> <small class="muted">${sp.level == 0 || sp.level === 'C' ? 'Cantrip' : 'Level ' + esc(sp.level)}</small></div>${sp.damage ? `<button class="small" data-act="spellDmg" data-id="${sp.id}">${esc(sp.damage)}</button>` : ''}</div>`).join('')}</details></section>` : ''}
+      ${(c.spells || []).length || (c.build && c.spellAbility) ? `<section class="card"><div class="row"><h2>Spells</h2>${c.build && c.spellAbility ? '<button class="ghost small" data-act="pickSpells">Choose spells</button>' : ''}</div>
+        ${c.spellAbility ? `<p class="small">Save DC <b>${8 + pb + T.abilMod(c, c.spellAbility)}</b> · Spell attack <b>${T.sign(pb + T.abilMod(c, c.spellAbility))}</b></p>` : ''}
+        ${(c.spells || []).map(sp => { const d = window.SRDEngine.findSpell && window.SRDEngine.findSpell(sp.name); return `<details class="spell"><summary><b>${esc(sp.name)}</b> <span class="muted small">${sp.level == 0 || sp.level === 'C' ? 'Cantrip' : 'Level ' + esc(sp.level)}</span></summary>
+          ${d ? `<p class="small muted">${esc(d.castTimeText || '')} · ${esc(d.range || '')} · ${esc(d.duration || '')}${d.concentration ? ' · Concentration' : ''}</p><p class="small">${esc(d.text || '')}</p>` : ''}
+          ${sp.damage ? `<button class="small" data-act="spellDmg" data-id="${sp.id}">${auto() ? 'Roll' : 'Dice:'} ${esc(sp.damage)}</button>` : ''}</details>`; }).join('')}</section>` : ''}
+      <section class="card"><details><summary><h2>Inventory</h2> <span class="muted small">${+((c.currency || {}).gp) || 0} GP</span></summary>
+        ${(c.inventory || []).map(it => `<div class="res"><span>${esc(it.name)}${+it.qty > 1 ? ` × ${esc(it.qty)}` : ''}</span><button class="small ghost" data-act="itemDel" data-id="${it.id}" aria-label="Remove ${esc(it.name)}">✕</button></div>`).join('')}
+        <div class="row gap"><input id="itemName" placeholder="Item" aria-label="Item name"><input id="itemQty" type="number" min="1" value="1" class="narrow" aria-label="Quantity"><button data-act="itemAdd">Add</button></div>
+        <label>Gold (GP)<input id="gp" type="number" min="0" value="${+((c.currency || {}).gp) || 0}"></label></details></section>
       <section class="card"><div class="row"><h2>Situational features</h2><button class="ghost small" data-act="addRider">Add</button></div>
         <p class="muted small">Things like Charger or Sneak Attack. They show up as options when you hit, and turn-limited ones reset when you tap End Turn.</p>
-        ${S.riders.map(r => `<div class="res"><div><b>${esc(r.name)}</b> <small class="muted">${esc(r.appliesTo)} · ${esc({ turn: 'once a turn', short: 'once per Short Rest', long: 'once per Long Rest', none: 'no limit' }[r.limit])}${r.used ? ' · used' : ''}</small></div>
+        ${HERO().riders.map(r => `<div class="res"><div><b>${esc(r.name)}</b> <small class="muted">${esc(r.appliesTo)} · ${esc({ turn: 'once a turn', short: 'once per Short Rest', long: 'once per Long Rest', none: 'no limit' }[r.limit])}${r.used ? ' · used' : ''}</small></div>
           <div class="row gap">${r.used ? `<button class="small ghost" data-act="riderReset" data-id="${r.id}">Reset</button>` : ''}<button class="small ghost" data-act="riderDel" data-id="${r.id}" aria-label="Remove ${esc(r.name)}">✕</button></div></div>`).join('') || '<p class="muted small">None yet.</p>'}
       </section>
       ${features.length ? `<section class="card"><details><summary><h2>Features</h2></summary>${features.map(t => `<p><b>${esc(t.name)}</b> <span class="muted">${esc(t.desc || '')}</span></p>`).join('')}</details></section>` : ''}
       <section class="card"><h2>Notes</h2><textarea id="notes" rows="4" aria-label="Notes">${esc(c.notes)}</textarea></section>
-      <section class="card row gap wrap"><button data-act="rest" data-kind="short">Short rest</button><button data-act="rest" data-kind="long">Long rest</button>
+      <section class="card row gap wrap"><button data-act="rest" data-kind="short">Short rest</button><button data-act="rest" data-kind="long">Long rest</button></section>
+      <section class="card"><h2>Party</h2><div class="chips">${S.roster.map((h, i) => `<button class="chip ${i === S.active ? 'on' : ''}" data-act="hero" data-i="${i}" aria-pressed="${i === S.active}">${esc(h.char.name || 'New hero')}${h.char.sidekick ? ' (sidekick)' : ''}</button>`).join('')}</div>
+        <div class="row gap wrap"><button class="primary" data-act="newChar">New hero</button><button data-act="sidekick">Add sidekick</button>
         <button class="ghost" data-act="export">Export</button><label class="button ghost">Import<input type="file" id="importFile" accept=".json" hidden></label>
-        <button class="ghost danger" data-act="newChar">New hero</button></section>`;
+        <button class="ghost danger" data-act="removeHero">Remove ${esc(c.name || 'this hero')}</button></div></section>`;
   }
 
   function enemyCard(e) {
@@ -123,7 +138,7 @@
       ${m ? `<details><summary>Stat block</summary>
         <p class="muted small">Speed ${esc(Object.entries(m.speed || {}).map(([k, v]) => k === 'walk' ? `${v} ft` : `${k} ${v} ft`).join(', '))} · ${esc(m.senses || '')}</p>
         <div class="abils mini">${T.ABILS.map(a => `<div><span>${ABN[a]}</span><b>${T.sign(T.mod(m.abilities[a]))}</b></div>`).join('')}</div>
-        ${m.immunities || m.resistances ? `<p class="small">${m.resistances ? `<b>Resist</b> ${esc([].concat(m.resistances).join(', '))} ` : ''}${m.immunities ? `<b>Immune</b> ${esc([].concat(m.immunities).join(', '))}` : ''}</p>` : ''}
+        ${[['Vulnerable', m.vuln], ['Resist', m.resist], ['Immune', [].concat(m.immune || [], m.conditionImmune || [])]].filter(x => x[1] && x[1].length).map(([l, v]) => `<p class="small"><b>${l}</b> ${esc([].concat(v).join(', '))}</p>`).join('')}
         ${list('Traits', m.traits)}${list('Actions', m.actions, true)}${list('Bonus actions', m.bonusActions)}${list('Reactions', m.reactions)}${list('Legendary actions', m.legendaryActions)}
       </details>` : ''}
       <textarea rows="2" placeholder="Notes, extra features…" data-act="foeNotes" data-id="${e.id}" aria-label="${esc(e.name)} notes">${esc(e.notes)}</textarea>
@@ -171,11 +186,11 @@
     $('dlgBody').innerHTML = h;
   }
   function damageStep(c, w, target) {
-    const riders = T.ridersFor(S.riders, w);
+    const riders = T.ridersFor(HERO().riders, w);
     let h = riders.length ? `<h3>On this hit…</h3>` + riders.map(r => `<fieldset class="rider"><legend>${esc(r.name)}</legend><p class="small muted">${esc(r.ask)}</p><div class="chips">
       ${r.options.map((o, i) => `<button class="chip ${A.picks.some(p => p.id === r.id && p.i === i) ? 'on' : ''}" data-act="pick" data-id="${r.id}" data-i="${i}">${esc(o.label.replace(/HALFLVL|PB/g, t => t === 'PB' ? T.prof(c) : Math.ceil(T.level(c) / 2)))}</button>`).join('')}
       </div></fieldset>`).join('') : '';
-    const picks = A.picks.map(p => { const r = S.riders.find(x => x.id === p.id); return { id: p.id, name: r.name, ...r.options[p.i] }; });
+    const picks = A.picks.map(p => { const r = HERO().riders.find(x => x.id === p.id); return { id: p.id, name: r.name, ...r.options[p.i] }; });
     const parts = T.damageParts(c, w, picks);
     const crit = A.outcome === 'crit';
     if (auto()) h += `<button class="primary wide" data-act="dmgRoll">Roll damage${target ? ` on ${esc(target.name)}` : ''}</button>`;
@@ -185,8 +200,8 @@
   }
   function finishDamage(total, text) {
     const target = S.enemies.find(e => e.id == A.targetId);
-    const picks = A.picks.map(p => { const r = S.riders.find(x => x.id === p.id); return { id: p.id, name: r.name, ...r.options[p.i] }; });
-    T.spendRiders(S.riders, picks);
+    const picks = A.picks.map(p => { const r = HERO().riders.find(x => x.id === p.id); return { id: p.id, name: r.name, ...r.options[p.i] }; });
+    T.spendRiders(HERO().riders, picks);
     const notes = picks.filter(p => p.note).map(p => `${p.name}: ${p.note}`);
     let msg = `<b>${esc(A.w.name)}</b> ${A.outcome === 'crit' ? 'crits' : 'hits'}${target ? ` ${esc(target.name)}` : ''} for <b>${total}</b> ${esc(A.w.dmgType || '')} ${text ? `<span class="muted">(${text})</span>` : ''}`;
     if (target) { T.applyDamage(target, total); msg += ` → ${target.hp}/${target.maxHp} HP${target.hp <= 0 ? ' <b>Down!</b>' : ''}`; }
@@ -254,7 +269,14 @@
       <div class="row end gap"><button class="ghost" data-act="close">Cancel</button><button class="primary" data-act="riderSave">Add</button></div>`;
     $('dlg').showModal();
   }
-  const addRider = r => { S.riders.push({ id: uid(), used: false, ...JSON.parse(JSON.stringify(r)) }); };
+  function addHero(sheet, riders) {
+    const blank = S.roster.length === 1 && !C().name && !C().className;   // the empty starter sheet makes way
+    const h = { char: { ...blankChar(), ...sheet }, riders: [] };
+    if (blank) S.roster[0] = h; else S.roster.push(h);
+    S.active = S.roster.indexOf(h); (riders || []).forEach(addRider);
+    S.tab = 'sheet'; toast(`<b>${esc(sheet.name || 'Your hero')}</b> is ready.`); render();
+  }
+  const addRider = r => { HERO().riders.push({ id: uid(), used: false, ...JSON.parse(JSON.stringify(r)) }); };
 
   // ---------- import / export ----------
   function importSave(file) {
@@ -264,20 +286,19 @@
         const d = JSON.parse(rd.result);
         const ch = d.char || d; // our own export, or a save file from the old dashboard
         if (!ch || !ch.stats) throw new Error('no character');
-        S.char = { ...blankChar(), ...ch };
-        if (d.riders) S.riders = d.riders;
+        addHero(ch, []);
+        if (d.riders) HERO().riders = d.riders;
         else {
           const names = (ch.trackers || []).map(t => String(t.name).toLowerCase());
-          T.RIDER_PRESETS.forEach(p => { if (names.some(n => n.includes(p.name.toLowerCase())) && !S.riders.some(r => r.name === p.name)) addRider(p); });
+          T.RIDER_PRESETS.forEach(p => { if (names.some(n => n.includes(p.name.toLowerCase())) && !HERO().riders.some(r => r.name === p.name)) addRider(p); });
         }
-        if (d.enemies) S.enemies = d.enemies;
-        toast(`Loaded <b>${esc(S.char.name || 'hero')}</b>.`); render();
+        toast(`Loaded <b>${esc(HERO().char.name || 'hero')}</b>.`); render();
       } catch (e) { toast('That file is not a character save.'); }
     };
     rd.readAsText(file);
   }
   function exportSave() {
-    const blob = new Blob([JSON.stringify({ char: S.char, riders: S.riders, enemies: S.enemies }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ char: HERO().char, riders: HERO().riders }, null, 2)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${(C().name || 'hero').replace(/\W+/g, '_')}.json`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
@@ -288,11 +309,12 @@
       if (kind === 'long' || t.recharge === 'short') t.used = 0;
       else if (t.recharge === 'shortOne') t.used = Math.max(0, (+t.used || 0) - 1);
     });
+    if (c.pactMagic) Object.values(c.spellSlots || {}).forEach(s => { s.used = 0; });
     if (kind === 'long') {
       c.hp = c.maxHp; c.tempHp = 0; c.deathSaves = { successes: 0, failures: 0 };
       Object.values(c.spellSlots || {}).forEach(s => { s.used = 0; });
     }
-    T.resetRiders(S.riders, kind);
+    T.resetRiders(HERO().riders, kind);
     log(`<b>${kind === 'long' ? 'Long' : 'Short'} rest.</b>${kind === 'short' ? ' Spend Hit Dice by healing with the HP box.' : ''}`);
     toast(`${kind === 'long' ? 'Long' : 'Short'} rest done.`);
   }
@@ -348,7 +370,18 @@
       }
       case 'rest': rest(b.dataset.kind); break;
       case 'export': return exportSave();
-      case 'newChar': if (!confirm('Start a new hero? Export first if you want to keep this one.')) return; S.char = blankChar(); S.riders = []; render(); return openEdit();
+      case 'newChar': return window.Creator.open(addHero);
+      case 'sidekick': return window.Creator.sidekick(T.level(c), addHero);
+      case 'levelUp':
+        if (c.build) return window.Creator.levelUp(c, sheet => { HERO().char = sheet; toast(`<b>${esc(sheet.name)}</b> is now level ${sheet.level}.`); render(); });
+        if (c.sidekick && +c.level < 20) { window.Build.sidekickLevel(c, +c.level + 1); toast(`<b>${esc(c.name)}</b> is now level ${c.level}. Add its new class features under Edit.`); break; }
+        toast('This sheet was typed in or imported, so change its level, HP and features under Edit.'); return openEdit();
+      case 'pickSpells': return window.Creator.spells(c, sheet => { HERO().char = sheet; render(); });
+      case 'hero': S.active = +b.dataset.i; window.scrollTo(0, 0); break;
+      case 'removeHero': if (!confirm(`Remove ${c.name || 'this hero'}? Export first if you want to keep a copy.`)) return;
+        S.roster.splice(S.active, 1); if (!S.roster.length) S.roster.push({ char: blankChar(), riders: [] }); S.active = 0; break;
+      case 'itemAdd': { const n = $('itemName').value.trim(); if (!n) return $('itemName').focus(); (c.inventory = c.inventory || []).push({ id: uid(), name: n, qty: Math.max(1, +$('itemQty').value || 1) }); break; }
+      case 'itemDel': c.inventory = c.inventory.filter(it => it.id != id); break;
       case 'addRider': return openRider();
       case 'riderPreset': addRider(T.RIDER_PRESETS[+b.dataset.i]); $('dlg').close(); toast(`Added <b>${esc(T.RIDER_PRESETS[+b.dataset.i].name)}</b>.`); break;
       case 'riderSave': {
@@ -359,9 +392,9 @@
         addRider({ name, ask: $('rd-ask').value.trim() || `Use ${name}?`, appliesTo: $('rd-to').value, limit: $('rd-limit').value, options: opts });
         $('dlg').close(); break;
       }
-      case 'riderDel': S.riders = S.riders.filter(r => r.id != id); break;
-      case 'riderReset': S.riders.find(r => r.id == id).used = false; break;
-      case 'endTurn': T.resetRiders(S.riders, 'turn'); S.round++; log(`<b>End of turn.</b> Round ${S.round}.`); toast('Turn over: once-a-turn features are ready again.'); break;
+      case 'riderDel': HERO().riders = HERO().riders.filter(r => r.id != id); break;
+      case 'riderReset': HERO().riders.find(r => r.id == id).used = false; break;
+      case 'endTurn': T.resetRiders(HERO().riders, 'turn'); S.round++; log(`<b>End of turn.</b> Round ${S.round}.`); toast('Turn over: once-a-turn features are ready again.'); break;
       case 'attack': return openAttack(c.weapons.find(w => w.id == id));
       case 'adv': A.adv = b.dataset.v; return renderAttack();
       case 'atkRoll': {
@@ -377,7 +410,7 @@
         A.picks = A.picks.filter(p => p.id != id); if (!had) A.picks.push({ id: +id, i }); return renderAttack();
       }
       case 'dmgRoll': {
-        const picks = A.picks.map(p => { const r = S.riders.find(x => x.id === p.id); return { name: r.name, ...r.options[p.i] }; });
+        const picks = A.picks.map(p => { const r = HERO().riders.find(x => x.id === p.id); return { name: r.name, ...r.options[p.i] }; });
         const rolls = T.damageParts(c, A.w, picks).map(p => ({ ...T.roll(p.dice, { crit: A.outcome === 'crit' }), label: p.label }));
         return finishDamage(rolls.reduce((s, r) => s + r.total, 0), rolls.map(r => `${esc(r.label)} ${r.text}`).join('; '));
       }
@@ -409,11 +442,12 @@
   document.addEventListener('change', ev => {
     const t = ev.target;
     if (t.id === 'notes') { C().notes = t.value; save(); }
+    else if (t.id === 'gp') { (C().currency = C().currency || {}).gp = Math.max(0, +t.value || 0); render(); }
     else if (t.dataset && t.dataset.act === 'foeNotes') { const e = S.enemies.find(x => x.id == t.dataset.id); if (e) { e.notes = t.value; save(); } }
     else if (t.id === 'atkTarget') { A.targetId = t.value; renderAttack(); }
     else if (t.id === 'importFile' && t.files[0]) importSave(t.files[0]);
   });
-  $('dlg').addEventListener('close', () => { A = null; render(); });
+  $('dlg').addEventListener('close', () => { A = null; $('dlgBody').innerHTML = ''; render(); });
 
   window.TrackerApp = { state: () => S, render };
   render();

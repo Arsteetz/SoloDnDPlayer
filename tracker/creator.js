@@ -1,0 +1,255 @@
+// Character Creator and Sidekick creator: step-by-step screens in the page's dialog.
+// Species → Class → Background → Abilities → Skills → Features → Equipment → Spells → Name.
+// The rules are in tracker/build.js; this file only asks the questions.
+/* global SPECIES, BACKGROUNDS, CLASSES, CLASS_BLURBS, SUBCLASS_BLURBS */
+(function () {
+  const T = window.Tracker, B = window.Build, E = window.SRDEngine, F = E.features;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const ABN = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
+  const ICON = { Barbarian: '🪓', Bard: '🎻', Cleric: '✝️', Druid: '🌿', Fighter: '⚔️', Monk: '👊', Paladin: '🛡️', Ranger: '🏹', Rogue: '🗡️', Sorcerer: '🔥', Warlock: '👁️', Wizard: '📘',
+    Dragonborn: '🐉', Dwarf: '⛏️', Elf: '🧝', Gnome: '🔧', Goliath: '🗻', Halfling: '🍀', Human: '🧑', Orc: '💪', Tiefling: '😈', Acolyte: '🙏', Criminal: '🦹', Sage: '📜', Soldier: '🎖️' };
+  const STEPS = { species: 'Species', class: 'Class', background: 'Background', abilities: 'Abilities', skills: 'Skills', features: 'Features', equipment: 'Equipment', spells: 'Spells', name: 'Name' };
+
+  let st = null;   // { b: the build, prev: sheet being levelled up (or null), steps, i, pool, assign, method, bonusMode, done }
+  const b = () => st.b;
+  const L = () => Math.max(1, Math.min(20, +b().level || 1));
+
+  // ---------- which steps apply ----------
+  function steps() {
+    const caster = !!B.casterOf(b().cls), ch = B.choicesOf(b()).length || (b().species === 'Human');
+    if (st.only) return st.only;
+    if (st.prev) return ['class'].concat(B.asiCount(b().cls, L()) ? ['abilities'] : [], ch ? ['features'] : [], caster ? ['spells'] : []);
+    return ['species', 'class', 'background', 'abilities', 'skills'].concat(ch ? ['features'] : [], ['equipment'], caster ? ['spells'] : [], ['name']);
+  }
+  const step = () => steps()[Math.min(st.i, steps().length - 1)];
+
+  const card = (act, val, on, title, sub) => `<button class="pickcard" data-c="${act}" data-v="${esc(val)}" aria-pressed="${!!on}"><b>${ICON[val] ? ICON[val] + ' ' : ''}${esc(title || val)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</button>`;
+  const chip = (act, val, on, label, extra = '') => `<button class="chip ${on ? 'on' : ''}" data-c="${act}" data-v="${esc(val)}" aria-pressed="${!!on}" ${extra}>${esc(label || val)}</button>`;
+
+  // ---------- the screens ----------
+  const screens = {
+    species: () => `<p class="muted small">Your species sets Speed, senses and a few traits.</p>` +
+      Object.keys(SPECIES).map(n => card('species', n, b().species === n, n, SPECIES[n].traits)).join(''),
+
+    class: () => {
+      const C = CLASSES[b().cls], subs = C ? C.subclasses || [] : [];
+      return `<label>Level <span class="stepper"><button data-c="lvl" data-v="-1" aria-label="Level down">−</button><b id="crLevel">${L()}</b><button data-c="lvl" data-v="1" aria-label="Level up">+</button></span></label>` +
+        (st.prev ? '' : Object.keys(CLASSES).map(n => card('cls', n, b().cls === n, n, CLASS_BLURBS[n])).join('')) +
+        (C && L() >= 3 ? `<h3>Subclass</h3>` + subs.map(n => card('sub', n, b().sub === n, n, SUBCLASS_BLURBS[n])).join('') : C ? `<p class="muted small">You choose a subclass at level 3.</p>` : '');
+    },
+
+    background: () => `<p class="muted small">Your background gives two skills, an Origin feat, a tool and ability score increases.</p>` +
+      Object.keys(BACKGROUNDS).map(n => { const g = BACKGROUNDS[n]; return card('bg', n, b().bg === n, n, `${g.skills.map(s => T.SKILL_NAMES[s]).join(', ')} · ${g.feat} · ${g.tool}`); }).join(''),
+
+    abilities: () => {
+      const fin = B.finalScores(b()), bg = BACKGROUNDS[b().bg] || { abilities: [] }, asiMax = B.asiCount(b().cls, L()) * 2;
+      const asiUsed = Object.values(b().asi || {}).reduce((a, n) => a + n, 0);
+      let h = '';
+      if (!st.prev) {
+        h += `<div class="seg" role="group" aria-label="How to set scores">${[['array', 'Standard'], ['buy', 'Point buy'], ['roll', 'Roll'], ['manual', 'Manual']].map(([v, l]) => `<button data-c="method" data-v="${v}" aria-pressed="${st.method === v}">${l}</button>`).join('')}</div>`;
+        if (st.method === 'buy') h += `<p class="small">Points left: <b>${B.PB_BUDGET - B.pointBuyCost(b().base)}</b> of ${B.PB_BUDGET}</p>`;
+        if (st.method === 'roll') h += `<p class="small"><button class="small" data-c="rollScores">Roll 4d6, drop the lowest, six times</button> Rolled: <b>${st.pool.join(', ')}</b>. Or roll real dice and use Manual.</p>`;
+        if (st.method === 'array') h += `<p class="small muted">Give each of 15, 14, 13, 12, 10, 8 to one ability. Picking a number swaps it with the ability that had it.</p>`;
+      }
+      h += T.ABILS.map(a => {
+        const base = b().base[a]; let ctl;
+        if (st.prev) ctl = `<b>${base + ((b().bgBonus || {})[a] || 0)}</b>`;
+        else if (st.method === 'buy') ctl = `<span class="stepper"><button data-c="buy" data-a="${a}" data-v="-1" aria-label="${ABN[a]} down">−</button><b>${base}</b><button data-c="buy" data-a="${a}" data-v="1" aria-label="${ABN[a]} up">+</button></span>`;
+        else if (st.method === 'manual') ctl = `<input type="number" class="narrow" min="3" max="18" value="${base}" data-ch="manual" data-a="${a}" aria-label="${ABN[a]} score">`;
+        else ctl = `<select class="narrow" data-ch="assign" data-a="${a}" aria-label="${ABN[a]} score">${st.pool.map((v, i) => `<option value="${i}" ${st.assign[a] === i ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
+        const bonus = ((b().bgBonus || {})[a] || 0), asi = ((b().asi || {})[a] || 0);
+        return `<div class="res"><div><b>${ABN[a]}</b><small class="muted">${!st.prev && bonus ? `+${bonus} background ` : ''}${asi ? `+${asi} improvement` : ''}</small></div>
+          <div class="row gap">${ctl}${asiMax ? `<span class="stepper"><span class="small muted">Improve</span><button data-c="asi" data-a="${a}" data-v="-1" aria-label="${ABN[a]} improvement down">−</button><button data-c="asi" data-a="${a}" data-v="1" aria-label="${ABN[a]} improvement up">+</button></span>` : ''}
+          <span class="pill">${fin[a]} (${T.sign(T.mod(fin[a]))})</span></div></div>`;
+      }).join('');
+      if (asiMax) h += `<p class="small">Ability Score Improvements from levels: <b>${asiMax - asiUsed}</b> of ${asiMax} points left (use Improve − / + on each row; 20 is the limit).</p>`;
+      if (!st.prev && bg.abilities.length) {
+        h += `<h3>Background bonus (${esc(b().bg)})</h3><div class="seg" role="group" aria-label="Background bonus">
+          <button data-c="bonusMode" data-v="21" aria-pressed="${st.bonusMode === '21'}">+2 and +1</button><button data-c="bonusMode" data-v="111" aria-pressed="${st.bonusMode === '111'}">+1 to all three</button></div>`;
+        if (st.bonusMode === '21') h += `<div class="grid2">${[2, 1].map(n => `<label>+${n} to<select data-ch="bonus" data-n="${n}">${bg.abilities.map(a => `<option value="${a}" ${(b().bgBonus || {})[a] === n ? 'selected' : ''}>${ABN[a]}</option>`).join('')}</select></label>`).join('')}</div>`;
+      }
+      return h;
+    },
+
+    skills: () => {
+      const C = CLASSES[b().cls], sp = SPECIES[b().species].skillChoice, bg = BACKGROUNDS[b().bg];
+      const taken = k => bg.skills.includes(k);
+      const group = (key, count, options, label) => `<h3>${esc(label)}: pick ${count} <span class="muted small">(${(b()[key] || []).length} picked)</span></h3><div class="chips">${options.map(k =>
+        chip(key, k, (b()[key] || []).includes(k), T.SKILL_NAMES[k], taken(k) || (key === 'skillsSpecies' ? (b().skillsClass || []).includes(k) : (b().skillsSpecies || []).includes(k)) ? 'disabled' : '')).join('')}</div>`;
+      return `<p class="small">From your background: <b>${bg.skills.map(s => T.SKILL_NAMES[s]).join(', ')}</b></p>` +
+        group('skillsClass', C.skillChoices.count, C.skillChoices.options, b().cls) + (sp ? group('skillsSpecies', sp.count, sp.options, sp.label) : '');
+    },
+
+    features: () => B.choicesOf(b()).map(c => `<h3>${esc(c.name)} <span class="muted small">${esc(c.source || '')}</span></h3>` +
+        c.options.map(o => `<button class="pickcard" data-c="pick" data-f="${esc(c.name)}" data-v="${esc(o.name)}" aria-pressed="${b().picks[c.name] === o.name}"><b>${esc(o.name)}</b><span>${esc(o.text || '')}</span></button>`).join('')).join('') +
+      (b().species === 'Human' ? `<h3>Versatile <span class="muted small">Human: an Origin feat</span></h3>` + Object.keys(F.FEATS).filter(k => F.FEATS[k].cat === 'origin')
+        .map(k => card('originFeat', k, b().originFeat === k, k, F.FEATS[k].text)).join('') : ''),
+
+    equipment: () => {
+      const kits = B.CLASS_KITS[b().cls] || [], bg = BACKGROUNDS[b().bg];
+      const txt = k => (k.items.map(([q, n]) => q > 1 ? `${q} ${n}` : n).concat(k.gp ? [`${k.gp} GP`] : []).join(', '));
+      return `<h3>${esc(b().cls)} starting equipment</h3>` + kits.map((k, i) => `<button class="pickcard" data-c="kit" data-v="${i}" aria-pressed="${(b().kit || 0) === i}"><b>Option ${'ABC'[i]}</b><span>${esc(txt(k))}</span></button>`).join('') +
+        `<h3>${esc(b().bg)} equipment</h3><button class="pickcard" data-c="bgKit" data-v="A" aria-pressed="${b().bgKit !== 'gp'}"><b>Option A</b><span>${esc(txt(bg.kit))}</span></button>
+         <button class="pickcard" data-c="bgKit" data-v="gp" aria-pressed="${b().bgKit === 'gp'}"><b>Option B</b><span>50 GP</span></button>
+         <p class="muted small">Weapons become attacks, and armor and a Shield set your AC.</p>`;
+    },
+
+    spells: () => {
+      const cls = b().cls, maxL = B.maxSpellLevel(cls, L()), nC = B.cantripCount(cls, L()), nS = B.preparedCount(cls, L());
+      const all = E.spellsFor(cls, maxL), q = (st.q || '').toLowerCase(), always = B.alwaysPrepared(b().sub, L());
+      const list = lv => all.filter(s => s.level === lv && (!q || s.name.toLowerCase().includes(q)));
+      const grp = (lv, key, title) => { const xs = list(lv); return xs.length ? `<details ${lv <= 1 || q ? 'open' : ''}><summary>${title} <span class="muted small">(${xs.filter(s => b()[key].includes(s.name)).length} picked)</span></summary><div class="chips">${
+        xs.map(s => always.includes(s.name) ? chip('', s.name, true, s.name + ' ✓', 'disabled') : chip(key, s.name, b()[key].includes(s.name), s.name, `title="${esc(s.text || '')}"`)).join('')}</div></details>` : ''; };
+      return `<p class="small">${nC ? `Cantrips: <b>${b().cantrips.length}/${nC}</b> · ` : ''}Prepared spells: <b>${b().spells.length}/${nS}</b>${always.length ? ` · Always prepared (✓): ${always.length}` : ''}</p>
+        <div class="row gap"><input id="crQ" placeholder="Search spells" value="${esc(st.q || '')}" data-in="q" aria-label="Search spells"><button class="small" data-c="suggest">Suggest</button></div>` +
+        (nC ? grp(0, 'cantrips', 'Cantrips') : '') + Array.from({ length: maxL }, (_, i) => grp(i + 1, 'spells', `Level ${i + 1}`)).join('');
+    },
+
+    name: () => { const c = B.derive(b()); return `<label>Name<input id="crName" value="${esc(b().name || '')}" data-in="name" placeholder="Your hero's name"></label>
+      <div class="card"><b>${esc(b().species)} ${esc(b().cls)}${c.subClass ? ` (${esc(c.subClass)})` : ''}, level ${L()}</b><p class="small">${esc(b().bg)} · ${c.maxHp} HP · AC ${c.ac} · Speed ${esc(c.speed)}</p>
+      <p class="small">${T.ABILS.map(a => `${a.toUpperCase()} ${c.stats[a]}`).join(' · ')}</p>
+      <p class="small muted">Skills: ${Object.keys(c.skills).map(s => T.SKILL_NAMES[s]).join(', ')}</p>
+      <p class="small muted">Attacks: ${c.weapons.map(w => w.name).join(', ') || 'none'}</p></div>`; },
+  };
+
+  // Why the current step can't be left yet ('' when it can).
+  function problem() {
+    const s = step(), C = CLASSES[b().cls];
+    if (s === 'species' && !b().species) return 'Pick a species.';
+    if (s === 'class') { if (!b().cls) return 'Pick a class.'; if (L() >= 3 && (C.subclasses || []).length && !b().sub) return 'Pick a subclass.'; if (st.prev && L() < +st.prev.level) return 'The new level can\'t be lower.'; }
+    if (s === 'background' && !b().bg) return 'Pick a background.';
+    if (s === 'abilities') {
+      if (st.method === 'buy' && B.pointBuyCost(b().base) > B.PB_BUDGET) return 'You have spent more than 27 points.';
+      if (Object.values(b().asi || {}).reduce((a, n) => a + n, 0) > B.asiCount(b().cls, L()) * 2) return 'Too many improvement points.';
+    }
+    if (s === 'skills') {
+      const sp = SPECIES[b().species].skillChoice;
+      if (b().skillsClass.length !== C.skillChoices.count) return `Pick ${C.skillChoices.count} ${b().cls} skills.`;
+      if (sp && b().skillsSpecies.length !== sp.count) return `Pick ${sp.count} skill for ${sp.label}.`;
+    }
+    if (s === 'features') { const miss = B.choicesOf(b()).find(c => !b().picks[c.name]); if (miss) return `Choose an option for ${miss.name}.`; if (b().species === 'Human' && !b().originFeat) return 'Choose an Origin feat.'; }
+    if (s === 'spells') { if (b().cantrips.length > B.cantripCount(b().cls, L())) return 'Too many cantrips.'; if (b().spells.length > B.preparedCount(b().cls, L())) return 'Too many prepared spells.'; }
+    return '';
+  }
+
+  function render(msg) {
+    const all = steps(); st.i = Math.min(st.i, all.length - 1); const s = step(), last = st.i === all.length - 1;
+    $('dlgBody').innerHTML = `<div class="creator" data-creator>
+      <div class="row"><h2>${st.title}: ${STEPS[s]}</h2><span class="muted small">${st.i + 1}/${all.length}</span></div>
+      <div class="bar"><span style="width:${(st.i + 1) / all.length * 100}%"></span></div>
+      <div class="crBody">${screens[s]()}</div>
+      <p class="miss" role="alert">${esc(msg || '')}</p>
+      <div class="row crNav"><button class="ghost" data-c="cancel">Cancel</button><span class="row gap" style="margin:0">${st.i ? '<button data-c="back">Back</button>' : ''}<button class="primary" data-c="next">${last ? st.done : 'Next'}</button></span></div></div>`;
+  }
+
+  function setBonus() {   // default background bonus: +2 / +1 to the class's most important of the three
+    const bg = BACKGROUNDS[b().bg]; if (!bg) return;
+    const order = (B.PRIORITY[b().cls] || T.ABILS).filter(a => bg.abilities.includes(a));
+    b().bgBonus = st.bonusMode === '111' ? Object.fromEntries(bg.abilities.map(a => [a, 1])) : { [order[0]]: 2, [order[1]]: 1 };
+  }
+  function setPool(pool) {   // highest numbers to the class's most important abilities
+    st.pool = pool; const order = B.PRIORITY[b().cls] || T.ABILS, idx = pool.map((v, i) => i).sort((x, y) => pool[y] - pool[x]);
+    st.assign = Object.fromEntries(order.map((a, i) => [a, idx[i]])); syncBase();
+  }
+  const syncBase = () => { T.ABILS.forEach(a => { b().base[a] = st.pool[st.assign[a]]; }); };
+  const toggle = (key, v, max) => { const xs = b()[key]; const i = xs.indexOf(v); if (i >= 0) xs.splice(i, 1); else if (xs.length < max) xs.push(v); };
+
+  function click(el) {
+    const c = el.dataset.c, v = el.dataset.v, a = el.dataset.a, C = CLASSES[b().cls];
+    switch (c) {
+      case 'cancel': $('dlg').close(); return;
+      case 'back': st.i--; break;
+      case 'next': { const p = problem(); if (p) return render(p); if (st.i === steps().length - 1) return finish(); st.i++; break; }
+      case 'species': b().species = v; b().skillsSpecies = []; b().originFeat = ''; break;
+      case 'cls': b().cls = v; b().sub = ''; b().skillsClass = []; b().cantrips = []; b().spells = []; b().kit = 0; if (st.method !== 'manual' && st.method !== 'buy') setPool(st.pool); setBonus(); break;
+      case 'sub': b().sub = v; break;
+      case 'lvl': b().level = Math.max(st.prev ? +st.prev.level : 1, Math.min(20, L() + +v)); break;
+      case 'bg': b().bg = v; setBonus(); break;
+      case 'method': st.method = v; if (v === 'array') setPool(B.ARRAY.slice()); if (v === 'roll') setPool(st.rolled || B.ARRAY.slice()); if (v === 'buy') T.ABILS.forEach(k => { b().base[k] = Math.max(8, Math.min(15, b().base[k])); }); break;
+      case 'rollScores': st.rolled = T.ABILS.map(() => { const r = [0, 0, 0, 0].map(() => 1 + Math.floor(Math.random() * 6)).sort((x, y) => y - x); return r[0] + r[1] + r[2]; }); setPool(st.rolled); break;
+      case 'buy': { const n = b().base[a] + +v; if (n >= 8 && n <= 15) b().base[a] = n; break; }
+      case 'asi': { const cur = b().asi[a] || 0, n = cur + +v, used = Object.values(b().asi).reduce((x, y) => x + y, 0);
+        if (n >= 0 && (+v < 0 || (used < B.asiCount(b().cls, L()) * 2 && B.finalScores(b())[a] < 20))) b().asi[a] = n; break; }
+      case 'bonusMode': st.bonusMode = v; setBonus(); break;
+      case 'skillsClass': toggle('skillsClass', v, C.skillChoices.count); break;
+      case 'skillsSpecies': toggle('skillsSpecies', v, SPECIES[b().species].skillChoice.count); break;
+      case 'pick': b().picks[el.dataset.f] = v; break;
+      case 'originFeat': b().originFeat = v; break;
+      case 'kit': b().kit = +v; break;
+      case 'bgKit': b().bgKit = v; break;
+      case 'cantrips': toggle('cantrips', v, B.cantripCount(b().cls, L())); break;
+      case 'spells': toggle('spells', v, B.preparedCount(b().cls, L())); break;
+      case 'suggest': { const ok = new Set(E.spellsFor(b().cls, B.maxSpellLevel(b().cls, L())).map(s => s.name)), always = B.alwaysPrepared(b().sub, L());
+        (B.STAPLES[b().cls] || []).filter(n => ok.has(n) && !always.includes(n)).forEach(n => { const s = E.findSpell(n), key = s.level ? 'spells' : 'cantrips';
+          if (!b()[key].includes(n)) toggle(key, n, s.level ? B.preparedCount(b().cls, L()) : B.cantripCount(b().cls, L())); }); break; }
+      default: return;
+    }
+    const y = $('dlg').scrollTop; render(); $('dlg').scrollTop = c === 'next' || c === 'back' ? 0 : y;
+  }
+  function change(el) {
+    const a = el.dataset.a;
+    if (el.dataset.ch === 'manual') b().base[a] = Math.max(3, Math.min(18, +el.value || 10));
+    else if (el.dataset.ch === 'assign') { const other = T.ABILS.find(k => st.assign[k] === +el.value); st.assign[other] = st.assign[a]; st.assign[a] = +el.value; syncBase(); }
+    else if (el.dataset.ch === 'bonus') { const n = +el.dataset.n, was = Object.keys(b().bgBonus).find(k => b().bgBonus[k] === n), o = 3 - n;
+      const otherAb = Object.keys(b().bgBonus).find(k => b().bgBonus[k] === o);
+      b().bgBonus = { [el.value]: n, [otherAb === el.value ? was : otherAb]: o }; }
+    else return;
+    render();
+  }
+  function finish() {
+    const sheet = B.derive(b(), st.prev || undefined);
+    $('dlg').close();
+    st.onDone(sheet, st.prev ? null : B.ridersFor(b()));
+  }
+
+  const fresh = () => ({ species: '', cls: '', sub: '', level: 1, bg: '', base: Object.fromEntries(T.ABILS.map(a => [a, 10])), bgBonus: {}, asi: {}, picks: {}, skillsClass: [], skillsSpecies: [], originFeat: '', kit: 0, bgKit: 'A', cantrips: [], spells: [], name: '' });
+  function start(o) {
+    st = Object.assign({ i: 0, method: 'array', bonusMode: '21', pool: B.ARRAY.slice(), assign: {}, prev: null, only: null }, o);
+    if (!st.prev) setPool(st.pool);
+    render(); if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0;
+  }
+  const again = c => Object.assign(fresh(), JSON.parse(JSON.stringify(c.build)));
+
+  // ---------- sidekick ----------
+  let sk = null;
+  function sidekickRender() {
+    const q = (sk.q || '').toLowerCase(), xs = B.sidekickCreatures(sk.cls).filter(M => !q || M.name.toLowerCase().includes(q) || M.type.toLowerCase().includes(q));
+    $('dlgBody').innerHTML = `<div data-sidekick><h2>Add a sidekick</h2>
+      <p class="muted small">A creature of Challenge Rating 1/2 or lower joins you and takes levels in a sidekick class. An Expert or Spellcaster must speak a language.</p>
+      <label>Class<select data-ch="skCls">${B.SIDEKICK_CLASSES.map(c => `<option ${sk.cls === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+      <div class="grid2"><label>Level<input type="number" min="1" max="20" value="${sk.level}" data-in="skLevel"></label><label>Name<input value="${esc(sk.name)}" placeholder="(the creature's)" data-in="skName"></label></div>
+      <input placeholder="Search creatures" value="${esc(sk.q || '')}" data-in="skQ" id="skQ" aria-label="Search creatures">
+      <div id="skList">${xs.map(M => `<button class="pickcard" data-c="skPick" data-v="${esc(M.key)}"><b>${esc(M.name)}</b><span>CR ${esc(M.cr)} · ${esc(M.size)} ${esc(M.type)} · AC ${M.ac} · ${M.hp} HP${M.languages ? ' · ' + esc(M.languages) : ''}</span></button>`).join('') || '<p class="muted">No creature fits.</p>'}</div>
+      <div class="row end"><button class="ghost" data-c="cancel">Cancel</button></div></div>`;
+  }
+
+  document.addEventListener('click', ev => {
+    const el = ev.target.closest('[data-c]'); if (!el || el.disabled) return;
+    if (el.closest('[data-creator]')) return click(el);
+    if (el.closest('[data-sidekick]')) {
+      if (el.dataset.c === 'cancel') return $('dlg').close();
+      if (el.dataset.c === 'skPick') { const sheet = B.sidekick(el.dataset.v, sk); $('dlg').close(); sk.onDone(sheet, []); }
+    }
+  });
+  document.addEventListener('change', ev => { if (ev.target.closest('[data-creator]')) change(ev.target); else if (ev.target.dataset.ch === 'skCls') { sk.cls = ev.target.value; sidekickRender(); } });
+  document.addEventListener('input', ev => {
+    const k = ev.target.dataset.in; if (!k) return;
+    if (k === 'name') b().name = ev.target.value;
+    else if (k === 'skLevel') sk.level = ev.target.value; else if (k === 'skName') sk.name = ev.target.value;
+    else if (k === 'q' || k === 'skQ') {   // redraw the list, keep typing
+      if (k === 'q') { st.q = ev.target.value; render(); } else { sk.q = ev.target.value; sidekickRender(); }
+      const i = $(k === 'q' ? 'crQ' : 'skQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length);
+    }
+  });
+
+  window.Creator = {
+    // A new hero from scratch. onDone(sheet, riders)
+    open: onDone => start({ b: fresh(), title: 'New hero', done: 'Create hero', onDone }),
+    // Level up a hero the creator made: new level, subclass at 3, improvements, new choices, spells.
+    levelUp: (c, onDone) => { const nb = again(c); nb.level = Math.min(20, +c.level + 1); start({ b: nb, prev: c, title: 'Level up', done: 'Level up', onDone }); },
+    // Change the cantrips and prepared spells only.
+    spells: (c, onDone) => start({ b: again(c), prev: c, only: ['spells'], title: 'Spells', done: 'Save spells', onDone }),
+    sidekick: (level, onDone) => { sk = { cls: B.SIDEKICK_CLASSES[0], level: level || 1, name: '', q: '', onDone }; sidekickRender(); $('dlg').showModal(); $('dlg').scrollTop = 0; },
+  };
+})();
