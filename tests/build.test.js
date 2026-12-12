@@ -62,6 +62,8 @@ assert.ok(B.sidekickCreatures('Expert Sidekick').every(m => m.languages) && B.si
 const g = B.sidekick('guard', { cls: 'Warrior Sidekick', level: 3 });
 assert.equal(g.maxHp, '23'); assert.equal(T.attackBonus(g, g.weapons[0]), 3); assert.equal(T.damageParts(g, g.weapons[0], [])[0].dice, '1d6+1'); assert.ok(g.skills.perception);
 B.sidekickLevel(g, 4); assert.equal(g.maxHp, '29');
+// A companion (a creature at its stat block) is not a sidekick (a creature with class levels), and a hero is neither.
+assert.equal(B.kindOf(B.sidekick('wolf', { any: true, cls: 'Companion', level: 1 })), 'companion'); assert.equal(B.kindOf(B.sidekick('guard', { cls: 'Warrior Sidekick', level: 2 })), 'sidekick'); assert.equal(B.kindOf({ className: 'Fighter' }), 'hero');
 globalThis.SRDEngine.content.unregister('test-rule');
 console.log('build tests passed');
 

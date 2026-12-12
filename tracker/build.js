@@ -424,6 +424,8 @@
   // Without such a pack there are no sidekicks, only companions at their stat block.
   // What a sidekick class asks you to choose at this level (Martial Role: Attacker or Defender).
   const sidekickChoices = (cls, L) => ((CLASSES[cls] || {}).sidekick ? F.classFeatures(cls).filter(f => f.choices && (f.level || 1) <= clampL(L)) : []);
+  // A companion is a creature at its stat block (a familiar, a steed, a summon): it never takes levels. A sidekick has a class.
+  const kindOf = c => (!c.sidekick || c.form ? 'hero' : c.className === 'Companion' ? 'companion' : 'sidekick');
   const sidekickClasses = () => Object.keys(CLASSES).filter(k => CLASSES[k].sidekick);
   const sidekickRule = cls => { const r = (CLASSES[cls] || {}).sidekick; return r && typeof r === 'object' ? r : {}; };
   const sidekickFits = (M, cls) => { const r = sidekickRule(cls); return (r.maxCR === undefined || crNum(M.cr) <= crNum(r.maxCR)) && (!r.speaks || speaks(M)); };
@@ -526,5 +528,5 @@
   }
 
   root.Build = { wildShape, wildShapeCR, crNum, SCHOOLS, schoolList, ARRAY, PB_COST, PB_BUDGET, PRIORITY, kitsOf, STAPLES, sidekickClasses, spellRows, asiCount, casterOf, maxSpellLevel, cantripCount, preparedCount, spellList, multiOf,
-    alwaysPrepared, grantedSpells, featuresOf, choicesOf, featAllowed, ordinal, priorityOf, pointBuyCost, suggestScores, finalScores, derive, ridersFor, sidekickCreatures, sidekickRule, sidekickChoices, sidekick, sidekickLevel, sidekickAsks, sidekickApply };
+    alwaysPrepared, grantedSpells, featuresOf, choicesOf, featAllowed, ordinal, priorityOf, pointBuyCost, suggestScores, finalScores, derive, ridersFor, kindOf, sidekickCreatures, sidekickRule, sidekickChoices, sidekick, sidekickLevel, sidekickAsks, sidekickApply };
 })(typeof window !== 'undefined' ? window : globalThis);
