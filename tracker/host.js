@@ -62,8 +62,9 @@
       dmg: (t, amount, type, label) => { const e = enemy(t); if (!e || !amount) return; const d = env.damageFoe ? env.damageFoe(e, [{ amount, type: String(type || '').toLowerCase() }]) : (T.applyDamage(e, amount), { total: amount, notes: [] });
         say(`${label}: ${d.total} ${type} damage to ${e.name} → ${e.hp}/${e.maxHp} HP.${d.notes.length ? ` ${d.notes.join('; ')}.` : ''}`); },
       effect: (t, name, mods) => { const x = enemy(t) || ally(t); say(`${(x || {}).name || 'Target'}: ${name}${mods && mods.note ? ` (${mods.note})` : ''}.`); },
-      reactionFree: () => st.reactionRound !== env.round, useReaction: () => { st.reactionRound = env.round; },
-      bonusFree: () => true, useBonus: () => {}, move: (k, ft, label) => say(`${label}: move ${ft} ft.`),
+      // in combat the turn bar's Reaction and Bonus Action (c.econ); out of it, one Reaction a round
+      reactionFree: () => (env.combat && c.econ ? !(+c.econ.reaction) : st.reactionRound !== env.round), useReaction: () => { if (env.combat && c.econ) c.econ.reaction = (+c.econ.reaction || 0) + 1; st.reactionRound = env.round; },
+      bonusFree: () => !(env.combat && c.econ && +c.econ.bonus), useBonus: () => { if (env.combat && c.econ) c.econ.bonus = (+c.econ.bonus || 0) + 1; }, move: (k, ft, label) => say(`${label}: move ${ft} ft.`),
       other: t => { const o = (env.enemies || []).find(e => e.hp > 0 && (!t || e.id != t.id)); return o ? targetOf(o, env.monsters) : null; },
       retaliate: () => say('You can make a melee attack against the attacker as a Reaction.'), cleave: () => say('Cleave: you can attack a second creature within 5 ft of the first with the same weapon (no ability modifier to damage unless negative).'),
       slotsLeft: () => Object.values(slots()).reduce((s, x) => s + (+x.max - (+x.used || 0)), 0),
@@ -73,7 +74,7 @@
       gainSlot: lv => { const s = slots()[lv]; if (!s) return false; if (s.used > 0) s.used--; else { s.max++; s.extra = (s.extra || 0) + 1; } return true; },   // shortcut: a slot made above the table's max stays until you edit it
       recoverSlots: (levels, maxLvl) => { const got = []; let budget = levels; Object.keys(slots()).map(Number).filter(l => l <= maxLvl).sort((a, b) => b - a).forEach(l => { while (slots()[l].used > 0 && l <= budget) { slots()[l].used--; budget -= l; got.push(l); } }); return got; },
       hasItem: re => (c.inventory || []).some(i => re.test(i.name || '')),
-      foes: () => (env.enemies || []).filter(e => e.hp > 0).map(e => targetOf(e, env.monsters)), inCombat: () => (env.enemies || []).some(e => e.hp > 0),
+      foes: () => (env.enemies || []).filter(e => e.hp > 0).map(e => targetOf(e, env.monsters)), inCombat: () => !!env.combat || (env.enemies || []).some(e => e.hp > 0),
       friends: () => (env.roster || []).filter(x => x !== c).map(x => targetOf(x)),
       healT: (t, n) => { const x = ally(t); if (x && n > 0) T.applyHeal(x, n); }, tempHpT: (t, n) => { const x = ally(t); if (x && n > (+x.tempHp || 0)) x.tempHp = n; },
     };
