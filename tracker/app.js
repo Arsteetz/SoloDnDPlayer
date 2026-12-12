@@ -931,7 +931,8 @@
   function rest(kind) {
     const c = C();
     (c.trackers || []).forEach(t => {
-      if (kind === 'long' || t.recharge === 'short') t.used = 0;
+      if (t.recharge === 'empty') { if (kind === 'long') t.used = +t.max || 0; }   // a pool you fill during play: a Long Rest empties it
+      else if (kind === 'long' || t.recharge === 'short') t.used = 0;
       else if (t.recharge === 'shortOne') t.used = Math.max(0, (+t.used || 0) - 1);
     });
     if (c.pactMagic) Object.values(c.spellSlots || {}).forEach(s => { s.used = 0; });
