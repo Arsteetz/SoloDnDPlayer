@@ -173,6 +173,19 @@ console.log('monster and companion fix tests passed');
   const cp = C.register({ id: 'test-mech2', name: 'Other', version: 1, mechanics: { bloodFrenzy: { onHit: [{ say: 'mine now' }] }, sneakAttack: { onHit: [{ say: 'x' }] } } });
   assert.equal(cp.problems.filter(x => x.level === 'error').length, 2, 'a mechanic name is owned by one pack, and never replaces the rules');
   C.unregister('test-mech'); assert.equal(H.onHit(c, p(), env, { target: foe, wp: {} }).filter(x => /Blood Frenzy/.test(x.text)).length, 0, 'gone with its pack');
+  // amounts and conditions book packs use: HALFHP, a multiplied number, dice that grow with level, hpBelow 'max', spell read from the roll
+  const w = C.register(JSON.parse(JSON.stringify({ id: 'test-mech3', name: 'Words', version: 1, mechanics: { words: {
+    onDropToZero: [{ do: [{ stayAt: '1+HALFHP' }] }], onTurnStart: [{ if: { hpBelow: 'max' }, do: [{ heal: '1+2*LEVEL' }] }],
+    onFail: [{ if: { kind: 'attack', spell: false }, do: [{ succeed: true }] }], onUse: [{ set: 'die', to: { 1: '1d1', 5: '2d1' } }] } },
+    feats: { Words: { cat: 'origin', text: 'Test feat.', hook: 'words' } } })));
+  assert.deepEqual(w.problems, []); c.feats = ['Words'];
+  c.hp = '3'; H.takeDamage(c, p(), env, [{ amount: 500, type: 'cold' }]); assert.equal(+c.hp, 1 + Math.floor(c.maxHp / 2), 'HALFHP');
+  H.onTurnStart(c, p(), env); assert.equal(+c.hp, 12 + Math.floor(c.maxHp / 2), '1+2*LEVEL at level 5');
+  c.hp = c.maxHp; H.onTurnStart(c, p(), env); assert.equal(+c.hp, c.maxHp, "hpBelow 'max': nothing at full");
+  c.inspiration = false; assert.ok(H.onD20(c, p(), env, 'attack', { nat: 2, total: 5 }, { dc: 15, spell: true }).total < 15, 'a spell attack is left alone');
+  assert.ok(H.onD20(c, p(), env, 'attack', { nat: 2, total: 5 }, { dc: 15 }).total >= 15);
+  H.postUse(c, p(), env, { u: p().list.find(e => e.name === 'Words'), use: { run: 'words' }, env: {} }); assert.equal(c.hook.flags.die, 2, 'dice by level');
+  C.unregister('test-mech3');
   console.log('mechanics tests passed');
 }
 
