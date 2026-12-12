@@ -64,6 +64,22 @@ assert.equal(g.maxHp, '23'); assert.equal(T.attackBonus(g, g.weapons[0]), 3); as
 B.sidekickLevel(g, 4); assert.equal(g.maxHp, '29');
 // A companion (a creature at its stat block) is not a sidekick (a creature with class levels), and a hero is neither.
 assert.equal(B.kindOf(B.sidekick('wolf', { any: true, cls: 'Companion', level: 1 })), 'companion'); assert.equal(B.kindOf(B.sidekick('guard', { cls: 'Warrior Sidekick', level: 2 })), 'sidekick'); assert.equal(B.kindOf({ className: 'Fighter' }), 'hero');
+// Summoned creatures: a pack's stat block that depends on the summoner and the slot, tied to a spell or a feature by its summons section.
+{ const C = globalThis.SRDEngine.content, E = globalThis.SRDEngine;
+  const r = C.register(JSON.parse(JSON.stringify({ id: 'test-summon', name: 'Test summon', version: 1,
+    monsters: { 'Test Spirit': { cr: '0', ac: 11, hp: 30, size: 'Small', type: 'Fey', abilities: { str: 13, dex: 16, con: 14, int: 14, wis: 11, cha: 16 },
+        summoned: { ac: '12+SLOT', hp: '30+10*(SLOT-3)', multiattack: 'SLOT/2', toHit: 'ATK', dc: 'DC', damage: { Blade: ['2d6+{3+SLOT}'] } },
+        actions: [{ name: 'Blade', kind: 'melee', toHit: 5, damage: [{ dice: '2d6+6', type: 'force' }], text: 'x' }, { name: 'Glare', kind: 'save', save: { abil: 'wis', dc: 10 }, text: 'x' }] },
+      'Bad Spirit': { cr: '0', ac: 11, hp: 30, abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, summoned: { ac: 'alert(1)', hp: 'SLOT;1' } } },
+    summons: { 'Find Steed': { monster: ['Test Spirit'] }, 'Second Wind': { feature: true, monster: ['Test Spirit'] } } })));
+  assert.deepEqual(r.problems.filter(x => x.level === 'error').map(x => x.entry), ['Bad Spirit', 'Bad Spirit'], JSON.stringify(r.problems));
+  assert.ok(E.SUMMONS['Find Steed'] && !E.MONSTERS['bad-spirit']);
+  const wz = B.derive({ species: 'Human', cls: 'Wizard', level: 9, sub: 'Evoker', bg: 'Sage', base: B.suggestScores('Wizard'), kit: 0, name: 'W' }), v = B.summonVars(wz, 5);
+  const sp = B.sidekick('test-spirit', { any: true, cls: 'Companion', level: 1, by: wz, slot: 5 });
+  assert.equal(sp.ac, '17'); assert.equal(sp.maxHp, '50'); assert.equal(sp.sidekick.multi, 2);
+  assert.equal(T.attackBonus(sp, sp.weapons[0]), v.ATK, 'the summoner\'s spell attack bonus'); assert.equal(T.damageParts(sp, sp.weapons[0], [])[0].dice, '2d6+8');
+  assert.equal(E.MONSTERS['test-spirit'].ac, 11, 'the pack entry is left alone'); assert.ok(!B.sidekickCreatures('Anyone').some(m => m.key === 'test-spirit'), 'not offered as a sidekick');
+  C.unregister('test-summon'); assert.ok(!E.SUMMONS['Find Steed']); }
 globalThis.SRDEngine.content.unregister('test-rule');
 console.log('build tests passed');
 

@@ -110,7 +110,29 @@ A class a creature can take levels in is a class with a `sidekick` rule. **Add s
 
 `maxCR` and `speaks` decide which creatures are offered; `"sidekick": true` allows any. Its features, choices, Ability Score Improvements (`asi`), skills and spell slots are the same fields a hero's class uses.
 
-## 4. Checking your pack
+## 4. Creatures a spell or feature brings
+
+List the creature under `monsters`, then tie it to the spell or feature under `summons`:
+
+```json
+"monsters": {
+  "Ember Wisp": { "cr": "0", "ac": 12, "hp": 20, "size": "Small", "type": "Elemental",
+    "abilities": { "str": 8, "dex": 16, "con": 12, "int": 6, "wis": 10, "cha": 8 },
+    "summoned": { "ac": "11+SLOT", "hp": "20+5*(SLOT-2)", "multiattack": "SLOT/2", "toHit": "ATK", "dc": "DC",
+                  "damage": { "Scorch": ["1d8+{2+SLOT}"] } },
+    "actions": [{ "name": "Scorch", "kind": "ranged", "toHit": 5, "damage": [{ "dice": "1d8+4", "type": "fire" }], "text": "..." }] }
+},
+"summons": {
+  "Summon Wisp": { "monster": ["Ember Wisp"] },
+  "Wisp Bond":   { "feature": true, "monster": ["Ember Wisp"] }
+}
+```
+
+- A **spell** named in `summons` (yours, another pack's or an SRD spell) opens its creatures when it is cast, and adds the creature at once when there is only one. A **feature** (`"feature": true`) gets a button in the Party list of whoever has it. Several names mean a choice (one entry per form: "Ember Wisp (Blue)", "Ember Wisp (Red)").
+- `summoned` is for a stat block that depends on its summoner. `ac`, `hp`, `multiattack`, `toHit` and `dc` are sums; under `damage`, each action gets its dice, one per damage part, with the sum in `{ }`. The words: `SLOT` (the spell slot's level), `ATK` and `DC` (the summoner's spell attack bonus and save DC), `MOD` (their spellcasting modifier), `PB`, and `LEVEL` (their level; with `"level": "Ranger"`, their level in that class). The plain numbers on the stat block are what it shows when nobody summoned it.
+- The creature joins as a Companion: its own sheet, at its stat block, and it leaves with your Concentration when the spell needs it.
+
+## 5. Checking your pack
 
 Load it under **Content packs**. Anything the checks skipped is listed there with the reason ("unknown condition "meele""), and the rest of the pack still loads. A pack can't replace SRD content or another pack's entries, so give yours their own names.
 

@@ -465,12 +465,17 @@
   const crNum = cr => { const m = /^(\d+)\/(\d+)$/.exec(String(cr)); return m ? m[1] / m[2] : +cr; };
   const speaks = M => { const l = String(M.languages || '').trim(); return !!l && !/^(none|—|-)$/i.test(l) && !/can.?t speak|cannot speak/i.test(l); };
   const sidekickCreatures = cls => Object.entries(E.MONSTERS).map(([key, M]) => Object.assign({ key }, M))
-    .filter(M => sidekickFits(M, cls)).sort((a, b) => crNum(b.cr) - crNum(a.cr) || a.name.localeCompare(b.name));
+    .filter(M => !M.summoned && sidekickFits(M, cls)).sort((a, b) => crNum(b.cr) - crNum(a.cr) || a.name.localeCompare(b.name));
 
+  // What a summoned stat block reads from its summoner (engine/content.js summoned): the slot, their spell attack, DC, modifier, PB, level.
+  function summonVars(c, slot, M) {
+    const p = F.derive(c), MOD = p.mods[c.spellAbility] || 0, cls = ((M || {}).summoned || {}).level;
+    return { SLOT: +slot || 0, MOD, PB: p.pb, ATK: p.pb + MOD, DC: 8 + p.pb + MOD, LEVEL: (cls && F.classLevelOf(p, cls)) || clampL(c.level) };
+  }
   // o: { cls, level, name }. Stat block at level 1; each level after adds the Hit Die's average + CON.
   // o.any: any creature, at its stat block (a familiar, a Primal Companion, a summon, a Wild Shape form): no CR limit, no class.
   function sidekick(key, o) {
-    const M = E.MONSTERS[key]; if (!M || (!o.any && !sidekickFits(M, o.cls))) return null;
+    const M0 = E.MONSTERS[key], M = M0 && o.by && E.content ? E.content.summoned(M0, summonVars(o.by, o.slot, M0)) : M0; if (!M || (!o.any && !sidekickFits(M, o.cls))) return null;   // o.by: the summoner's sheet
     const L = clampL(o.level), ab = Object.assign({ str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, M.abilities), md = a => T.mod(ab[a]), pb0 = T.foePB(M);
     const hd = /^(\d+)d(\d+)/.exec(String(M.hpDice || '')) || [0, 1, 8];
     const skills = {}, expertise = {};
@@ -493,7 +498,7 @@
     const caster = !o.any && (CLASSES[o.cls] || {}).caster, ma = (M.actions || []).find(a => a.name === 'Multiattack');
     const hp = M.hp + (L - 1) * Math.max(1, hd[2] / 2 + 1 + md('con'));
     const sheet = {
-      version: 3, sidekick: { key, creature: M.name, riders, multi: ma ? (T.multiattack ? T.multiattack(M).length : 0) || ma.count || 0 : 0 }, name: o.name || M.name, className: o.cls, subClass: '', race: M.name, bg: '', level: String(o.any ? Math.max(L, 4 * pb0 - 7) : L),   // a creature at its stat block: the level that gives its own PB
+      version: 3, sidekick: { key, creature: M.name, riders, multi: M.multi || (ma ? (T.multiattack ? T.multiattack(M).length : 0) || ma.count || 0 : 0) }, name: o.name || M.name, className: o.cls, subClass: '', race: M.name, bg: '', level: String(o.any ? Math.max(L, 4 * pb0 - 7) : L),   // a creature at its stat block: the level that gives its own PB
       stats: ab, saves: Object.fromEntries(Object.keys(M.saves || {}).map(a => [a, true])), skills, expertise,
       ac: String(M.ac), speed: Object.entries(M.speed || {}).map(([k, v]) => k === 'walk' ? `${v}ft` : `${k} ${v}ft`).join(', '), senses: M.senses || '', hitDice: `d${hd[2]}`,
       hp: String(hp), maxHp: String(hp), tempHp: '0', weapons, spells: [], inventory: [], currency: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 },
@@ -528,5 +533,5 @@
   }
 
   root.Build = { wildShape, wildShapeCR, crNum, SCHOOLS, schoolList, ARRAY, PB_COST, PB_BUDGET, PRIORITY, kitsOf, STAPLES, sidekickClasses, spellRows, asiCount, casterOf, maxSpellLevel, cantripCount, preparedCount, spellList, multiOf,
-    alwaysPrepared, grantedSpells, featuresOf, choicesOf, featAllowed, ordinal, priorityOf, pointBuyCost, suggestScores, finalScores, derive, ridersFor, kindOf, sidekickCreatures, sidekickRule, sidekickChoices, sidekick, sidekickLevel, sidekickAsks, sidekickApply };
+    alwaysPrepared, grantedSpells, featuresOf, choicesOf, featAllowed, ordinal, priorityOf, pointBuyCost, suggestScores, finalScores, derive, ridersFor, kindOf, summonVars, sidekickCreatures, sidekickRule, sidekickChoices, sidekick, sidekickLevel, sidekickAsks, sidekickApply };
 })(typeof window !== 'undefined' ? window : globalThis);
