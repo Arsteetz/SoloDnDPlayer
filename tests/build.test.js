@@ -281,3 +281,11 @@ console.log('monster and companion fix tests passed');
   if (F.FEATS['Elemental Adept']) assert.deepEqual(F.derive(ea).list.filter(e => e.name === 'Elemental Adept').map(e => e.choice && e.choice.name), ['Fire', 'Cold']);
 }
 console.log('interaction fix tests passed');
+
+// a pack's spellClasses section puts spells already loaded on its classes' lists (one file per source, no separate patch)
+{
+  const r = globalThis.SRDEngine.content.register({ id: 'test-lists', name: 'Test lists', version: 1, spellClasses: { 'fire-bolt': ['Test Caster'], 'no-such-spell': ['Test Caster'] } });
+  assert.ok(globalThis.SRDEngine.SPELLS['fire-bolt'].classes.includes('Test Caster') && globalThis.SRDEngine.SPELLS['fire-bolt'].classes.includes('Wizard'), 'spellClasses adds, keeps the old lists');
+  assert.deepEqual(r.problems.map(p => p.level), ['warning'], 'a spell that is not loaded is only a warning');
+  console.log('spell list section tests passed');
+}

@@ -15,8 +15,8 @@
     const before = new Set(C.packs().map(p => p.id));
     try {
       const j = /\.json$/i.test(f.name) ? JSON.parse(f.text) : null;
-      // a bundle's last file: which classes' lists existing spells are on (tools/make-bundle.js)
-      if (j && j.spellClasses) Object.entries(j.spellClasses).forEach(([k, v]) => { const sp = window.SRDEngine.SPELLS[k]; if (sp && Array.isArray(v)) sp.classes = v.map(String); });
+      // an older bundle's last file: which classes' lists existing spells are on (a pack's own spellClasses section now does this)
+      if (j && j.spellClasses && !j.id) Object.entries(j.spellClasses).forEach(([k, v]) => { const sp = window.SRDEngine.SPELLS[k]; if (sp && Array.isArray(v)) sp.classes = v.map(String); });
       else if (j) { const bad = C.register(j).problems.find(p => p.type === 'pack' && p.level === 'error'); if (bad) throw new Error(bad.message); }
       else (0, eval)(f.text);   // the user's own pack file, picked by them on this device
     } catch (e) { failed.push(`${f.name}: ${e.message}`); }
