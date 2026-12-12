@@ -67,3 +67,6 @@ dialog { background:var(--card); color:var(--text); border:1px solid var(--line)
 .chip:disabled { opacity:.45; } p.miss:empty { display:none; }
 .spell { border-top:1px solid var(--line); padding:4px 0; } #skList { max-height:50vh; overflow:auto; margin-top:8px; }
 .creator .res { flex-wrap:wrap; } .creator .chip { text-transform:none; }
+.order { list-style:none; padding:0; margin:6px 0 0; } .order li { display:flex; align-items:center; gap:8px; padding:4px 6px; border-radius:8px; }
+.order li.on { background:var(--line); font-weight:700; } .order li.down { opacity:.5; text-decoration:line-through; }
+.turnbar { margin-top:8px; } .turnbar .chip { text-transform:none; }

@@ -111,3 +111,39 @@ console.log('tracker tests passed');
   assert.equal(T.foePB({ cr: '10' }), 4);
 }
 console.log('monster and companion fix tests passed');
+
+// Combat: one action, one Bonus Action, one Reaction; Extra Attack inside one Attack action; Light weapon's Bonus Action attack.
+{
+  const t = T.freshTurn(), me = { mine: true };
+  assert.ok(T.spendTurn(t, 'action', me).ok); assert.ok(!T.spendTurn(t, 'action', me).ok, 'a boar Gores once a turn');
+  assert.ok(T.spendTurn(t, 'bonus', me).ok); assert.ok(!T.spendTurn(t, 'bonus', me).ok);
+  assert.equal(T.spendTurn(t, 'action', { mine: false }).ok, true, 'off its turn an action is its Reaction');
+  assert.equal(t.reaction, 1); assert.ok(!T.spendTurn(t, 'reaction', {}).ok);
+  assert.ok(!T.spendTurn(T.freshTurn(), 'bonus', {}).ok, 'no Bonus Action off its turn');
+  assert.ok(T.spendTurn(T.freshTurn(), 'free', me).ok);
+  assert.ok(!T.spendTurn(T.freshTurn(), 'action', { mine: true, conds: { stunned: true } }).ok);
+  const surge = T.freshTurn(); T.spendTurn(surge, 'action', me); surge.extra = 1; assert.ok(T.spendTurn(surge, 'action', me).ok, 'Action Surge');
+
+  const a = T.freshTurn();   // a wizard's Spear: one attack, then no more
+  assert.ok(T.spendAttack(a, 1, me).ok); assert.ok(!T.spendAttack(a, 1, me).ok, 'a Spear attacks once a turn without Extra Attack');
+  const x = T.freshTurn();   // Extra Attack: two attacks for one action
+  assert.ok(T.spendAttack(x, 2, me).ok); assert.equal(x.action, 1); assert.ok(T.spendAttack(x, 2, me).ok); assert.ok(!T.spendAttack(x, 2, me).ok);
+  const l = T.freshTurn();   // Light: one more attack as a Bonus Action after the Attack action
+  assert.ok(T.spendAttack(l, 1, { mine: true, light: true }).ok); assert.equal(T.spendAttack(l, 1, { mine: true, light: true }).kind, 'bonus'); assert.ok(!T.spendAttack(l, 1, { mine: true, light: true }).ok);
+  const oa = T.freshTurn(); assert.equal(T.spendAttack(oa, 2, {}).kind, 'reaction', 'Opportunity Attack'); assert.equal(oa.attacks, 0);
+
+  const order = T.turnOrder([{ k: 'h0', init: 12 }, { k: 'e1', init: 17 }, { k: 'e2', init: null }, { k: 'h1', init: 12 }]);
+  assert.deepEqual(order.map(o => o.k), ['e1', 'h0', 'h1', 'e2']);
+  assert.deepEqual([T.nextTurn(order, 'e1').next.k, T.nextTurn(order, 'e1').wrapped], ['h0', false]);
+  const skip = o => o.init == null || o.k === 'e1';
+  assert.deepEqual([T.nextTurn(order, 'h1', skip).next.k, T.nextTurn(order, 'h1', skip).wrapped], ['h0', true]);
+  assert.equal(T.nextTurn(order, '', skip).next.k, 'h0');
+}
+console.log('combat turn tests passed');
+{ // a Boar's Gore: the charge's extra 1d6 is a tick box, not always rolled
+  const boar = T.markIfs(Object.values(globalThis.SRDEngine.MONSTERS).find(m => m.name === 'Boar')), gore = boar.actions[0];
+  assert.deepEqual(T.foeDamage(gore).map(d => d.dice), ['1d6+1']); assert.ok(/moved 20\+ feet/.test(gore.damage[1].if));
+  const mimic = T.markIfs(Object.values(globalThis.SRDEngine.MONSTERS).find(m => m.name === 'Mimic'));
+  assert.deepEqual(T.foeDamage(mimic.actions.find(a => a.name === 'Bite')).map(d => d.dice), ['1d8+3', '1d8'], '"plus 4 (1d8) Acid" stays');
+}
+console.log('monster charge tests passed');

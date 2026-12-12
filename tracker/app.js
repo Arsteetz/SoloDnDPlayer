@@ -9,7 +9,7 @@
   const uid = () => Date.now() + Math.floor(Math.random() * 1e6);
   const E = window.SRDEngine, F = E.features, MONSTERS = E.MONSTERS || {}, HS = window.TrackerHost;
   // what the engine's programmed effects (tracker/host.js) can see: the enemies, the party, the round
-  const env = () => ({ enemies: S.enemies, roster: S.roster.map(x => x.char), round: S.round, monsters: MONSTERS, saveOf: (ch, a) => saveOf(ch, P(ch), a), damageFoe: (e, parts) => damageFoe(e, parts) });
+  const env = () => ({ enemies: S.enemies, roster: S.roster.map(x => x.char), round: S.round, combat: !!S.combat, monsters: MONSTERS, saveOf: (ch, a) => saveOf(ch, P(ch), a), damageFoe: (e, parts) => damageFoe(e, parts) });
   const noteHtml = xs => (xs || []).filter(Boolean).length ? `<br><span class="small">✨ ${xs.filter(Boolean).map(esc).join('<br>✨ ')}</span>` : '';
   const DTYPES = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
   const ABN = { str: 'STR', dex: 'DEX', con: 'CON', int: 'INT', wis: 'WIS', cha: 'CHA' };
@@ -174,9 +174,10 @@
     if (typeof use.toggle === 'string' && isOn(c, use.toggle)) return toast(`<b>${esc(use.toggle)}</b> is already on.`);
     if (use.arm) return toast(`<b>${esc(label)}</b> is offered when you hit: pick it in the attack dialog.`);
     if (use.cunning) return toast(`<b>Cunning Strike</b> is offered with Sneak Attack when you hit.`);
+    const ak = (opt && opt.act) || use.act || d.act; if (!payTurn(c, ak, `use ${label}`, { dry: true })) return;   // its action, Bonus Action or Reaction: paid once it goes ahead
     const x = { u: e, opt, use, label, env: ask && ask.target ? { target: HS.targetOf(ask.target, MONSTERS) } : live.length === 1 ? { target: HS.targetOf(live[0], MONSTERS) } : {} }, pre = HS.preUse(c, p, env(), x);   // once a turn, a pack's own checks
     if (pre.error) return toast(`<b>${esc(label)}</b>: ${esc(pre.error)}.`);
-    if (pre.done) { const m = `<b>${esc(label)}</b>${noteHtml(pre.notes)}`; log(m); toast(m); return render(); }
+    if (pre.done) { payTurn(c, ak, label); const m = `<b>${esc(label)}</b>${noteHtml(pre.notes)}`; log(m); toast(m); return render(); }
     // a Spell Scroll names its spell: "Spell Scroll (Fireball)"
     const scroll = it && /^spell scroll/i.test((e.itemDef || {}).name || '') ? (/\(([^)]+)\)/.exec(it.name || '') || [])[1] : null, castDef = E.findSpell && E.findSpell(use.cast || scroll || '');
     if (it && /^spell scroll/i.test((e.itemDef || {}).name || '') && !castDef) return toast('Name the scroll after its spell to read it: Edit the line to "Spell Scroll (Fireball)".');
@@ -198,6 +199,7 @@
         else log(`<b>${esc(it.name)}</b>: last charge, d20 ${r}: it holds.`);
       }
     }
+    payTurn(c, ak, label); if (use.extraAction && S.combat) { turnOf(c).extra++; turnOf(c).attacks = 0; }   // Action Surge: one more action
     if (it && (e.itemDef.use || {}).consumable) { it.qty = (+it.qty || 1) - 1; if (it.qty <= 0) c.inventory = c.inventory.filter(x => x !== it); }
     // a spell from an item (a wand's Fireball, a Spell Scroll): the cast dialog with the item's DC, attack and level, and no slot
     if (castDef) {
@@ -276,7 +278,9 @@
     if (isOn(c, name)) { c.fxOn = c.fxOn.filter(n => n !== name); log(`<b>${esc(name)}</b> ends.`); return render(); }
     const d = e ? e.def : {}, use = d.use || {}, cost = costOf(d), t = paid ? null : tracked(c, cost ? cost.res : name), n = cost ? cost.n : 1;
     let paidWith = paid || '';
+    if (!paid && !payTurn(c, d.act, `turn on ${name}`, { dry: true })) return;
     if (t) { if (left(t) < n) { paidWith = altCost(c, d, use); if (!paidWith) return toast(`<b>${esc(name)}</b>: no uses left.`); } else t.used = (+t.used || 0) + n; }
+    if (!paid) payTurn(c, d.act, name);
     c.fxOn.push(name);
     const parts = gains(c, p, use, (e && e.ctx) || p.ctx);
     const msg = `<b>${esc(name)}</b> is on${paidWith ? ` <span class="muted">(paid with ${esc(paidWith)})</span>` : ''}${parts.length ? ': ' + parts.join(', ') : ''}. Its effects are counted in until you switch it off${d.toggle && d.toggle.endsOn === 'nextTurn' ? ' or end your turn' : ''}.`;
@@ -386,7 +390,8 @@
       <div class="bar foe"><span style="width:${pct}%"></span></div>
       <div class="row gap"><input type="number" inputmode="numeric" min="0" placeholder="Amount" id="amt-${e.id}" aria-label="${esc(e.name)} HP amount">
         <button class="danger" data-act="foeHp" data-dir="dmg" data-id="${e.id}">Damage</button><button data-act="foeHp" data-dir="heal" data-id="${e.id}">Heal</button><button class="ghost" data-act="foeHp" data-dir="temp" data-id="${e.id}">Temp</button></div>
-      <div class="row gap small" style="margin:0"><select id="ft-${e.id}" aria-label="${esc(e.name)} damage type"><option value="">Damage type</option>${DTYPES.map(t => `<option value="${t}">${t}</option>`).join('')}</select>${m ? `<button class="small ghost" data-act="foeTurn" data-id="${e.id}">Start of its turn</button>` : ''}</div>
+      <div class="row gap small" style="margin:0"><select id="ft-${e.id}" aria-label="${esc(e.name)} damage type"><option value="">Damage type</option>${DTYPES.map(t => `<option value="${t}">${t}</option>`).join('')}</select>${m && !S.combat ? `<button class="small ghost" data-act="foeTurn" data-id="${e.id}">Start of its turn</button>` : ''}</div>
+      ${e.hp > 0 ? turnBar(e) : ''}
       <details data-keep="c${e.id}" ${OPEN.has('c' + e.id) ? 'open' : ''}><summary class="small">Conditions${conds.length ? ` (${esc(conds.join(', '))})` : ''}</summary><div class="chips">${T.CONDITIONS.map(k => { const imm = m && (m.conditionImmune || []).some(x => String(x).toLowerCase() === k);
         return `<button class="chip ${conds.includes(k) ? 'on' : ''}" data-act="foeCondT" data-id="${e.id}" data-c="${k}" ${imm ? 'disabled title="Immune"' : ''}>${k}${imm ? ' (immune)' : ''}</button>`; }).join('')}</div></details>
       ${m ? `<details data-keep="s${e.id}" ${OPEN.has('s' + e.id) ? 'open' : ''}><summary>Stat block</summary>
@@ -429,18 +434,21 @@
   const summons = d => !!d.summon || !!(E.SUMMONS || {})[d.name] || /^(Find Familiar|Find (Greater )?Steed|Summon |Animate Dead|Create Undead|Giant Insect|Animate Objects|Tiny Servant|Creeping Claw|Animate Carcass|Danse Macabre|Infernal Calling)/.test(d.name);
   const smite = d => !!(d && (d.saveRider || /after (hitting|you hit)/i.test(d.castTimeText || '')));
   const sameName = (a, b) => String(a).replace(/’/g, "'") === String(b).replace(/’/g, "'");
-  // At the end of a turn: effects that ran out, and enemies held by a spell repeat their save.
-  function fxTick() {
-    const gone = dropFx(f => f.until && f.until <= S.round), notes = gone.length ? [`Effects ended: ${gone.join(', ')}`] : [];
-    // Heroism: Temporary HP each turn. shortcut: given at every End turn (the app has no per-hero turn start)
-    S.roster.forEach(({ char: x }) => (x.spellFx || []).forEach(f => { const v = +(f.mods || {}).tempHpEachTurn || 0; if (v > (+x.tempHp || 0)) { x.tempHp = v; notes.push(`${x.name || 'Hero'} has ${v} Temporary HP (${f.name})`); } }));
-    S.enemies.forEach(e => (e.holds || []).slice().forEach(hd => {
+  // At the end of a turn: effects that ran out, and enemies held by a spell repeat their save. In combat each part comes at its moment:
+  // effects run out as a round ends, Heroism at its hero's turn start, a held enemy saves at the end of its own turn.
+  const fxTick = () => fxExpire().concat(...S.roster.map(h => heroTemp(h.char)), ...S.enemies.map(holdSaves));
+  function fxExpire() { const gone = dropFx(f => f.until && f.until <= S.round); return gone.length ? [`Effects ended: ${gone.join(', ')}`] : []; }
+  // Heroism: Temporary HP each turn
+  const heroTemp = x => [].concat(...(x.spellFx || []).map(f => { const v = +(f.mods || {}).tempHpEachTurn || 0; if (v > (+x.tempHp || 0)) { x.tempHp = v; return [`${x.name || 'Hero'} has ${v} Temporary HP (${f.name})`]; } return []; }));
+  function holdSaves(e) {
+    const notes = [];
+    (e.holds || []).slice().forEach(hd => {
       if (+e.hp <= 0) return; const m = monOf(e), bonus = m ? ((m.saves || {})[hd.abil] != null ? +m.saves[hd.abil] : T.mod(m.abilities[hd.abil])) : 0;
       if (!auto()) { notes.push(`${e.name} repeats its ${ABN[hd.abil]} save against ${hd.spell} (d20 ${T.sign(bonus)} vs DC ${hd.dc}): untick its conditions if it succeeds`); return; }
       const r = T.rollD20(bonus, m && hasTrait(m, 'Magic Resistance') ? 'adv' : 'normal'), x = fxDice(foeFx(e, 'saveBonusDice')), tot = r.total + x.total;
       if (tot >= hd.dc) { hd.cond.forEach(k => { if (e.conditions) delete e.conditions[k]; }); e.holds = e.holds.filter(y => y !== hd); }
       notes.push(`${e.name} ${ABN[hd.abil]} save against ${hd.spell}: ${tot} vs DC ${hd.dc}, ${tot >= hd.dc ? 'it breaks free' : 'still held'}`);
-    }));
+    });
     return notes;
   }
   // A cast that lands: conditions (and the hold that repeats its save) and effects on the enemies that failed.
@@ -491,8 +499,9 @@
       + (au.save ? `${defenses0(hd) ? ' · ' : ''}<b>Saves +${au.save}</b> ${esc(au.from)}` : '');
     const rows = actionRows(c, p), ab = spellAbil(c, p);
     const attackRow = w => { const wp = wpOf(c, p, w); return `<button class="attack" data-act="attack" data-id="${w.id}"><b>${esc(w.name)}</b><span>${T.sign(toHit(c, w, wp, p))} to hit · ${esc(T.damageParts(c, w, [], wp).map(x => x.dice).join(' + '))} ${esc((wp || w).dmgType || '')}</span></button>`; };
-    $('tab-fight').innerHTML = `
-      <section class="card hero"><div class="row"><div><h1>${esc(c.name || 'New hero')}</h1><p class="muted">Round ${S.round}${S.roster.length > 1 ? ` · <span class="chips inline">${S.roster.map((h, i) => `<button class="chip ${i === S.active ? 'on' : ''}" data-act="hero" data-i="${i}" aria-pressed="${i === S.active}">${esc(h.char.name || 'New hero')}</button>`).join('')}</span>` : ''}</p></div><button class="primary" data-act="endTurn">End turn</button></div>
+    $('tab-fight').innerHTML = `${combatCard()}
+      <section class="card hero"><div class="row"><div><h1>${esc(c.name || 'New hero')}</h1><p class="muted">${S.combat ? (myTurn(c) ? 'Your turn' : 'Waiting') : `Round ${S.round}`}${S.roster.length > 1 ? ` · <span class="chips inline">${S.roster.map((h, i) => `<button class="chip ${i === S.active ? 'on' : ''}" data-act="hero" data-i="${i}" aria-pressed="${i === S.active}">${esc(h.char.name || 'New hero')}</button>`).join('')}</span>` : ''}</p></div>${!S.combat || myTurn(c) ? '<button class="primary" data-act="endTurn">End turn</button>' : ''}</div>
+        ${turnBar(c)}
         <div class="vitals">
           <div title="${esc(p.acWhy.join(', '))}"><b>${p.ac}</b><span>AC</span></div>
           <button data-act="init"><b>${T.sign(p.initBonus)}</b><span>Init</span></button>
@@ -518,7 +527,7 @@
           return `<button class="attack" data-act="cast" data-id="${sp.id}"><b>${esc(sp.name)}</b><span>${lvl ? 'Level ' + lvl : 'Cantrip'}${how}${d && d.attack ? ` · ${T.sign(pb + p.mods[a] + (p.spellAtk || 0))} to hit` : d && d.save ? ` · ${ABN[d.save]} save${a !== ab ? ` DC ${8 + pb + p.mods[a] + p.spellDC}` : ''}` : ''}${sd.dice ? ` · ${esc(sd.dice)} ${esc(sd.type || '')}` : ''}${d && d.concentration ? ' · Concentration' : ''}</span></button>`; }).join('')}
       </section>` : ''}
       ${rows.length ? `<section class="card"><h2>Features and items</h2>${rows.map(r => actionRow(c, p, r)).join('')}</section>` : ''}
-      <section class="card"><div class="row"><h2>Enemies</h2>${S.enemies.length ? '<button class="ghost small" data-act="foeInit">Roll initiative</button>' : ''}</div>
+      <section class="card"><div class="row"><h2>Enemies</h2>${S.enemies.length && !S.combat ? '<button class="ghost small" data-act="foeInit">Roll initiative</button>' : ''}</div>
         <div class="row gap"><input id="foeName" list="monsterList" placeholder="SRD monster or any name" aria-label="Enemy name"><input id="foeCount" type="number" min="1" max="12" value="1" aria-label="How many" class="narrow"><button data-act="foeAdd">Add</button></div>
         <p class="muted small">Custom enemy? Type a name, then set HP and AC: <input id="foeHP" type="number" placeholder="HP" class="narrow" aria-label="Custom HP"> <input id="foeAC" type="number" placeholder="AC" class="narrow" aria-label="Custom AC"></p>
       </section>
@@ -544,19 +553,21 @@
   const targetNow = () => S.enemies.find(e => e.id == A.targetId);
   const picksNow = () => A.picks.map(x => { const r = HERO().riders.find(y => y.id === x.id); return r && { id: x.id, name: r.name, ...r.options[x.i] }; }).filter(Boolean);   // a spent smite is gone
   function openAttack(w) {
-    const c = C(), p = P(c), wp = wpOf(c, p, w), targetId = (S.enemies.find(e => e.hp > 0) || {}).id || '';
+    const c = C(), snap = ecSnap(c); if (!payTurn(c, 'attack', `attack with ${w.name}`, { light: isLight(w) })) return;
+    const p = P(c), wp = wpOf(c, p, w), targetId = (S.enemies.find(e => e.hp > 0) || {}).id || '';
     // the engine's own Advantage (Vex, Steady Aim, Reckless Attack, Grappler) on top of the profile's
     const m = wp ? HS.attackMods(c, p, env(), { wp, target: S.enemies.find(e => e.id == targetId) }) : { adv: [] };
     const why = wp ? [...new Set(adv(p, 'attack_' + wp.ability, 'attack_any').concat(m.adv, foeFxOn(S.enemies.find(e => e.id == targetId), 'attackersAdv')))] : [];   // Faerie Fire on the target
-    A = { w, targetId, adv: why.length ? 'adv' : 'normal', why, outcome: null, picks: [], dmgDone: false };
+    A = { w, targetId, adv: why.length ? 'adv' : 'normal', why, outcome: null, picks: [], dmgDone: false, ec: snap };
     heroCond(); renderAttack(); $('dlg').showModal();
   }
   function openCast(sp) {
-    const c = C(), def = spellDef(sp), lvl = def ? def.level : +sp.level || 0;
+    const c = C(), def = spellDef(sp), lvl = def ? def.level : +sp.level || 0, snap = ecSnap(c);
+    if (!payTurn(c, castKind(def), `cast ${sp.name}`)) return;
     const slots = lvl ? Object.entries(c.spellSlots || {}).filter(([n, s]) => +n >= lvl && s.max - s.used > 0).map(([n]) => +n) : [];
     const why = adv(P(c), 'attack_spell');
     const fr = freeLeft(c, sp) > 0, cs = T.choiceOf(def);   // a granted spell: its free cast (no slot) is offered first; an at-will one never asks
-    A = { sp, def, raw: def, choice: cs ? cs.options[0] : '', lvl, slots, slot: fr || sp.atWill ? 0 : slots[0] || 0, free: fr && !sp.atWill, ally: S.active, hit: 1, targetId: (S.enemies.find(e => e.hp > 0) || {}).id || '', adv: why.length ? 'adv' : 'normal', why, outcome: null, picks: [], dmgDone: false };
+    A = { sp, def, raw: def, choice: cs ? cs.options[0] : '', lvl, slots, slot: fr || sp.atWill ? 0 : slots[0] || 0, free: fr && !sp.atWill, ally: S.active, hit: 1, targetId: (S.enemies.find(e => e.hp > 0) || {}).id || '', adv: why.length ? 'adv' : 'normal', why, outcome: null, picks: [], dmgDone: false, ec: snap };
     heroCond(); renderAttack(); $('dlg').showModal();
   }
   // Conditions on both sides (Prone, Poisoned, Restrained, Blinded, Invisible, Paralyzed...): the rules engine's attack modifiers.
@@ -917,7 +928,7 @@
   }
 
   // ---------- enemies: limited uses, the damage they take, their turn ----------
-  const monOf = e => e && e.key && MONSTERS[e.key];
+  const monOf = e => e && e.key && T.markIfs(MONSTERS[e.key]);
   const SECS = { traits: 'Traits', actions: 'Actions', bonusActions: 'Bonus actions', reactions: 'Reactions', legendaryActions: 'Legendary actions' };
   const hasTrait = (m, n) => !!(m && (m.traits || []).find(t => t.name.toLowerCase().startsWith(n.toLowerCase())));
   const attackish = a => a.toHit != null || !!a.save || !!(a.damage && a.damage.length);
@@ -989,6 +1000,93 @@
     const out = Object.values(groups).map(g => { const m = monOf(g[0]), b = m ? +m.initBonus || 0 : 0, r = T.rollD20(b); g.forEach(e => { e.init = r.total; }); return `${m ? m.name : g[0].name} ${r.total}`; });
     S.enemies.sort((x, y) => (+y.init || 0) - (+x.init || 0));
     const msg = `<b>Enemy initiative</b>: ${esc(out.join(', '))}`; log(msg); toast(msg);
+  }
+
+  // ---------- combat: initiative, turn order, and each creature's action, Bonus Action, Reaction and movement ----------
+  // S.combat { cur: the key of whoever's turn it is ('h0' a hero by roster place, 'e<id>' an enemy), start: S.round it began, fresh: no turn passed yet }.
+  // A creature's x.init and x.econ (T.freshTurn) are kept on its sheet or card while the fight lasts.
+  const fighters = () => T.turnOrder(S.roster.map((h, i) => ({ k: 'h' + i, o: h.char, name: h.char.name || 'Hero', init: h.char.init, hero: true }))
+    .concat(S.enemies.map(e => ({ k: 'e' + e.id, o: e, name: e.name, init: e.init }))));
+  const keyOf = x => { const i = S.roster.findIndex(h => h.char === x); return i >= 0 ? 'h' + i : 'e' + x.id; };
+  const byKey = k => (fighters().find(f => f.k === k) || {}).o;
+  const turnOf = x => x.econ || (x.econ = T.freshTurn());
+  const myTurn = x => !!S.combat && S.combat.cur === keyOf(x);
+  const combatRound = () => S.round - S.combat.start + 1;
+  const attacksOf = c => Math.max(+P(c).attacks || 1, (c.sidekick && +c.sidekick.multi) || 0);
+  const isLight = w => (((F.WEAPONS || {})[w.name] || (F.WEAPONS || {})[w.base] || {}).props || []).includes('L');
+  const speedOf = x => S.roster.some(h => h.char === x) ? parseInt(P(x).speed, 10) || 0 : +((monOf(x) || {}).speed || {}).walk || 30;
+  const endsOnOf = (p, n) => (d => (d.toggle || {}).endsOn || d.endsOn)((p.list.find(e => e.name === n) || { def: {} }).def || {});
+  // Pay a turn resource (kind: action, bonus, reaction, magic, attack; free or none costs nothing). Out of combat nothing is counted.
+  // o: { dry (only check), light (a Light weapon) }. Says why and returns false when it can't.
+  function payTurn(x, kind, what, o = {}) {
+    if (!S.combat || !kind || kind === 'free') return true;
+    const t = o.dry ? Object.assign({}, turnOf(x)) : turnOf(x), how = { mine: myTurn(x), conds: x.conditions, light: o.light };
+    const r = kind === 'attack' ? T.spendAttack(t, attacksOf(x), how) : T.spendTurn(t, kind, how);
+    if (!r.ok) toast(`<b>${esc(x.name || 'Hero')}</b> can't ${esc(what)}: ${esc(r.why)}. If something gives it another, tap it on the turn bar to free it.`);
+    return r.ok;
+  }
+  // what a dialog spent, given back if it is closed before anything is rolled
+  const ecSnap = x => S.combat ? { x, was: Object.assign({}, turnOf(x)) } : null;
+  const castKind = d => !d ? 'action' : d.castTime === 'bonus' || smite(d) ? 'bonus' : d.castTime === 'reaction' ? 'reaction' : 'action';
+  const SEC_ACT = { actions: 'action', bonusActions: 'bonus', reactions: 'reaction' };
+
+  function startCombat() {
+    S.combat = { cur: '', start: S.round, fresh: true };
+    const lines = [];
+    S.roster.forEach(({ char: x }) => {
+      x.econ = T.freshTurn(); x.init = null; const p = P(x), why = adv(p, 'initiative'), notes = HS.onInitiative(x, p, env());
+      if (auto()) { const r0 = T.rollD20(p.initBonus, why.length ? 'adv' : 'normal'), r = HS.onD20(x, p, env(), 'initiative', r0, {}); x.init = r.total;
+        lines.push(`${esc(x.name || 'Hero')} <b>${r.total}</b> <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(p.initBonus)})</span>${noteHtml([r.note].concat(notes))}`); }
+      else lines.push(`${esc(x.name || 'Hero')}: roll <b>${why.length ? '2d20, keep higher,' : 'd20'} ${T.sign(p.initBonus)}</b> and type it in the turn order${noteHtml(notes)}`);
+    });
+    S.enemies.forEach(e => { e.econ = T.freshTurn(); e.init = null; });
+    log(`<b>Combat starts.</b> Initiative:<br>${lines.join('<br>')}`);
+    if (S.enemies.length) foeInit();
+    const first = fighters().find(f => f.init != null && (f.hero || +f.o.hp > 0));
+    if (first) beginTurn(first);
+  }
+  // A creature's turn starts: its turn resources back, the start-of-turn effects (the engine's, a pack's on.turnStart, a monster's recharge).
+  function beginTurn(f) {
+    S.combat.cur = f.k; const x = f.o; x.econ = T.freshTurn();
+    S.roster.forEach(h => { T.resetRiders(h.riders, 'turn'); if (h.char.hook) h.char.hook.turn = {}; });   // "once a turn" counts every creature's turn
+    if (f.hero) {
+      S.active = +f.k.slice(1); const p = P(x);
+      x.fxOn = (x.fxOn || []).filter(n => endsOnOf(p, n) !== 'nextTurn');
+      const notes = HS.onTurnStart(x, P(x), env()).concat(heroTemp(x), ...S.enemies.map(e => turnTraits(e, true)));
+      const msg = `<b>${esc(f.name)}'s turn</b> (round ${combatRound()}).${noteHtml(notes)}`; log(msg); toast(msg);
+    } else if (monOf(x)) foeTurn(x);
+    else { const msg = `<b>${esc(f.name)}'s turn</b> (round ${combatRound()}).`; log(msg); toast(msg); }
+  }
+  // Next in the order: the end-of-turn effects of whoever is done, a new round when the order wraps (effects that run out).
+  function passTurn() {
+    const order = fighters(), cur = order.find(f => f.k === S.combat.cur), notes = [];
+    if (cur && cur.hero) notes.push(...HS.onTurnEnd(cur.o, P(cur.o), env())); else if (cur) notes.push(...holdSaves(cur.o));
+    const { next, wrapped } = T.nextTurn(order, S.combat.cur, f => f.init == null || (!f.hero && +f.o.hp <= 0));
+    if (!next) return toast('No one is in the turn order yet: type each initiative in the list.');
+    if (wrapped) { S.round++; notes.push(...fxExpire()); }
+    if (cur && notes.length) log(`End of ${esc(cur.name)}'s turn.${noteHtml(notes)}`);
+    S.combat.fresh = false; beginTurn(next);
+  }
+  function endCombat() {
+    const n = combatRound();
+    S.roster.forEach(({ char: x }) => { const p = P(x), off = (x.fxOn || []).filter(nm => endsOnOf(p, nm) === 'combat'); x.fxOn = (x.fxOn || []).filter(nm => !off.includes(nm)); delete x.econ; delete x.init;
+      if (off.length) log(`<b>${esc(off.join(', '))}</b> ends (${esc(x.name || 'Hero')}).`); });
+    S.enemies.forEach(e => { delete e.econ; });
+    S.combat = null; log(`<b>Combat ends</b> after ${n} round${n === 1 ? '' : 's'}.`); toast(`Combat over after ${n} round${n === 1 ? '' : 's'}.`);
+  }
+  // The turn bar: action, Bonus Action, Reaction (tap to mark used or free one), movement and Dash.
+  function turnBar(x) {
+    if (!S.combat) return ''; const t = turnOf(x), k = keyOf(x), sp = T.NO_MOVE.some(c => (x.conditions || {})[c]) ? 0 : speedOf(x) * (1 + (+t.dash || 0));
+    const chip = (kind, label, used, max) => `<button class="chip ${used < max ? 'on' : ''}" data-act="econ" data-k="${k}" data-t="${kind}" aria-pressed="${used < max}" title="Tap to mark it used or free it">${label}${max > 1 ? ` ${max - used}/${max}` : ''}</button>`;
+    return `<div class="turnbar"><div class="chips">${chip('action', 'Action', +t.action || 0, 1 + (+t.extra || 0))}${chip('bonus', 'Bonus', +t.bonus || 0, 1)}${chip('reaction', 'Reaction', +t.reaction || 0, 1)}</div>
+      <div class="row gap small" style="margin:4px 0 0">${myTurn(x) ? `<label>Moved <input type="number" inputmode="numeric" step="5" min="0" class="narrow" value="${+t.moved || 0}" data-act="moveIn" data-k="${k}" aria-label="${esc(x.name || 'Hero')} feet moved"> of ${sp} ft</label><button class="small ghost" data-act="dash" data-k="${k}">Dash</button>` : S.roster.some(h => h.char === x) ? '<span class="muted">Not your turn: an attack or spell now uses your Reaction (an Opportunity Attack or a readied action).</span>' : ''}
+      ${+t.attacks > 0 ? `<span class="pill">${t.attacks} more attack${t.attacks > 1 ? 's' : ''} in this Attack action</span>` : ''}</div></div>`;
+  }
+  function combatCard() {
+    if (!S.combat) return `<section class="card row"><p class="small muted" style="margin:0">Start combat to roll initiative and count each creature's action, Bonus Action and Reaction.</p><button data-act="combatStart">Start combat</button></section>`;
+    const order = fighters();
+    return `<section class="card combat"><div class="row"><h2>Combat · Round ${combatRound()}</h2><span class="row gap" style="margin:0"><button class="primary" data-act="turnNext">Next turn</button><button class="ghost small" data-act="combatEnd">End combat</button></span></div>
+      <ol class="order">${order.map(f => `<li class="${f.k === S.combat.cur ? 'on' : ''} ${!f.hero && +f.o.hp <= 0 ? 'down' : ''}"><input type="number" inputmode="numeric" class="narrow" value="${f.init != null ? esc(f.init) : ''}" placeholder="?" data-act="initIn" data-k="${f.k}" aria-label="${esc(f.name)} initiative"> <span>${esc(f.name)}</span>${f.k === S.combat.cur ? ' <span class="pill">its turn</span>' : ''}</li>`).join('')}</ol></section>`;
   }
 
   // ---------- an enemy's action against the party: target, hit or saves, damage after their defenses, conditions ----------
@@ -1209,7 +1307,13 @@
       }
       case 'riderDel': HERO().riders = HERO().riders.filter(r => r.id != id); break;
       case 'riderReset': Object.assign(HERO().riders.find(r => r.id == id), { used: false, spent: 0 }); break;
-      case 'endTurn': T.resetRiders(HERO().riders, 'turn');
+      case 'combatStart': startCombat(); break;
+      case 'combatEnd': endCombat(); break;
+      case 'turnNext': passTurn(); break;
+      case 'econ': { const x = byKey(b.dataset.k), t = x && turnOf(x), k = b.dataset.t; if (!t) return;
+        const max = k === 'action' ? 1 + (+t.extra || 0) : 1; t[k] = (+t[k] || 0) >= max ? max - 1 : (+t[k] || 0) + 1; if (k === 'action' && t[k] < max) t.attacks = 0; break; }
+      case 'dash': { const x = byKey(b.dataset.k); if (!x || !payTurn(x, 'action', 'Dash')) return; turnOf(x).dash++; turnOf(x).attacks = 0; log(`<b>${esc(x.name || 'Hero')}</b> takes the Dash action.`); break; }
+      case 'endTurn': if (S.combat) { passTurn(); break; } T.resetRiders(HERO().riders, 'turn');
         { const p = P(c), ended = HS.onTurnEnd(c, p, env()); S.round++; c.fxOn = (c.fxOn || []).filter(n => ((p.list.find(e => e.name === n) || { def: {} }).def.toggle || {}).endsOn !== 'nextTurn');
           const next = HS.onTurnStart(c, P(c), env()).concat(fxTick(), ...S.enemies.map(e => turnTraits(e, true))); log(`<b>End of turn.</b> Round ${S.round}.${noteHtml(ended.concat(next))}`); toast(`Turn over: once-a-turn features are ready again.${noteHtml(ended.concat(next))}`); } break;
       case 'attack': return openAttack(c.weapons.find(w => w.id == id));
@@ -1240,7 +1344,7 @@
           A.msaves[i] = v; lines.push(`${esc(t.name)} ${ABN[ab]} save <b>${tot}</b> <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(bonus)}${x.text ? ', ' + esc(x.text) : ''}${mr ? ', Magic Resistance' : ''})</span> ${v === 'saved' ? 'saved' : 'failed'}${lr ? ' (Legendary Resistance)' : ''}`); });
         A.outcome = 'multi'; A.rollText = `DC ${n.dc}<br>${lines.join('<br>')}`; log(`<b>${esc(n.name)}</b>: ${A.rollText}`); spellLands(); return renderAttack();
       }
-      case 'castAgain': { const sp = (c.spells || []).find(x => x.name === c.concentrating); if (!sp) return; openCast(sp); A.paid = true; A.slot = +c.concSlot || A.lvl; A.free = false; A.choice = c.concChoice || A.choice; log(`<b>${esc(sp.name)}</b> again (no slot: it is still going).`); return renderAttack(); }
+      case 'castAgain': { const sp = (c.spells || []).find(x => x.name === c.concentrating); if (!sp) return; openCast(sp); if (!A) return; A.paid = true; A.slot = +c.concSlot || A.lvl; A.free = false; A.choice = c.concChoice || A.choice; log(`<b>${esc(sp.name)}</b> again (no slot: it is still going).`); return renderAttack(); }
       case 'nextHit': A.hit++; A.outcome = null; A.dmgDone = false; A.rollText = ''; return renderAttack();
       case 'saveRoll': {
         pay(); const n = atkNow(), ab = A.def.save, bonus = (n.m.saves || {})[ab] != null ? n.m.saves[ab] : T.mod(n.m.abilities[ab]);
@@ -1261,7 +1365,7 @@
         A.rollText = `Attack <b>${r.total}</b> <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(bonus)}${fx.text ? ', ' + esc(fx.text) : ''})</span>${noteHtml([r.note])}`;
         // its Parry or Shield reaction, once a round, when that turns this hit into a miss; then a hit within 5 ft of a Paralyzed foe is a crit
         const py = t && A.outcome === 'hit' && T.foeParry(monOf(t));
-        if (py && !(py.melee && rangedNow()) && t.reactRound !== S.round && r.total < +t.ac + py.n) { t.reactRound = S.round; A.outcome = 'miss'; A.rollText += ` <b>${esc(t.name)}: ${esc(py.name)}</b> (+${py.n} AC, its Reaction): it misses.`; }
+        if (py && !(py.melee && rangedNow()) && r.total < +t.ac + py.n && (S.combat ? T.spendTurn(turnOf(t), 'reaction', { conds: t.conditions }).ok : t.reactRound !== S.round)) { t.reactRound = S.round; A.outcome = 'miss'; A.rollText += ` <b>${esc(t.name)}: ${esc(py.name)}</b> (+${py.n} AC, its Reaction): it misses.`; }
         if (A.outcome === 'hit' && (A.cond || {}).autoCrit) A.outcome = 'crit';
         log(`<b>${esc(n.name)}</b>${t ? ` vs ${esc(t.name)}` : ''}: ${A.rollText} ${A.outcome}`);
         if (A.outcome === 'miss') graze(); else spellLands();
@@ -1291,6 +1395,7 @@
           const e = T.makeEnemy(mon, n > 1 ? `${mon ? mon.name : name} ${i + 1}` : (mon ? mon.name : name), uid() + i);
           if (!mon) { e.hp = e.maxHp = +$('foeHP').value || 10; e.ac = +$('foeAC').value || 10; }
           S.enemies.push(e);
+          if (S.combat) { const same = S.enemies.find(x => x !== e && x.key && x.key === e.key && x.init != null); e.init = same ? same.init : T.rollD20(mon ? +mon.initBonus || 0 : 0).total; e.econ = T.freshTurn(); log(`<b>${esc(e.name)}</b> joins the fight: initiative ${e.init}.`); }
         }
         break;
       }
@@ -1304,25 +1409,29 @@
         break;
       }
       case 'foeUse': {   // an entry of the stat block: roll it against the party, or spend a limited use and log it
-        const e = S.enemies.find(x => x.id == id), sec = b.dataset.sec, i = +b.dataset.i, a = monOf(e)[sec][i], cost = sec === 'legendaryActions' ? T.legendaryCost(a) : 0;
-        if (attackish(a)) return openFoe(e, a, { key: sec + i, legend: cost });
+        const e = S.enemies.find(x => x.id == id), sec = b.dataset.sec, i = +b.dataset.i, a = monOf(e)[sec][i], cost = sec === 'legendaryActions' ? T.legendaryCost(a) : 0, ec = ecSnap(e);
+        if (!payTurn(e, SEC_ACT[sec], `use ${a.name}`)) return;
+        if (attackish(a)) return openFoe(e, a, { key: sec + i, legend: cost, ec });
         // "makes one Rend attack", "uses Spellcasting to cast Fear", "makes one weapon attack": that attack or spell, paid by this entry
         const m = monOf(e), ref = !/^Spellcasting/.test(a.name) && T.foeRef(m, a), sa = ref && ref.spell && spellcastingOf(m) && foeSpell(e, spellcastingOf(m), ref.spell);
-        if (sa) return openFoe(e, sa, { key: sec + i, legend: cost });
+        if (sa) return openFoe(e, sa, { key: sec + i, legend: cost, ec });
         if (ref && ref.i != null) { const j = ref.i < 0 ? m.actions.findIndex(x => x.name !== 'Multiattack' && attackish(x)) : ref.i;
-          if (j >= 0) return openFoe(e, m.actions[j], { key: sec + i, legend: cost, plan: [j], k: 0 }); }   // the chips swap in another attack ("one Claw or Tail attack")
+          if (j >= 0) return openFoe(e, m.actions[j], { key: sec + i, legend: cost, plan: [j], k: 0, ec }); }   // the chips swap in another attack ("one Claw or Tail attack")
         if (T.foeLimit(a)) foeSpend(e, sec + i); if (cost) e.legendUsed = (+e.legendUsed || 0) + cost;
         log(`<b>${esc(e.name)}</b> uses ${esc(a.name)}.${cost ? ` <span class="muted">(${legendLeft(e)} legendary actions left)</span>` : ''}`); break;
       }
       case 'foeMulti': {
         const e = S.enemies.find(x => x.id == id), m = monOf(e), first = m.actions.findIndex(x => x.name !== 'Multiattack' && attackish(x)); if (first < 0) return toast('No attacks to roll.');
+        const ec = ecSnap(e); if (!payTurn(e, 'action', 'use Multiattack')) return;
         const plan = T.multiattack(m).map(i => (i < 0 ? first : i)); if (!plan.length) plan.push(first);
-        return openFoe(e, m.actions[plan[0]], { plan, k: 0, key: 'actions' + plan[0] });
+        return openFoe(e, m.actions[plan[0]], { plan, k: 0, key: 'actions' + plan[0], ec });
       }
       case 'foeCast': {
         const e = S.enemies.find(x => x.id == id), k = b.dataset.k, sec = k.replace(/\d+$/, ''), a = monOf(e)[sec][+k.match(/\d+$/)[0]], g = T.castGroups(a.text)[+b.dataset.g], gk = `${k}g${b.dataset.g}`;
         if (g.n && foeUsed(e, gk) >= g.n) return toast('No uses left today.');
-        const sa = foeSpell(e, a, b.dataset.s); if (sa) return openFoe(e, sa, { cast: g.n ? gk : '' });
+        const ec = ecSnap(e), sd = E.findSpell && E.findSpell(b.dataset.s.replace(/\s*\(.*\)$/, ''));
+        if (!payTurn(e, sd && sd.castTime !== 'action' ? castKind(sd) : SEC_ACT[sec], `cast ${b.dataset.s}`)) return;
+        const sa = foeSpell(e, a, b.dataset.s); if (sa) return openFoe(e, sa, { cast: g.n ? gk : '', ec });
         if (g.n) foeSpend(e, gk); log(`<b>${esc(e.name)}</b> casts ${esc(b.dataset.s)}.`); break;
       }
       case 'foeTurn': foeTurn(S.enemies.find(x => x.id == id)); break;
@@ -1398,6 +1507,11 @@
     else if (t.dataset && t.dataset.pool) { const x = C().trackers.find(y => y.id == t.dataset.pool); if (x) { x.used = +x.max - Math.max(0, Math.min(+x.max, parseInt(t.value, 10) || 0)); render(); } }
     else if (t.id === 'atkTarget') { A.targetId = t.value; if (A.cond) heroCond(); renderAttack(); }
     else if (t.id === 'foeTo' && FA) { FA.to = [+t.value]; foeMode(); renderFoe(); }
+    else if (t.dataset && t.dataset.act === 'initIn' && S.combat) { const x = byKey(t.dataset.k); if (!x) return; x.init = t.value === '' ? null : parseInt(t.value, 10) || 0;
+      if (S.combat.fresh || !byKey(S.combat.cur)) { const f = fighters().find(y => y.init != null && (y.hero || +y.o.hp > 0)); if (f) { S.combat.cur = f.k; if (f.hero) S.active = +f.k.slice(1); } }   // no one has acted: the highest goes first
+      render(); }
+    else if (t.dataset && t.dataset.act === 'moveIn' && S.combat) { const x = byKey(t.dataset.k); if (!x) return; const tn = turnOf(x), sp = T.NO_MOVE.some(k => (x.conditions || {})[k]) ? 0 : speedOf(x) * (1 + (+tn.dash || 0)), n = Math.max(0, parseInt(t.value, 10) || 0);
+      if (n > sp) toast(`<b>${esc(x.name || 'Hero')}</b> has ${sp} ft of movement this turn${sp ? '. Dash (an action) adds its Speed again' : ''}.`); tn.moved = Math.min(n, sp); render(); }
     else if (t.dataset && t.dataset.act === 'foeInitIn') { const e = S.enemies.find(x => x.id == t.dataset.id); if (e) { e.init = parseInt(t.value, 10) || 0; S.enemies.sort((x, y) => (+y.init || 0) - (+x.init || 0)); render(); } }
     else if (t.id === 'castSlot') { A.free = t.value === 'free'; A.slot = A.free ? 0 : +t.value; renderAttack(); }
     else if (t.id === 'castChoice') { A.choice = t.value; renderAttack(); }
@@ -1408,7 +1522,10 @@
   document.addEventListener('input', ev => {
     if (ev.target.id === 'crQ2' && pickFor) { pickFor.q = ev.target.value; openCreatures(pickFor.kind, pickFor.s); const i = $('crQ2'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
   });
-  $('dlg').addEventListener('close', () => { A = null; FA = null; $('dlgBody').innerHTML = ''; render(); });
+  $('dlg').addEventListener('close', () => {
+    if (A && A.ec && !(A.paid || A.outcome || A.dmgDone)) A.ec.x.econ = A.ec.was;   // closed before anything was rolled: nothing spent
+    if (FA && FA.ec && !FA.paid) FA.ec.x.econ = FA.ec.was;
+    A = null; FA = null; $('dlgBody').innerHTML = ''; render(); });
 
   window.TrackerApp = { state: () => S, render, toast };
   render();

@@ -25,6 +25,8 @@ Most features are covered by fields the app already knows (see the top of `engin
 | An always-on bonus | `"fx": [{ "type": "ac", "value": 1 }]` (types: `engine/features.js`, EFFECTS) |
 | A switch (Rage) | `"toggle": { "fx": [...] }` |
 | A button that heals, deals damage or forces a save | `"act": "bonus", "use": { "heal": "1d10+LEVEL" }` |
+| What it costs in a fight (counted once combat is started on the Play page) | `"act": "action"`, `"bonus"`, `"reaction"`, `"magic"` (an action), `"attack"` (replaces one attack of the Attack action) or `"free"`; on an option too |
+| More attacks per Attack action, or another action this turn | `"fx": [{ "type": "attacks", "value": 2 }]`; `"use": { "extraAction": true }` (Action Surge) |
 | Extra damage on a hit | `"rider": { "dice": "1d6", "type": "fire", "once": "turn" }` |
 | A choice that grants things | `"choices": [{ "name": "Attacker", "fx": [...] }, ...]` (one) or `"pick": { "key": "Maneuvers", "count": 3 }` with `"options"` (several) |
 | Spells it gives | `"spells": { "3": ["Bless"] }` |

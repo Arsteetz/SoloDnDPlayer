@@ -214,6 +214,19 @@
     if (o.alt && alt.length) out = alt.concat(base.slice(1));
     return out.concat(dm.filter(d => d.if && !d.alt && (o.extra || []).includes(d.i)));
   }
+  // A stat block's extra damage that only lands sometimes ("If ... the boar moved 20+ feet straight toward it ..., the target takes an
+  // extra 3 (1d6) Piercing damage"; "While Poisoned, the target ... takes 21 (6d6) Poison damage at the start of each of its turns") but
+  // came without its "if": marked, so it is a tick box instead of always rolled. Marks a monster once; returns it.
+  function markIfs(m) {
+    if (!m || m.ifsMarked) return m; m.ifsMarked = true;
+    ['actions', 'bonusActions', 'reactions', 'legendaryActions'].forEach(sec => (m[sec] || []).forEach(a => (a.damage || []).forEach((d, i) => {
+      if (!i || d.if || d.alt) return;
+      const re = new RegExp('\\(' + reEsc(String(d.dice)).replace(/\\\+|-/g, x => ` ?${x} ?`) + '\\)'), s = String(a.text || '').split(/(?<=\.)\s+/).find(x => re.test(x)) || '';
+      const w = /^(If|While)\b([^,]*),/.exec(s); if (!w) return;
+      d.if = w[1] === 'If' ? w[2].trim() : `${w[2].trim()} (at the start of each of its turns)`;
+    })));
+    return m;
+  }
   const hits = a => !!a && (a.toHit != null || !!a.save || !!(a.damage && a.damage.length));
   const reEsc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
@@ -281,9 +294,45 @@
     return null;
   }
 
+  // ---------- combat (SRD 5.2.1): initiative order, and on each turn one action, one Bonus Action and movement up to its Speed;
+  // one Reaction, back at the start of its turn. A creature's turn: { action, extra, bonus, reaction, attacks, attacked, moved, dash }.
+  const freshTurn = () => ({ action: 0, extra: 0, bonus: 0, reaction: 0, attacks: 0, attacked: 0, moved: 0, dash: 0 });
+  const TURN_NAMES = { action: 'action', bonus: 'Bonus Action', reaction: 'Reaction' };
+  const NO_ACTS = ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'];   // each has the Incapacitated condition
+  const NO_MOVE = ['grappled', 'restrained', 'paralyzed', 'petrified', 'unconscious'];     // Speed 0
+  // Spend one of them. o: { mine (its own turn), conds }. Off its turn an action is its Reaction (a readied action, an Opportunity Attack).
+  // kind 'magic' is an action; anything else ('free', none) costs nothing. Returns { ok, kind } or { ok: false, why }.
+  function spendTurn(t, kind, o = {}) {
+    if (kind === 'magic') kind = 'action';
+    if (!TURN_NAMES[kind]) return { ok: true, kind: '' };
+    const k = NO_ACTS.find(x => (o.conds || {})[x]); if (k) return { ok: false, why: `it is ${k[0].toUpperCase() + k.slice(1)}, so it can't take actions or Reactions` };
+    if (!o.mine && kind === 'bonus') return { ok: false, why: 'a Bonus Action is taken on its own turn' };
+    if (!o.mine) kind = 'reaction';
+    if ((+t[kind] || 0) >= (kind === 'action' ? 1 + (+t.extra || 0) : 1)) return { ok: false, why: kind === 'reaction' ? 'its Reaction is used until the start of its next turn' : `its ${TURN_NAMES[kind]} is used this turn` };
+    t[kind] = (+t[kind] || 0) + 1; return { ok: true, kind };
+  }
+  // One weapon attack: the next attack of the Attack action it took (n attacks with Extra Attack), else a new Attack action; once that
+  // is spent, a Light weapon attacks once more as a Bonus Action (o.light). Off its turn: an Opportunity Attack, its Reaction.
+  function spendAttack(t, n, o = {}) {
+    const k = NO_ACTS.find(x => (o.conds || {})[x]); if (k) return spendTurn(t, 'action', o);
+    if (o.mine && +t.attacks > 0) { t.attacks--; return { ok: true, kind: 'attack' }; }
+    if (o.mine && o.light && +t.attacked && (+t.action || 0) >= 1 + (+t.extra || 0) && !+t.bonus) { t.bonus = 1; return { ok: true, kind: 'bonus' }; }
+    const r = spendTurn(t, 'action', o); if (r.ok && r.kind === 'action') { t.attacks = Math.max(0, (+n || 1) - 1); t.attacked = 1; }
+    return r;
+  }
+  // Initiative order, highest first; a creature with no roll yet goes last. xs: [{ k, init }]
+  const turnOrder = xs => xs.map((x, i) => [x, i]).sort((a, b) => (b[0].init == null ? -99 : +b[0].init) - (a[0].init == null ? -99 : +a[0].init) || a[1] - b[1]).map(a => a[0]);
+  // Who acts after cur (a key): { next, wrapped (a new round) }; skip(x): passed over (a defeated enemy, no roll yet).
+  function nextTurn(order, cur, skip = () => false) {
+    let i = order.findIndex(x => x.k === cur), wrapped = false;
+    for (let n = 0; n < order.length; n++) { i++; if (i >= order.length) { i = 0; wrapped = true; } if (!skip(order[i])) return { next: order[i], wrapped }; }
+    return { next: null, wrapped };
+  }
+
   root.Tracker = { ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
-    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry };
+    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry,
+    freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs };
 })(typeof window !== 'undefined' ? window : globalThis);
