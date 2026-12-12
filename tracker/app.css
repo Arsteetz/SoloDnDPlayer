@@ -113,3 +113,12 @@ dialog { background:var(--card); color:var(--text); border:1px solid var(--edge)
 @media (max-width:359px) { main { padding:8px 8px 16px; } }
 @media (min-width:480px) { .card { padding:16px; } }
 @media (prefers-reduced-motion:reduce) { * { transition:none !important; } button:active { transform:none; } }
+/* Combat: the turn order is the glance view (HP, AC, conditions); enemies off their turn fold to one line. */
+.order li { display:grid; grid-template-columns:3.25rem minmax(0,1fr) auto auto; gap:4px 8px; padding:4px; } .order li input.narrow { width:100%; padding:8px 4px; text-align:center; }
+.order .who { justify-content:flex-start; flex-wrap:wrap; border:0; padding:4px; text-align:left; gap:4px 6px; color:inherit; font-weight:inherit; }
+.order .conds { grid-column:2 / -1; display:flex; flex-wrap:wrap; gap:4px; }
+.hpmini { display:inline-flex; align-items:center; gap:6px; font-size:.8125rem; white-space:nowrap; } .hpmini .bar { width:40px; height:6px; margin:0; }
+.enemy { scroll-margin-top:64px; } .enemy:focus { outline:none; } .enemy:focus-visible { outline:2px solid var(--accent); }
+.foeline { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-height:44px; list-style:none; } .foeline::-webkit-details-marker { display:none; }
+.foeline::before { content:'▸'; color:var(--muted); transition:transform .15s ease-out; } details[open] > .foeline::before { transform:rotate(90deg); } .foeline b { flex:1; }
+details.enemy[open] > .foeline { border-bottom:1px solid var(--line); padding-bottom:8px; margin-bottom:8px; }

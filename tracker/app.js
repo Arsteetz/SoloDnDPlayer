@@ -371,7 +371,8 @@
       ${features.length ? `<section class="card"><details><summary><h2>Features</h2></summary>${features.map(t => `<p><b>${esc(t.name)}</b> <span class="muted">${esc(t.desc || '')}</span></p>`).join('')}</details></section>` : ''}`;
   }
 
-  function enemyCard(e) {
+  // fold: in combat, an enemy whose turn it isn't shows as one line (name, HP, AC, conditions) that opens into the full card.
+  function enemyCard(e, fold) {
     const m = monOf(e);
     const pct = Math.max(0, Math.min(100, e.hp / (e.maxHp || 1) * 100)), conds = Object.keys(e.conditions || {});
     const entry = (sec, a, i) => {
@@ -385,7 +386,9 @@
     };
     const list = sec => m[sec] && m[sec].length ? `<h4>${SECS[sec]}${sec === 'legendaryActions' && m.legendaryUses ? ` <span class="pill">${legendLeft(e)}/${m.legendaryUses}</span>` : ''}</h4>${m[sec].map((a, i) => entry(sec, a, i)).join('')}` : '';
     const ab = a => `<div><span>${ABN[a]}</span><b>${T.sign(T.mod(m.abilities[a]))}</b><small>${esc(m.abilities[a])}</small></div>`;
-    return `<article class="card enemy ${e.hp <= 0 ? 'down' : ''}">
+    const tag = fold ? 'details' : 'article';
+    return `<${tag} class="card enemy ${e.hp <= 0 ? 'down' : ''}" id="foe-${e.id}" tabindex="-1"${fold ? ` data-keep="f${e.id}" ${OPEN.has('f' + e.id) ? 'open' : ''}` : ''}>
+      ${fold ? `<summary class="foeline"><b>${esc(e.name)}</b><span class="pill">AC ${esc(e.ac)}</span>${hpMini(e.hp, e.maxHp, true)}${conds.map(k => `<span class="pill">${esc(k)}</span>`).join('')}</summary>` : ''}
       <div class="row"><div><h3>${esc(e.name)}</h3><small class="muted">${m ? `${esc(m.size)} ${esc(m.type)} · CR ${esc(m.cr)}` : 'Custom'}</small></div>
         <div class="row gap"><label class="small muted">Init <input type="number" class="narrow" value="${e.init != null ? esc(e.init) : ''}" data-act="foeInitIn" data-id="${e.id}" aria-label="${esc(e.name)} initiative"></label><span class="pill">AC ${esc(e.ac)}</span><button class="small ghost" data-act="foeDel" data-id="${e.id}" aria-label="Remove ${esc(e.name)}">✕</button></div></div>
       <div class="row"><span class="big">${e.hp}<span class="muted">/${e.maxHp}</span>${+e.tempHp ? ` <span class="small">+${esc(e.tempHp)} temp</span>` : ''}</span>${e.hp <= 0 ? '<span class="pill danger">Down</span>' : ''}${conds.map(k => `<span class="pill">${esc(k)}</span>`).join('')}${(e.spellFx || []).map(f => `<span class="pill">✨ ${esc(f.name)}</span>`).join('')}</div>
@@ -404,8 +407,10 @@
         ${Object.keys(SECS).map(list).join('')}
       </details>` : ''}
       <textarea rows="2" placeholder="Notes, extra features…" data-act="foeNotes" data-id="${e.id}" aria-label="${esc(e.name)} notes">${esc(e.notes)}</textarea>
-    </article>`;
+    </${tag}>`;
   }
+
+  const hpMini = (hp, max, foe) => `<span class="hpmini"><span class="bar ${foe ? 'foe' : ''}" aria-hidden="true"><span style="width:${Math.max(0, Math.min(100, hp / (max || 1) * 100))}%"></span></span>${esc(hp)}/${esc(max)} HP</span>`;
 
   // ---------- active effects: spells and potions working on a creature for a while (Bless, Shield, Mage Armor, Bane, Hex...) ----------
   // A hero's c.spellFx and an enemy's e.spellFx: [{ name, mods, until, turns, conc }]. The engine's profile reads a hero's.
@@ -499,7 +504,8 @@
       + (au.save ? `${defenses0(hd) ? ' · ' : ''}<b>Saves +${au.save}</b> ${esc(au.from)}` : '');
     const rows = actionRows(c, p), ab = spellAbil(c, p);
     const attackRow = w => { const wp = wpOf(c, p, w); return `<button class="attack" data-act="attack" data-id="${w.id}"><b>${esc(w.name)}</b><span>${T.sign(toHit(c, w, wp, p))} to hit · ${esc(T.damageParts(c, w, [], wp).map(x => x.dice).join(' + '))} ${esc((wp || w).dmgType || '')}</span></button>`; };
-    $('tab-fight').innerHTML = `${combatCard()}
+    const foeTurn = S.combat && S.combat.cur[0] === 'e' && S.enemies.find(e => 'e' + e.id === S.combat.cur);   // on an enemy's turn its card comes first
+    $('tab-fight').innerHTML = `${combatCard()}${foeTurn ? enemyCard(foeTurn) : ''}
       <section class="card hero"><div class="row"><div><h1>${esc(c.name || 'New hero')}</h1><p class="muted">${S.combat ? (myTurn(c) ? 'Your turn' : 'Waiting') : `Round ${S.round}`}${S.roster.length > 1 ? ` · <span class="chips inline">${S.roster.map((h, i) => `<button class="chip ${i === S.active ? 'on' : ''}" data-act="hero" data-i="${i}" aria-pressed="${i === S.active}">${esc(h.char.name || 'New hero')}</button>`).join('')}</span>` : ''}</p></div>${!S.combat || myTurn(c) ? '<button class="primary" data-act="endTurn">End turn</button>' : ''}</div>
         ${turnBar(c)}
         <div class="vitals">
@@ -531,7 +537,7 @@
         <div class="row gap"><input id="foeName" list="monsterList" placeholder="SRD monster or any name" aria-label="Enemy name"><input id="foeCount" type="number" min="1" max="12" value="1" aria-label="How many" class="narrow"><button data-act="foeAdd">Add</button></div>
         <p class="muted small">Custom enemy? Type a name, then set HP and AC: <input id="foeHP" type="number" placeholder="HP" class="narrow" aria-label="Custom HP"> <input id="foeAC" type="number" placeholder="AC" class="narrow" aria-label="Custom AC"></p>
       </section>
-      ${S.enemies.map(enemyCard).join('')}
+      ${S.enemies.filter(e => e !== foeTurn).map(e => enemyCard(e, !!S.combat)).join('')}
       ${S.enemies.some(e => e.hp <= 0) ? '<button class="ghost wide" data-act="clearDown">Clear defeated</button>' : ''}
       <section class="card"><h2>Abilities <span class="muted small">tap: check · Save · ▲ Advantage</span></h2>
         <label class="small">Save against <select id="saveVs"><option value="">anything</option>${['charmed', 'frightened', 'poisoned', 'prone', 'spell', 'escape'].map(k => `<option value="${k}">${k}</option>`).join('')}</select></label><div class="abils">
@@ -1113,7 +1119,11 @@
     if (!S.combat) return `<section class="card row"><p class="small muted" style="margin:0">Start combat to roll initiative and count each creature's action, Bonus Action and Reaction.</p><button data-act="combatStart">Start combat</button></section>`;
     const order = fighters();
     return `<section class="card combat"><div class="row"><h2>Combat · Round ${combatRound()}</h2><span class="row gap" style="margin:0"><button class="primary" data-act="turnNext">Next turn</button><button class="ghost small" data-act="combatEnd">End combat</button></span></div>
-      <ol class="order">${order.map(f => `<li class="${f.k === S.combat.cur ? 'on' : ''} ${!f.hero && +f.o.hp <= 0 ? 'down' : ''}"><input type="number" inputmode="numeric" class="narrow" value="${f.init != null ? esc(f.init) : ''}" placeholder="?" data-act="initIn" data-k="${f.k}" aria-label="${esc(f.name)} initiative"> <span>${esc(f.name)}</span>${f.k === S.combat.cur ? ' <span class="pill">its turn</span>' : ''}</li>`).join('')}</ol></section>`;
+      <ol class="order">${order.map(f => { const x = f.o, conds = Object.keys(x.conditions || {}).filter(k => x.conditions[k]), cur = f.k === S.combat.cur;
+        return `<li class="${cur ? 'on' : ''} ${!f.hero && +x.hp <= 0 ? 'down' : ''}"${cur ? ' aria-current="step"' : ''}><input type="number" inputmode="numeric" class="narrow" value="${f.init != null ? esc(f.init) : ''}" placeholder="?" data-act="initIn" data-k="${f.k}" aria-label="${esc(f.name)} initiative">
+          <button class="who ghost" data-act="goto" data-k="${f.k}" aria-label="Show ${esc(f.name)}${cur ? ', its turn' : ''}">${esc(f.name)}${cur ? ' <span class="pill">its turn</span>' : ''}</button>
+          ${hpMini(+x.hp || 0, f.hero ? HS.maxHp(x, P(x)) : x.maxHp, !f.hero)}<span class="pill">AC ${esc(f.hero ? P(x).ac : x.ac)}</span>
+          ${conds.length ? `<span class="conds">${conds.map(k => `<span class="pill">${esc(k)}</span>`).join('')}</span>` : ''}</li>`; }).join('')}</ol></section>`;
   }
 
   // ---------- an enemy's action against the party: target, hit or saves, damage after their defenses, conditions ----------
@@ -1336,11 +1346,14 @@
       case 'riderReset': Object.assign(HERO().riders.find(r => r.id == id), { used: false, spent: 0 }); break;
       case 'combatStart': startCombat(); break;
       case 'combatEnd': endCombat(); break;
-      case 'turnNext': passTurn(); break;
+      case 'turnNext': passTurn(); window.scrollTo(0, 0); break;   // whoever's turn it is sits right under the order
+      case 'goto': { const k = b.dataset.k;   // from the turn order: a hero's sheet, or an enemy's card opened
+        if (k[0] === 'h') { S.active = +k.slice(1); render(); window.scrollTo(0, 0); return; }
+        OPEN.add('f' + k.slice(1)); render(); const el = $('foe-' + k.slice(1)); if (el) { el.open = true; el.scrollIntoView({ block: 'start' }); (el.querySelector('summary') || el).focus({ preventScroll: true }); } return; }
       case 'econ': { const x = byKey(b.dataset.k), t = x && turnOf(x), k = b.dataset.t; if (!t) return;
         const max = k === 'action' ? 1 + (+t.extra || 0) : 1; t[k] = (+t[k] || 0) >= max ? max - 1 : (+t[k] || 0) + 1; if (k === 'action' && t[k] < max) t.attacks = 0; break; }
       case 'dash': { const x = byKey(b.dataset.k); if (!x || !payTurn(x, 'action', 'Dash')) return; turnOf(x).dash++; turnOf(x).attacks = 0; log(`<b>${esc(x.name || 'Hero')}</b> takes the Dash action.`); break; }
-      case 'endTurn': if (S.combat) { passTurn(); break; } T.resetRiders(HERO().riders, 'turn');
+      case 'endTurn': if (S.combat) { passTurn(); window.scrollTo(0, 0); break; } T.resetRiders(HERO().riders, 'turn');
         { const p = P(c), ended = HS.onTurnEnd(c, p, env()); S.round++; c.fxOn = (c.fxOn || []).filter(n => ((p.list.find(e => e.name === n) || { def: {} }).def.toggle || {}).endsOn !== 'nextTurn');
           const next = HS.onTurnStart(c, P(c), env()).concat(fxTick(), ...S.enemies.map(e => turnTraits(e, true))); log(`<b>End of turn.</b> Round ${S.round}.${noteHtml(ended.concat(next))}`); toast(`Turn over: once-a-turn features are ready again.${noteHtml(ended.concat(next))}`); } break;
       case 'attack': return openAttack(c.weapons.find(w => w.id == id));
