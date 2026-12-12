@@ -1,0 +1,12 @@
+{
+  "id": "rune-forge",
+  "name": "Rune Forge (example code pack)",
+  "version": 1,
+  "notes": "An example of a pack with code. pack.json holds the content; pack.js beside it adds a Rune picker to every weapon in the inventory and the rune's damage on a hit.",
+  "feats": {
+    "Rune Carver": {
+      "cat": "origin",
+      "text": "You can carve one rune into each weapon you carry (Character page, on the weapon). A hit with that weapon deals 1d4 extra damage of the rune's type. After a Long Rest you can carve different runes."
+    }
+  }
+}

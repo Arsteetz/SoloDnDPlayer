@@ -311,12 +311,20 @@
   }
 
   // ---------- Character page: who you are and what you carry ----------
+  // Controls that packs' code puts on an inventory item (on.itemControls): every pack's are shown. Two packs using one label
+  // are both kept, named by pack, and the clash is listed in Content packs.
+  function packControls(c, it) {
+    const all = E.content.emit('itemControls', { hero: c, item: it, isWeapon: !!(F.WEAPONS[it.name] || (itemDef(it) || {}).type === 'weapon' || (c.weapons || []).some(w => w.name === it.name)) }).flatMap(r => (Array.isArray(r.value) ? r.value : []).filter(x => x && x.label && typeof x.set === 'function').map(x => Object.assign({ pack: r }, x)));
+    all.forEach(x => { const twin = all.find(y => y.label === x.label && y.pack.id !== x.pack.id); if (twin) { x.shown = `${x.label} (${x.pack.name})`; if (x.pack.id < twin.pack.id) E.content.note(x.pack.id, 'clash', x.label, `"${x.pack.name}" and "${twin.pack.name}" both add "${x.label}" to items; both are shown, each with its pack's name`); } });
+    return all;
+  }
   function itemRow(c, it) {
     const d = itemDef(it), magic = (d && !(d.use || {}).consumable) || /\+[1-3]\b/.test(it.name), off = it.equipped === false;
     return `<div class="res wrap"><div><b>${esc(it.name)}</b>${+it.qty > 1 ? ` × ${esc(it.qty)}` : ''}${d ? ` <small class="muted">${esc(d.rarity || '')}${d.attune ? ' · needs attunement' : ''}</small>` : ''}
         ${d && d.text ? `<details><summary class="small muted">What it does</summary><p class="small">${esc(d.text)}</p></details>` : ''}
         ${d && Array.isArray(d.choices) ? `<label class="small">Which one<select data-ichoice="${it.id}"><option value="">Pick…</option>${d.choices.map(o => `<option ${o.name === it.choice ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label>` : ''}
-        ${d && d.type === 'weapon' ? `<div class="row gap" style="margin:4px 0 0"><input id="base-${it.id}" list="weaponList" value="${esc((d.weapon || {}).base || '')}" placeholder="Which weapon? e.g. Longsword" aria-label="Base weapon for ${esc(it.name)}"><button class="small" data-act="itemAttack" data-id="${it.id}">Add attack</button></div>` : ''}</div>
+        ${d && d.type === 'weapon' ? `<div class="row gap" style="margin:4px 0 0"><input id="base-${it.id}" list="weaponList" value="${esc((d.weapon || {}).base || '')}" placeholder="Which weapon? e.g. Longsword" aria-label="Base weapon for ${esc(it.name)}"><button class="small" data-act="itemAttack" data-id="${it.id}">Add attack</button></div>` : ''}
+        ${packControls(c, it).map((x, i) => `<label class="small">${esc(x.shown || x.label)}${Array.isArray(x.options) ? `<select data-pctl="${i}" data-id="${it.id}"><option value="">None</option>${x.options.map(o => `<option ${String(o) === String(x.value) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : `<input data-pctl="${i}" data-id="${it.id}" value="${esc(x.value == null ? '' : x.value)}">`}</label>`).join('')}</div>
       <div class="row gap" style="margin:0">${magic ? `<button class="small ${off ? 'ghost' : 'primary'}" data-act="equip" data-id="${it.id}" aria-pressed="${!off}">${off ? 'Stowed' : 'Equipped'}</button>` : ''}
         ${d && d.attune ? `<button class="small ${it.attuned ? 'primary' : 'ghost'}" data-act="attune" data-id="${it.id}" aria-pressed="${!!it.attuned}">${it.attuned ? 'Attuned' : 'Attune'}</button>` : ''}
         <button class="small ghost" data-act="itemDel" data-id="${it.id}" aria-label="Remove ${esc(it.name)}">✕</button></div></div>`;
@@ -1384,6 +1392,7 @@
     const t = ev.target;
     if (t.id === 'notes') { C().notes = t.value; save(); }
     else if (t.id === 'gp') { (C().currency = C().currency || {}).gp = Math.max(0, +t.value || 0); render(); }
+    else if (t.dataset && t.dataset.pctl) { const it = (C().inventory || []).find(x => x.id == t.dataset.id), x = it && packControls(C(), it)[+t.dataset.pctl]; if (x) { try { x.set(t.value); } catch (e) { E.content.note(x.pack.id, 'code', x.label, `its code failed at "${x.label}": ${e.message}`); } render(); } }
     else if (t.dataset && t.dataset.ichoice) { const it = (C().inventory || []).find(x => x.id == t.dataset.ichoice); if (it) { it.choice = t.value; render(); } }
     else if (t.dataset && t.dataset.act === 'foeNotes') { const e = S.enemies.find(x => x.id == t.dataset.id); if (e) { e.notes = t.value; save(); } }
     else if (t.dataset && t.dataset.pool) { const x = C().trackers.find(y => y.id == t.dataset.pool); if (x) { x.used = +x.max - Math.max(0, Math.min(+x.max, parseInt(t.value, 10) || 0)); render(); } }

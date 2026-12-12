@@ -175,3 +175,29 @@ console.log('monster and companion fix tests passed');
   C.unregister('test-mech'); assert.equal(H.onHit(c, p(), env, { target: foe, wp: {} }).filter(x => /Blood Frenzy/.test(x.text)).length, 0, 'gone with its pack');
   console.log('mechanics tests passed');
 }
+
+// A pack with code: pack.json for content, pack.js for code that joins the site's moments (the loader reads both the same way).
+{
+  const C = globalThis.SRDEngine.content, dirp = path.join(__dirname, '..', 'docs/example-code-pack/Rune Forge');
+  const js = src => { const got = [], reg = C.register; C.register = q => { got.push(q); return {}; }; try { vm.runInThisContext(src); } finally { C.register = reg; } return got; };
+  const all = C.joinCode([JSON.parse(fs.readFileSync(path.join(dirp, 'pack.json'), 'utf8'))], js(fs.readFileSync(path.join(dirp, 'pack.js'), 'utf8')));
+  assert.deepEqual(all.joined, ['rune-forge']); assert.equal(all.length, 1, 'the code joins its .json, it is not a second pack');
+  // a second pack that needs the first, given first: it waits for it
+  const other = { id: 'other-runes', name: 'Other Runes', version: 1, needs: ['rune-forge'], on: { hit(x) { x.add('2', 'acid', 'other'); x.data.hits = (x.data.hits || 0) + 1; }, turnStart() { throw new Error('boom'); } } };
+  const res = C.registerAll([other].concat(all));
+  assert.deepEqual(res.map(x => x.id), ['rune-forge', 'other-runes']); assert.deepEqual(res.flatMap(x => x.problems), [], 'the example code pack loads clean');
+  assert.ok(C.register({ id: 'lonely', name: 'Lonely', version: 1, needs: ['not-here'], on: { hit: 'x', nope() {} } }).problems.length === 3, 'a missing pack, code in a .json and an unknown moment are each reported');
+  const c = make({ species: 'Human', cls: 'Fighter', level: 1, picks: { 'Fighting Style': 'Defense' } }), sword = { id: 1, name: 'Longsword', qty: 1 }, bow = { id: 2, name: 'Shortbow', qty: 1 };
+  c.inventory = [sword, bow];
+  const ctl = it => C.emit('itemControls', { hero: c, item: it, isWeapon: true }).flatMap(x => x.value || []);
+  assert.deepEqual(ctl(sword).map(x => [x.label, x.options.length]), [['Rune', 4]]); ctl(sword)[0].set('Frost');
+  assert.deepEqual(sword.packData, { 'rune-forge': { rune: 'Frost' } }, 'each pack keeps its own storage, under its id'); assert.equal(ctl(sword)[0].value, 'Frost');
+  const env = { enemies: [], round: 1 }, mine = (wp) => H.onHit(c, F.derive(c), env, { wp }).filter(x => /rune|other/.test(x.text)).map(x => x.type);
+  assert.deepEqual(mine({ name: 'Longsword', dmgType: 'slashing' }), ['cold', 'acid'], 'both packs add to the same hit'); assert.deepEqual(mine({ name: 'Shortbow' }), ['acid'], 'no rune on the bow');
+  assert.equal(c.packData['other-runes'].hits, 2);
+  assert.ok(H.onRest(c, F.derive(c), env, 'long').some(n => /Rune Forge/.test(n)));
+  H.onTurnStart(c, F.derive(c), env); H.onTurnStart(c, F.derive(c), env);
+  assert.equal(C.problems().filter(x => x.pack === 'other-runes' && /boom/.test(x.message)).length, 1, 'code that fails is reported once and the turn goes on');
+  C.unregister('other-runes'); C.unregister('rune-forge'); C.unregister('lonely'); assert.deepEqual(mine({ name: 'Longsword' }), [], 'gone with its pack');
+  console.log('code pack tests passed');
+}
