@@ -1,0 +1,35 @@
+// node tests/tracker.test.js
+const assert = require('assert');
+require('../tracker/logic.js');
+require('../engine/monsters.js');
+const T = globalThis.Tracker;
+const c = { level: '5', stats: { str: 17, dex: 10, con: 14, int: 8, wis: 12, cha: 15 }, saves: { str: true }, skills: { athletics: true }, expertise: {} };
+const sword = { name: 'Longsword', ability: 'str', dmgDice: '1d8', isProf: true, range: 'melee' };
+const bow = { name: 'Longbow', ability: 'dex', dmgDice: '1d8', isProf: true, range: 'ranged' };
+const max = () => 0.999, min = () => 0;
+
+assert.equal(T.prof(c), 3); assert.equal(T.attackBonus(c, sword), 6); assert.equal(T.saveBonus(c, 'str'), 6); assert.equal(T.skillBonus(c, 'athletics'), 6);
+assert.equal(T.resolveDice('HALFLVLd6', c), '3d6'); assert.equal(T.resolveDice('1d8+INT', c), '1d8-1'); assert.equal(T.resolveDice('PB', c), '3');
+assert.equal(T.roll('2d6+3', { rng: max }).total, 15); assert.equal(T.roll('2d6+3', { rng: max, crit: true }).total, 27); assert.equal(T.roll('1d4-3', { rng: min }).total, 0);
+assert.equal(T.diceLabel('1d8+3', true), '2d8+3');
+assert.equal(T.rollD20(6, 'adv', max).total, 26);
+assert.equal(T.attackOutcome(20, 21, 30), 'crit'); assert.equal(T.attackOutcome(1, 30, 5), 'miss'); assert.equal(T.attackOutcome(10, 16, 16), 'hit'); assert.equal(T.attackOutcome(10, 15, 16), 'miss'); assert.equal(T.attackOutcome(10, 15, null), 'hit?');
+
+// Charger: melee only, once a turn, back after End Turn; damage option adds 1d8, push adds none.
+const riders = T.RIDER_PRESETS.map((p, i) => ({ id: i + 1, used: false, ...JSON.parse(JSON.stringify(p)) }));
+const charger = riders[0];
+assert.ok(T.ridersFor(riders, sword).includes(charger)); assert.ok(!T.ridersFor(riders, bow).includes(charger));
+assert.deepEqual(T.damageParts(c, sword, [{ id: 1, name: 'Charger', ...charger.options[0] }]).map(p => p.dice), ['1d8+3', '1d8']);
+assert.equal(T.damageParts(c, sword, [{ id: 1, name: 'Charger', ...charger.options[1] }]).length, 1);
+T.spendRiders(riders, [{ id: 1 }, { id: 4 }]);
+assert.ok(charger.used); assert.ok(!riders[3].used, "Hunter's Mark has no limit");
+assert.ok(!T.ridersFor(riders, sword).includes(charger));
+T.resetRiders(riders, 'turn'); assert.ok(!charger.used);
+const perRest = { id: 9, limit: 'long', used: true }; T.resetRiders([perRest], 'short'); assert.ok(perRest.used); T.resetRiders([perRest], 'long'); assert.ok(!perRest.used);
+
+// Enemies come from the SRD data, and damage stops at 0.
+const m = globalThis.SRDEngine.MONSTERS.wolf; const e = T.makeEnemy({ ...m, key: 'wolf' }, null, 1);
+assert.equal(e.maxHp, m.hp); assert.equal(e.ac, m.ac);
+T.applyDamage(e, 5); assert.equal(e.hp, m.hp - 5); T.applyDamage(e, 999); assert.equal(e.hp, 0); T.applyHeal(e, 999); assert.equal(e.hp, m.hp);
+const hero = { hp: 10, maxHp: 10, tempHp: 4 }; T.applyDamage(hero, 6); assert.deepEqual([hero.hp, hero.tempHp], [8, 0]);
+console.log('tracker tests passed');

@@ -1,11 +1,7 @@
 {
-  "name": "soloplay",
+  "name": "character-tracker",
   "private": true,
   "scripts": {
-    "test": "node tests/run.js"
-  },
-  "devDependencies": {
-    "axe-core": "^4.10.3",
-    "puppeteer-core": "^22.15.0"
+    "test": "node tests/tracker.test.js"
   }
 }
