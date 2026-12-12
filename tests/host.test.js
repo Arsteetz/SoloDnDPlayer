@@ -121,3 +121,12 @@ assert.equal(wz.spellFx[0].until, 604); assert.equal(wz.trackers.find(t => t.nam
 F.addFeats({ 'Test Adept2': { text: 'x', fx: [{ type: 'ignoreResist', value: ['Fire'] }] } }, { source: 'test' }); wz.feats = [{ name: 'Test Adept2' }];
 assert.deepEqual(F.derive(wz).ignoreResist, ['fire']);
 console.log('features and items tests passed');
+
+// ---- Monsters and companions fixes: hook damage goes through the enemy's defenses (env.damageFoe), your own rolls (env.roll) ----
+{
+  const c = make({ species: 'Human', cls: 'Fighter', level: 1, picks: { 'Fighting Style': 'Defense' } }), foe = { id: 7, name: 'Ogre', hp: 30, maxHp: 30 }, seen = [];
+  const h = H.host(c, F.derive(c), { enemies: [foe], damageFoe: (e, parts) => { seen.push(parts[0]); e.hp -= 2; return { total: 2, notes: ['resists fire'] }; }, roll: () => ({ total: 9, text: '9' }) });
+  h.dmg({ id: 7 }, 5, 'Fire', 'Test'); assert.deepEqual(seen, [{ amount: 5, type: 'fire' }]); assert.equal(foe.hp, 28); assert.ok(/resists fire/.test(h.notes[0]));
+  assert.equal(h.roll('1d8').total, 9);
+}
+console.log('monster and companion fix tests passed');

@@ -337,13 +337,21 @@
   }
   // Wild Shape: the highest CR of beast form at this Druid level (Circle of the Moon: a third of the level, at least 1).
   const wildShapeCR = (L, moon) => moon ? Math.max(1, Math.floor(L / 3)) : L >= 8 ? 1 : L >= 4 ? 0.5 : 0.25;
-  // A Wild Shape form on a druid's sheet (2024): the beast's body (STR, DEX, CON, AC, Speed, attacks, senses), your own
-  // mind (INT, WIS, CHA, skill and save proficiencies, HP), and Temporary HP equal to your Druid level.
+  // A Wild Shape form on a druid's sheet (2024): the beast's body (STR, DEX, CON, AC, Speed, attacks with the beast's own
+  // Proficiency Bonus, senses), your own mind (INT, WIS, CHA, skill and save proficiencies, HP), your class features and feats,
+  // and Temporary HP equal to your Druid level. Circle Forms: 3 x Druid level Temporary HP and AC 13 + WIS if higher.
+  // Spells: only those a feature lets you cast in a form (formCast), or all of them with Beast Spells.
   function wildShape(key, druid) {
-    const L = clampL(druid.level), f = sidekick(key, { any: true, cls: 'Wild Shape', level: 1, name: `${druid.name || 'Druid'} (${(E.MONSTERS[key] || {}).name || 'form'})` }); if (!f) return null;
+    const L = clampL(druid.level), M = E.MONSTERS[key] || {}, f = sidekick(key, { any: true, cls: 'Wild Shape', level: 1, name: `${druid.name || 'Druid'} (${M.name || 'form'})` }); if (!f) return null;
+    const pd = F.derive(druid), dl = F.classLevelOf(pd, 'Druid') || L, moon = pd.has('Circle Forms'), shift = T.foePB(M) - pd.pb;
+    f.weapons.forEach(w => { w.atkBonus += shift; });   // the sheet's level gives your PB: the beast's attacks keep its own
+    const fc = new Set(pd.list.filter(e => e.def && e.def.formCast).flatMap(e => Object.entries(e.def.spells || {}).filter(([l]) => +l <= dl).flatMap(([, xs]) => xs)));
+    const spells = (druid.spells || []).filter(x => pd.has('Beast Spells') || fc.has(x.name));
     ['int', 'wis', 'cha'].forEach(a => { f.stats[a] = druid.stats[a]; });
-    Object.assign(f, { level: String(L), hp: druid.hp, maxHp: druid.maxHp, tempHp: String(Math.max(+druid.tempHp || 0, L)), saves: Object.assign({}, f.saves, druid.saves),
-      skills: Object.assign({}, f.skills, druid.skills), expertise: Object.assign({}, druid.expertise), conditions: Object.assign({}, druid.conditions), form: { of: druid.name || 'Druid' } });
+    Object.assign(f, { level: String(L), className: druid.className, subClass: druid.subClass || '', classes: druid.classes, choices: Object.assign({}, druid.choices), feats: druid.feats,
+      hp: druid.hp, maxHp: druid.maxHp, tempHp: String(Math.max(+druid.tempHp || 0, moon ? 3 * dl : dl)), ac: String(moon ? Math.max(+f.ac, 13 + pd.mods.wis) : f.ac),
+      saves: Object.assign({}, f.saves, druid.saves), skills: Object.assign({}, f.skills, druid.skills), expertise: Object.assign({}, druid.expertise), conditions: Object.assign({}, druid.conditions),
+      spells, spellAbility: spells.length ? druid.spellAbility || 'wis' : '', spellSlots: JSON.parse(JSON.stringify(druid.spellSlots || f.spellSlots)), concentrating: druid.concentrating, form: { of: druid.name || 'Druid', key } });
     f.trackers = f.trackers.concat((druid.trackers || []).filter(t => +t.max > 0));   // your uses stay yours (the same objects: spending one in form spends it)
     return f;
   }
@@ -356,7 +364,7 @@
   // o.any: any creature, at its stat block (a familiar, a Primal Companion, a summon, a Wild Shape form): no CR limit, no class.
   function sidekick(key, o) {
     const M = E.MONSTERS[key]; if (!M || (!o.any && crNum(M.cr) > 0.5)) return null;
-    const L = clampL(o.level), ab = Object.assign({ str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, M.abilities), md = a => T.mod(ab[a]), pb0 = M.pb || 2;
+    const L = clampL(o.level), ab = Object.assign({ str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, M.abilities), md = a => T.mod(ab[a]), pb0 = T.foePB(M);
     const hd = /^(\d+)d(\d+)/.exec(String(M.hpDice || '')) || [0, 1, 8];
     const skills = {}, expertise = {};
     Object.entries(M.skills || {}).forEach(([k, v]) => { const s = k === 'sleight of hand' ? 'sleight' : k === 'animal handling' ? 'animal' : k; if (!T.SKILLS[s]) return; skills[s] = true; if (v >= md(T.SKILLS[s]) + 2 * pb0) expertise[s] = true; });
@@ -367,7 +375,7 @@
       const want = a.toHit - pb0, order = a.kind === 'ranged' ? ['dex', 'str'] : ['str', 'dex'];
       const ability = order.concat(T.ABILS).find(k => md(k) === want) || order[0];
       a.damage.filter(d => d.if && !d.alt).forEach(d => riders.push({ name: a.name, weapon: a.name, appliesTo: 'all', limit: 'none', ask: `Only if ${d.if}.`, options: [{ label: `+${d.dice} ${d.type}`, dice: d.dice.replace(/\s+/g, ''), type: d.type }] }));
-      const [d0, ...rest] = a.damage.filter(d => !d.if), m = /^([^+-]+)([+-]\d+)?$/.exec(d0.dice.replace(/\s+/g, '')) || [0, d0.dice, 0];
+      const base = a.damage.filter(d => !d.if), [d0, ...rest] = base.length ? base : a.damage.slice(0, 1), m = /^([^+-]+)([+-]\d+)?$/.exec(d0.dice.replace(/\s+/g, '')) || [0, d0.dice, 0];
       return { id: uid(), name: a.name, ability, isProf: true, atkBonus: want - md(ability), dmgBonus: (+m[2] || 0) - md(ability),
         dmgDice: [m[1]].concat(rest.map(x => x.dice.replace(/\s+/g, ''))).join('+'), dmgType: d0.type + (rest.length ? ` + ${rest.map(x => x.type).join(', ')}` : ''), range: a.kind === 'ranged' ? 'ranged' : 'melee' };
     });
@@ -378,7 +386,7 @@
     const caster = !o.any && (CLASSES[o.cls] || {}).caster, ma = (M.actions || []).find(a => a.name === 'Multiattack');
     const hp = M.hp + (L - 1) * Math.max(1, hd[2] / 2 + 1 + md('con'));
     const sheet = {
-      version: 3, sidekick: { key, creature: M.name, riders, multi: ma ? (T.multiattack ? T.multiattack(M).length : 0) || ma.count || 0 : 0 }, name: o.name || M.name, className: o.cls, subClass: '', race: M.name, bg: '', level: String(L),
+      version: 3, sidekick: { key, creature: M.name, riders, multi: ma ? (T.multiattack ? T.multiattack(M).length : 0) || ma.count || 0 : 0 }, name: o.name || M.name, className: o.cls, subClass: '', race: M.name, bg: '', level: String(o.any ? Math.max(L, 4 * pb0 - 7) : L),   // a creature at its stat block: the level that gives its own PB
       stats: ab, saves: Object.fromEntries(Object.keys(M.saves || {}).map(a => [a, true])), skills, expertise,
       ac: String(M.ac), speed: Object.entries(M.speed || {}).map(([k, v]) => k === 'walk' ? `${v}ft` : `${k} ${v}ft`).join(', '), senses: M.senses || '', hitDice: `d${hd[2]}`,
       hp: String(hp), maxHp: String(hp), tempHp: '0', weapons, spells: [], inventory: [], currency: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 },
@@ -403,6 +411,8 @@
     Object.entries(o.asi || {}).forEach(([a, n]) => { c.stats[a] = Math.min(20, (+c.stats[a] || 10) + (+n || 0)); });
     (o.skills || []).forEach(k => { c.skills[k] = true; }); (o.expertise || []).forEach(k => { c.expertise[k] = true; });
     sidekickClassBits(c);
+    // its class features' riders (Coordinated Strike), as a hero's; the stat block's own stay
+    if ((CLASSES[c.className] || {}).sidekick) c.sidekick.riders = c.sidekick.riders.filter(r => !r.cls).concat(ridersFor({ cls: c.className, level: c.level }, c).map(r => Object.assign(r, { cls: true })));
   }
   // A sidekick's level-up: Hit Points and its class features (o: the answers to sidekickAsks).
   function sidekickLevel(c, L, o) {

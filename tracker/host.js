@@ -46,7 +46,7 @@
       restore: (n, k) => { const r = res(n); if (r) r.used = Math.max(0, r.used - k); },
       isOn: n => (c.fxOn || []).includes(n),
       setOn: (n, v) => { c.fxOn = (c.fxOn || []).filter(x => x !== n); if (v) c.fxOn.push(n); },
-      roll: (e, o) => T.roll(String(e), o), d20: () => d20(0, 'normal').nat,
+      roll: (e, o) => (env.roll || T.roll)(String(e), o), d20: () => d20(0, 'normal').nat,
       log: say, hp: () => +c.hp, maxHp: () => maxHp(c, p),
       heal: n => { heal(c, p, n); }, tempHp: n => { if (n > (+c.tempHp || 0)) c.tempHp = n; },
       allies: () => (env.roster || []).filter(x => x !== c && +x.hp > 0).length,
@@ -58,7 +58,9 @@
       selfSave: (abil, dc, label) => h.save({ id: 'self' }, abil, dc, label),
       cond: (t, n, on) => { const x = enemy(t) || ally(t); if (!x) return; x.conditions = x.conditions || {}; x.conditions[n] = !!on; say(`${x.name || 'Target'}: ${on ? '' : 'no longer '}${n}.`); },
       hasCond: n => !!(c.conditions || {})[n],
-      dmg: (t, amount, type, label) => { const e = enemy(t); if (!e || !amount) return; T.applyDamage(e, amount); say(`${label}: ${amount} ${type} damage to ${e.name} → ${e.hp}/${e.maxHp} HP.`); },
+      // through the enemy's defenses (resistance, absorption, Undead Fortitude: env.damageFoe, the app's own) when the app gives it
+      dmg: (t, amount, type, label) => { const e = enemy(t); if (!e || !amount) return; const d = env.damageFoe ? env.damageFoe(e, [{ amount, type: String(type || '').toLowerCase() }]) : (T.applyDamage(e, amount), { total: amount, notes: [] });
+        say(`${label}: ${d.total} ${type} damage to ${e.name} → ${e.hp}/${e.maxHp} HP.${d.notes.length ? ` ${d.notes.join('; ')}.` : ''}`); },
       effect: (t, name, mods) => { const x = enemy(t) || ally(t); say(`${(x || {}).name || 'Target'}: ${name}${mods && mods.note ? ` (${mods.note})` : ''}.`); },
       reactionFree: () => st.reactionRound !== env.round, useReaction: () => { st.reactionRound = env.round; },
       bonusFree: () => true, useBonus: () => {}, move: (k, ft, label) => say(`${label}: move ${ft} ft.`),
