@@ -759,8 +759,24 @@
     if (m.immune) out.push({ type: 'immune', value: [].concat(m.immune) });
     [].concat(m.advSaves || []).forEach(a => out.push({ type: 'adv', target: `save_${a}` }));
     [].concat(m.advSkills || []).forEach(k => out.push({ type: 'adv', target: `skill_${k}` }));
+    // "+N to spell attack rolls" (Rod of the Pact Keeper, Wand of the War Mage): the item's DC bonus, its +N name, or its text
+    if (/spell attack rolls/i.test(def.text || '')) { const v = (out.find(x => x.type === 'spellDC') || {}).value || +((/\+(\d)\b/.exec(def.name || '') || [])[1]) || +((/\+(\d) bonus to spell attack/i.exec(def.text) || [])[1]) || 0; if (v && !out.some(x => x.type === 'spellAtk')) out.push({ type: 'spellAtk', value: v }); }
     if (def.type === 'armor' && def.bonus) out.push({ type: 'ac', value: def.bonus, when: 'armor' });
     if (def.type === 'shield' && def.bonus) out.push({ type: 'ac', value: def.bonus, when: 'shield' });
+    return out;
+  }
+  // A spell's effect mods (engine/spells.js effect.mods) as profile effects: AC, Mage Armor's base, Barkskin's floor, Max HP,
+  // d20 dice (Bless, Bane, Guidance: type 'd20Dice'), condition immunity, and what attackers get (attackersAdv/Dis).
+  const CONDS = ['blinded', 'charmed', 'deafened', 'frightened', 'grappled', 'incapacitated', 'invisible', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained', 'stunned', 'unconscious', 'exhaustion'];
+  function spellFx(m) {
+    const imm = [].concat(m.immune || []), isC = x => CONDS.includes(String(x).toLowerCase()), dm = imm.filter(x => !isC(x)), ci = imm.filter(isC);
+    const out = itemFx({ mods: Object.assign({}, m, { immune: dm.length ? dm : undefined }) });
+    if (ci.length) out.push({ type: 'condImmune', value: ci });
+    if (m.acBase) out.push({ type: 'acBase', add: ['dex'], base: m.acBase, shield: true });
+    if (m.acMin) out.push({ type: 'acMin', value: m.acMin });
+    if (m.maxHp) out.push({ type: 'hp', value: m.maxHp });
+    [['attackBonusDice', 'attack'], ['saveBonusDice', 'save'], ['checkBonusDice', 'check']].forEach(([k, t]) => { if (m[k]) out.push({ type: 'd20Dice', target: t, value: m[k] }); });
+    if (m.attackersAdv) out.push({ type: 'attackers', value: 'adv' }); if (m.attackersDis) out.push({ type: 'attackers', value: 'dis' });
     return out;
   }
   const ARMOR_WORDS = /\b(armor|armour|mail|plate|leather|hide|breastplate|splint|scale|padded)\b/;
@@ -941,9 +957,13 @@
         if (opts.length > 1) { fd.act = opts.every(o => o.act === opts[0].act) ? opts[0].act : 'free'; fd.options = opts; }
         else { const o = opts[0]; fd.act = o.act; fd.use = Object.assign(o.text && !Object.keys(o.use).length ? { note: o.text } : {}, o.use, o.cost > 1 ? { cost: { res: it.name, n: o.cost } } : {}); }   // shortcut: one option alone can't be cost 0 (that is an item without charges), upgrade if a pack needs it
       }
+      // a one-use item with only rules text (an oil, a dust, a Spell Scroll): a Use button that spends it and shows the text
+      if (!fd.use && !fd.options && use.consumable) { fd.act = use.act || (def.type === 'potion' ? 'bonus' : 'magic'); fd.use = { note: use.text || '' }; }
       list.push({ name: it.name, source: 'item', def: fd, choice: null, item: it.entry, itemDef: def });
     });
 
+    // Spells and potions working on you now (d.spellFx [{ name, mods }], the mobile tracker's active effects): their mods as effects
+    (d.spellFx || []).forEach(sf => list.push({ name: sf.name, source: 'spell', def: { name: sf.name, text: sf.text || '', fx: spellFx(sf.mods || {}) }, choice: null }));
     // Effects: passive fx + fx of chosen options + toggle fx when on (whenOn: only while that switch is on)
     const fx = [], hooks = {}, riders = [], extList = [];
     const live = x => !x.whenOn || [].concat(x.whenOn).some(n => on.has(n));
@@ -1006,6 +1026,7 @@
     const worn = String(d.armor || '').toLowerCase();
     p.armorUntrained = p.training && ['light', 'medium', 'heavy'].includes(worn) && !p.training[worn]
       && !(d.inventory || []).some(i => i && i.worn && /\belven chain\b/i.test(i.name || '')) ? worn : null;   // Elven Chain: trained even without the training
+    p.of('acMin').forEach(x => { if (ac < x.value) { ac = x.value; acWhy.push(`${x.src || 'effect'}: AC at least ${x.value}`); } });   // Barkskin
     p.ac = ac; p.acWhy = acWhy;
     p.acUnarmored = bestUnarmored === null ? null : { ac: bestUnarmored, src: bases.find(b => (!shield || b.shield) && (b.base || 10) + b.add.reduce((s, a) => s + mods[a], 0) + (shield ? 2 : 0) === bestUnarmored).src };   // what a feature's AC without armor would be (the sheet says so when armor is worse)
     // Speed
@@ -1034,6 +1055,9 @@
     p.reliable = p.of('reliable').length > 0;
     p.evasion = p.of('evasion').length > 0;
     p.spellDC = p.of('spellDC').reduce((s, x) => s + p.val(x), 0);
+    p.spellAtk = p.of('spellAtk').reduce((s, x) => s + p.val(x), 0);   // "+N to spell attack rolls" (Wand of the War Mage, Rod of the Pact Keeper)
+    p.d20Dice = kind => p.of('d20Dice').filter(x => x.target === kind).map(x => ({ dice: x.value, src: x.src }));   // Bless +1d4, Bane -1d4
+    p.attackers = p.of('attackers').map(x => ({ mode: x.value, src: x.src }));   // Blur, Holy Aura (dis); Faerie Fire on a foe (adv)
     p.masteries = Math.max(0, ...p.of('mastery').map(x => p.val(x))) + p.of('masteryExtra').reduce((s, x) => s + p.val(x), 0);
     p.senses = p.of('sense').map(x => x.value);
     p.martialArts = p.of('martialArts').length ? dice(p.of('martialArts')[0].value, p.of('martialArts')[0]._ctx || ctx) : null;

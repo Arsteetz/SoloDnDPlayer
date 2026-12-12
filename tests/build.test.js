@@ -155,3 +155,18 @@ console.log('species and feat audit tests passed');
   B.sidekickLevel(hp, 6, { picks: { Sharp: 'Wisdom' } }); assert.equal(hp.level, '6'); assert.ok(F.derive(hp).saveProf.includes('wis'));
 }
 console.log('monster and sidekick audit tests passed');
+
+// Spells and items audit: spell effects in the profile, the spell attack bonus of an item, and SRD spell fields.
+{
+  const S = globalThis.SRDEngine.SPELLS, sp = n => Object.values(S).find(x => x.name === n);
+  const wz = B.derive({ species: 'Human', cls: 'Wizard', level: 5, bg: 'Sage', base: B.suggestScores('Wizard'), kit: 0, cantrips: [], spells: [] }), ac0 = F.derive(wz).ac;
+  wz.spellFx = ['Bless', 'Mage Armor', 'Heroism', 'Blur'].map(n => ({ name: n, mods: sp(n).effect.mods }));
+  const p = F.derive(wz);
+  assert.equal(p.ac, 13 + p.mods.dex); assert.ok(p.ac > ac0); assert.deepEqual(p.d20Dice('save').map(x => x.dice), ['1d4']); assert.ok(p.condImmune.includes('frightened'));
+  assert.equal(p.attackers[0].mode, 'dis');
+  wz.spellFx = [{ name: 'Barkskin', mods: sp('Barkskin').effect.mods }]; assert.equal(F.derive(wz).ac, 17);
+  wz.spellFx = []; globalThis.SRDEngine.ITEMS['test-rod'] = { id: 'test-rod', name: 'Test Rod +2', type: 'rod', attune: true, text: 'You gain a bonus to spell attack rolls and to the saving throw DCs of your spells.', fx: [{ type: 'spellDC', value: 2 }] };
+  wz.inventory.push({ id: 9, name: 'Test Rod +2', qty: 1, attuned: true }); const q = F.derive(wz); assert.equal(q.spellAtk, 2); assert.equal(q.spellDC, 2);
+  assert.equal(sp('Hold Person').condition, 'paralyzed'); assert.equal(sp('Banishment').condition, 'incapacitated'); assert.equal(sp('Chain Lightning').upcastTargets, 1);
+}
+console.log('spell and item audit tests passed');

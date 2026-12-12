@@ -19,6 +19,10 @@
     "tensers-floating-disk": "floating-disk" };
   E.spellSlug = n => { const k = String(n || "").toLowerCase().replace(/[’']/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); return E.SPELLS[k] ? k : E.SPELL_ALIASES[k] || k; };
   E.findSpell = n => E.SPELLS[E.spellSlug(n)] || null;
+  // Fields the SRD text describes that the entries lacked (spells and items audit, section 2).
+  const FIX = { 'Banishment': { condition: 'incapacitated' }, 'Blindness/Deafness': { condition: 'blinded' }, 'Hideous Laughter': { condition: 'prone, incapacitated' },
+    'Power Word Stun': { condition: 'stunned' }, 'Ray of Sickness': { condition: 'poisoned' }, 'Flame Strike': { upcast: { dice: '1d6', per: 1 } }, 'Chain Lightning': { targets: 4, upcastTargets: 1 } };
+  Object.values(E.SPELLS).forEach(s => { if (FIX[s.name]) Object.keys(FIX[s.name]).forEach(k => { if (s[k] == null) s[k] = FIX[s.name][k]; }); });
   // A class that casts other classes' spells (Tasha's Spellcaster sidekick: CLASSES[cls].spellLists) gets those lists.
   const listsOf = cls => { const C = typeof CLASSES !== 'undefined' && CLASSES && CLASSES[cls]; return C && Array.isArray(C.spellLists) ? C.spellLists : [cls]; };
   E.spellListsOf = listsOf;
