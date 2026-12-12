@@ -553,7 +553,12 @@
     if (!isObj(pack)) return [{ type: 'pack', entry: '', level: 'error', message: 'A pack must be an object.' }];
     if (!pack.id || !/^[a-z0-9][a-z0-9-]*$/.test(pack.id)) out.push({ type: 'pack', entry: '', level: 'error', message: 'id must be lowercase letters, digits and dashes (e.g. "phb-2024")' });
     if (!pack.name) out.push({ type: 'pack', entry: '', level: 'error', message: 'needs a name' });
-    Object.keys(pack).forEach(k => { if (!['id', 'name', 'private', 'version', 'source', 'license', 'notes'].includes(k) && !TYPES[k] && !EXTRA[k] && !LATER.includes(k)) out.push({ type: 'pack', entry: k, level: 'warning', message: `unknown section "${k}" (sections: ${ORDER.join(', ')})` }); });
+    Object.keys(pack).forEach(k => { if (!['id', 'name', 'private', 'version', 'source', 'license', 'notes', 'needs', 'on'].includes(k) && !TYPES[k] && !EXTRA[k] && !LATER.includes(k)) out.push({ type: 'pack', entry: k, level: 'warning', message: `unknown section "${k}" (sections: ${ORDER.join(', ')})` }); });
+    // needs: ['other-pack-id']: this pack builds on those, so it loads after them
+    if (pack.needs !== undefined && !(Array.isArray(pack.needs) && pack.needs.every(n => typeof n === 'string'))) out.push({ type: 'pack', entry: 'needs', level: 'warning', message: 'needs must be a list of pack ids' });
+    else (pack.needs || []).forEach(n => { if (!packs.some(p => p.id === n)) out.push({ type: 'pack', entry: 'needs', level: 'warning', message: `needs the pack "${n}", which isn't loaded` }); });
+    // on: { hit(x) {...} }: code that joins a moment of the site (a pack's .js only)
+    if (pack.on !== undefined) Object.entries(isObj(pack.on) ? pack.on : { on: 0 }).forEach(([ev, fn]) => { if (typeof fn !== 'function') out.push({ type: 'pack', entry: 'on', level: 'warning', message: `on.${ev} must be a function, so it goes in the pack's .js file` }); else if (!SITE_EVENTS.includes(ev)) out.push({ type: 'pack', entry: 'on', level: 'warning', message: `on.${ev} isn't a moment the site announces (moments: ${SITE_EVENTS.join(', ')})` }); });
     pending = { classes: Object.assign({}, pack.classes || {}), hooks: Object.assign({}, isObj(pack.hooks) ? pack.hooks : {}), mechanics: isObj(pack.mechanics) ? pack.mechanics : {}, feats: Object.assign({}, isObj(pack.feats) ? pack.feats : {}), spells: isObj(pack.spells) ? pack.spells : {}, monsters: isObj(pack.monsters) ? pack.monsters : {} };
     ORDER.forEach(type => {
       const sec = pack[type]; if (sec === undefined) return;
@@ -587,19 +592,50 @@
       });
     });
     Object.keys(pack).filter(k => EXTRA[k] || LATER.includes(k)).forEach(k => { if (EXTRA[k]) addExtra(k, pack, counts, problems); else waiting.push({ k, pack }); });
+    Object.entries(isObj(pack.on) ? pack.on : {}).forEach(([ev, fn]) => { if (typeof fn === 'function' && SITE_EVENTS.includes(ev)) { plugins.push({ ev, fn, id: pack.id, name: pack.name }); counts.code = (counts.code || 0) + 1; } });
     record(pack, problems, counts, meta);
     if (root.FX && root.FX.invalidate) root.FX.invalidate();
     return { id: pack.id, counts, problems };
+  }
+  // ---------- SITE MOMENTS: code packs add to the site, they never replace each other ----------
+  // A pack's .js gives on: { hit(x) {...}, itemControls(x) {...} }. When the site reaches that moment it runs every pack's
+  // handler in turn (packs in load order), and each adds its piece. x.data is that pack's own storage on the hero
+  // (hero.packData[pack id]) and x.itemData(item) its storage on an inventory item, so two packs never share a name by accident.
+  //   hit          x: { hero, weapon, item, target, crit, add(dice, type, label) }      extra damage on a hit (item: the inventory item the attack is named after)
+  //   turnStart    x: { hero, say(text) }          rest   x: { hero, kind: 'short' | 'long', say(text) }
+  //   itemControls x: { hero, item, isWeapon } -> [{ label, value, options: [names] (none: a text box), set(v) }]   controls on an inventory item
+  const SITE_EVENTS = ['hit', 'turnStart', 'rest', 'itemControls'], plugins = [];
+  const dataOf = (o, id) => { o.packData = o.packData || {}; return (o.packData[id] = o.packData[id] || {}); };
+  // Returns [{ id, name, value }]: what each pack's handler gave back. A handler that throws is reported once and skipped.
+  function emit(ev, x) {
+    return plugins.filter(q => q.ev === ev).map(q => {
+      try { return { id: q.id, name: q.name, value: q.fn(Object.assign({}, x, { data: x.hero ? dataOf(x.hero, q.id) : {}, itemData: it => dataOf(it, q.id) })) }; }
+      catch (e) { note(q.id, 'code', ev, `its code failed at "${ev}": ${e.message}`); return { id: q.id, name: q.name, value: undefined }; }
+    });
+  }
+  // A problem found while playing (a code error, two packs claiming the same thing): listed once in Content packs.
+  function note(id, type, entry, message) { if (!allProblems.some(p => p.pack === id && p.message === message)) allProblems.push({ pack: id, type, entry, level: 'error', message }); }
+  // A pack's code, from its .js file: SRDEngine.content.code('pack-id', { hooks: {...}, on: {...} }). The loader joins it to the pack's .json.
+  const code = (id, def) => C.register(Object.assign({ id }, def));
+  // Joins the packs read from .js files to the packs read from .json files: code with the id of a .json pack gives that pack
+  // its hooks and on (the .json keeps the content); any other .js pack is a whole pack by itself. skip: ids to leave out.
+  function joinCode(packs, codes, skip) {
+    const joined = [];
+    codes.forEach(c => { const into = c && packs.find(p => p && p.id === c.id);
+      if (into) { ['hooks', 'on'].forEach(k => { if (isObj(c[k])) into[k] = Object.assign({}, into[k], c[k]); }); joined.push(c.id); }
+      else if (!(c && (skip || []).includes(c.id))) packs.push(c); });
+    return Object.assign(packs, { joined });
   }
   // Loads several packs whatever order they come in: a pack that builds on another (a subclass for its class, a background's
   // feat, a spell list, a mechanic a feature names) waits until what it needs is loaded. No load-order file is needed.
   const waitsOn = p => /isn't loaded|no spell "|has no code|isn't a hook with code/.test(p.message);
   function registerAll(list, meta) {
-    let left = list.slice();
+    let left = list.slice(); const out = [];
     while (left.length) {
       const ready = left.filter(p => !validate(p).some(waitsOn)), go = ready.length ? ready : left;   // nothing ready: load the rest as they are, with their problems reported
-      go.forEach(p => register(p, meta)); left = left.filter(p => !go.includes(p));
+      go.forEach(p => out.push(register(p, meta))); left = left.filter(p => !go.includes(p));
     }
+    return out;   // in the order they loaded
   }
   function record(pack, problems, counts, meta) {
     const id = (pack && pack.id) || '(no id)';
@@ -627,6 +663,7 @@
   }
   // Takes a pack's entries back out (used when a pack is loaded again, or removed from the Rules Browser).
   function unregister(id) {
+    for (let i = plugins.length - 1; i >= 0; i--) if (plugins[i].id === id) plugins.splice(i, 1);
     Object.values(EXTRA).forEach(h => { try { if (h.remove) h.remove(id); } catch (e) { /* ignore */ } });
     const f = F();
     if (f.removeHooks && packOf(id)) f.removeHooks(packOf(id));
@@ -709,7 +746,7 @@
 
   Object.assign(C, {
     VERSION: '1.0.0', FX_TYPES, HOOKS, ITEM_MODS, ITEM_TYPES, RECHARGE, ACTS, FEAT_CATS, TYPES: ORDER.slice(),
-    summoned, register, registerAll, validate, unregister, importJSON, removeImported, load, section,
+    summoned, emit, note, code, joinCode, dataOf, SITE_EVENTS, register, registerAll, validate, unregister, importJSON, removeImported, load, section,
     missing: p => missingFiles.push(p),
     isPrivate, enabled, setEnabled,
     listed: () => listedFiles.concat(listedFiles.includes('solo/tables-private.js') ? [] : ['solo/tables-private.js']).map(p => ({ path: p, private: isPrivate(p), on: enabled(p) })),

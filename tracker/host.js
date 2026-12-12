@@ -3,7 +3,7 @@
 // desktop: Halfling Luck, Indomitable, Uncanny Dodge, Deflect Attacks, Relentless Rage, Savage Attacker, Weapon
 // Mastery, Goliath boons and the rest. No DOM: tests/host.test.js runs it under node.
 (function (root) {
-  const T = root.Tracker, F = root.SRDEngine.features;
+  const T = root.Tracker, E = root.SRDEngine, F = E.features;
   // On-hit features the tracker asks about itself (riders), so the engine must not add them a second time.
   const RIDER_HOOKS = Object.keys(T.HOOK_RIDERS).concat(['sneakAttack', 'divineSmite', 'huntersMark', 'cunningStrike']);
 
@@ -84,9 +84,13 @@
     const q = Object.create(p); q.hooks = Object.assign({}, p.hooks); RIDER_HOOKS.forEach(k => { delete q.hooks[k]; }); q.riders = []; return q;
   }
   // Extra damage and effects on a weapon (or spell) hit. Returns [{ amount, type, text }].
+  // the inventory item an attack is made with: the one whose name the attack carries (attacks and items are separate lists)
+  const itemOf = (c, wp) => { const n = String((wp || {}).name || '').toLowerCase(); return (n && (c.inventory || []).find(it => it.name && n.includes(String(it.name).toLowerCase()))) || null; };
   function onHit(c, p, env, o) {
     const h = host(c, hitProfile(p), env);
     const parts = F.rules.onHit(h, { target: targetOf(o.target, env.monsters), wp: Object.assign({}, o.wp, { extraDamage: [] }), crit: !!o.crit, adv: o.adv === 'adv', dis: o.adv === 'dis', natural: o.natural, base: o.base, spell: !!o.spell }) || [];
+    // packs' own code (on.hit): each adds its damage
+    if (E.content) E.content.emit('hit', { hero: c, weapon: o.wp || {}, item: itemOf(c, o.wp), target: o.target, crit: !!o.crit, add: (dice, type, label) => { const r = h.roll(dice, { crit: !!o.crit }); parts.push({ amount: Math.max(0, r.total), type: String(type || '').toLowerCase(), text: `${r.total} ${type || ''} (${label || 'pack'})` }); } });
     return Object.assign(parts, { notes: h.notes });   // what it did besides damage (Topple's save, Sap, Vex)
   }
   // A d20 Test the app rolled: rerolls and bonuses (Halfling Luck, Indomitable, Lucky...). r: { nat, total }. Returns { nat, total, note }.
@@ -106,13 +110,14 @@
     return { total, notes: adj.notes.map(n => `${c.name || 'Hero'} ${n}`).concat(r.notes, h.notes) };
   }
   const run = (fn, c, p, env, ...a) => { const h = host(c, p, env), out = fn(h, ...a) || []; return h.notes.concat(out); };
+  const told = (ev, c, x) => { const out = []; if (E.content) E.content.emit(ev, Object.assign({ hero: c, say: t => out.push(String(t)) }, x)); return out; };   // packs' own code (on.turnStart, on.rest)
   root.TrackerHost = { host, targetOf, onHit, onD20, takeDamage, RIDER_HOOKS, maxHp, heal, useExtras,
     onMiss: (c, p, env, o) => { const h = host(c, p, env); return Object.assign(F.rules.onMiss(h, { target: targetOf(o.target, env.monsters), wp: o.wp }) || [], { notes: h.notes }); },
     attackMods: (c, p, env, o) => F.rules.attackMods(host(c, p, env), { wp: o.wp, target: targetOf(o.target, env.monsters), spell: !!o.spell }),
     onInitiative: (c, p, env) => run(F.rules.onInitiative, c, p, env),
-    onTurnStart: (c, p, env) => run(F.rules.onTurnStart, c, p, env),
+    onTurnStart: (c, p, env) => run(F.rules.onTurnStart, c, p, env).concat(told('turnStart', c)),
     onTurnEnd: (c, p, env) => run(F.rules.onTurnEnd, c, p, env),
-    onRest: (c, p, env, kind) => run(F.rules.onRest, c, p, env, kind),
+    onRest: (c, p, env, kind) => run(F.rules.onRest, c, p, env, kind).concat(told('rest', c, { kind })),
     // A feature's button: the engine's checks first (preUse: once a turn, Cunning Strike picks, pack code's canUse), then what it does
     // besides heal/save/damage (postUse: Arcane Ward, Portent, slots for uses, ally Temp HP, teleport...). x = { u, opt, use, label, env }.
     preUse: (c, p, env, x) => { const h = host(c, p, env), r = F.rules.preUse(h, x); return Object.assign({}, r, { notes: h.notes }); },

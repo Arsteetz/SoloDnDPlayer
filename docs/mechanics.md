@@ -1,8 +1,19 @@
 # Writing your own mechanics in a content pack
 
-A content pack is one `.json` file. Besides classes, feats, species, spells and monsters, it can bring **mechanics**: rules of your own that the tracker runs when the pack is loaded. Nothing in the site changes; you only load the file (Character page, Party, **Content packs**).
+A content pack is a folder with one `.json` file in it. Besides classes, feats, species, spells and monsters, the `.json` can bring **mechanics**: rules of your own that the tracker runs when the pack is loaded. Nothing in the site changes; you only load the pack (Character page, Party, **Content packs**).
 
-A `.json` pack is data only. It never runs code, so a pack someone shares with you can't do anything but what is listed on this page. `docs/example-pack.json` is a complete pack you can copy.
+```
+My Packs/                 pick this folder under Content packs
+  Ember Folk/
+    pack.json             the content, and mechanics written as data
+  Rune Forge/
+    pack.json
+    pack.js               only when the pack needs code (section 6)
+```
+
+To add a pack, drop its folder in and pick the top folder again. Folders inside folders are read, the order doesn't matter, and a loose `.json` file still loads as a pack. The file names are up to you. If a pack builds on another one, say so in its `.json` with `"needs": ["other-pack-id"]` and you are told when that pack is missing.
+
+A `.json` pack is data only. It never runs code, so a pack someone shares with you can't do anything but what is listed in sections 1 to 5. `docs/example-pack.json` is a complete pack you can copy. A pack with a `.js` file does run code: the site names those packs and asks before loading any code, and answering no loads their content without it.
 
 ## 1. What needs no mechanic
 
@@ -134,8 +145,43 @@ List the creature under `monsters`, then tie it to the spell or feature under `s
 
 ## 5. Checking your pack
 
-Load it under **Content packs**. Anything the checks skipped is listed there with the reason ("unknown condition "meele""), and the rest of the pack still loads. A pack can't replace SRD content or another pack's entries, so give yours their own names.
+Load it under **Content packs**. Anything the checks found is listed there with the reason ("unknown condition "meele""), and the rest of the pack still loads. A pack can't replace SRD content or another pack's entries, so give yours their own names.
+
+## 6. A pack with code (`pack.js`)
+
+When the vocabulary above can't say what you need (a picker on every weapon, say), put a `.js` file beside the `.json`. `docs/example-code-pack/Rune Forge` is a complete one: a Rune picker on each weapon in the inventory, and the rune's damage on a hit.
+
+```js
+SRDEngine.content.code('rune-forge', {          // the id in your pack.json
+  on: {
+    itemControls(x) {
+      if (!x.isWeapon) return [];
+      const mine = x.itemData(x.item);
+      return [{ label: 'Rune', value: mine.rune, options: ['Ember', 'Frost'], set(v) { mine.rune = v; } }];
+    },
+    hit(x) { if (x.item && x.itemData(x.item).rune === 'Ember') x.add('1d4', 'fire', 'Ember rune'); }
+  }
+});
+```
+
+The `.json` keeps all the content; the `.js` holds only code. Under `on` you name the moments of the site your code joins:
+
+| Moment | Your code gets | What it can do |
+|---|---|---|
+| `hit` | `hero`, `weapon` (the attack), `item` (the inventory item the attack is named after, if any), `target`, `crit` | `x.add(dice, type, label)`: extra damage |
+| `turnStart` | `hero` | `x.say(text)`: a line in the log |
+| `rest` | `hero`, `kind` (`'short'` or `'long'`) | `x.say(text)` |
+| `itemControls` | `hero`, `item`, `isWeapon` | return a list of `{ label, value, options, set(v) }`: a picker on that item (leave `options` out for a text box) |
+
+Rules that keep packs from stepping on each other:
+
+- **Every pack's code runs.** At each moment the site calls every loaded pack's handler in turn. Your code adds its piece; it can't replace another pack's or the site's.
+- **Your own storage.** `x.data` is your pack's storage on the hero and `x.itemData(item)` its storage on an item, both kept under your pack's id and saved with the hero. Keep your values there and two packs can both have a "rune" without mixing them up.
+- **Clashes are shown, not hidden.** If two packs put a control with the same label on an item, both appear with their pack's name, and Content packs lists the clash.
+- **A mistake doesn't break play.** If your code fails, that step is skipped and the error is listed under Content packs.
+
+`hooks: { myHook: { onHit(h, ctx, parts) {...} } }` in the same `code(...)` call programs a trigger that a feature in your `.json` names with `"hook": "myHook"`, for what a `mechanics` entry can't express.
 
 ## Not covered yet
 
-Asking the player before a mechanic spends something (use `"armed": true` with a ready button, or a switch, until then), mechanics on spells, items and monsters, effects that last a number of rounds on other creatures, and new steps in the character creator. `.js` packs with code still load for the cases this vocabulary can't express.
+Asking the player before a mechanic spends something (use `"armed": true` with a ready button, or a switch, until then), mechanics on spells, items and monsters, effects that last a number of rounds on other creatures, and new steps in the character creator. More moments for code (a miss, damage taken, new pages) are added as packs need them.
