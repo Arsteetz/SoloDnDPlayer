@@ -159,7 +159,7 @@ console.log('feat and sidekick choice tests passed');
   const dru = B.derive({ species: 'Human', cls: 'Druid', level: 4, bg: 'Sage', base: B.suggestScores('Druid'), kit: 0, picks: {}, cantrips: [], spells: [] });
   const wolf = Object.keys(globalThis.SRDEngine.MONSTERS).find(k => globalThis.SRDEngine.MONSTERS[k].name === 'Wolf');
   const f = B.wildShape(wolf, dru); assert.equal(f.stats.wis, dru.stats.wis); assert.equal(f.hp, dru.hp); assert.equal(+f.tempHp, 4); assert.ok(f.weapons.some(w => w.name === 'Bite'));
-  assert.equal(B.wildShapeCR(4), 0.5); assert.equal(B.wildShapeCR(9, true), 3);
+  assert.equal(B.wildShapeCR(4), 0.5); assert.equal(B.wildShapeCR(9, { crThird: true }), 3);
 }
 console.log('class audit tests passed');
 
@@ -213,7 +213,7 @@ console.log('spell and item audit tests passed');
   const ab = B.sidekick('aboleth', { any: true, cls: 'Companion', level: 1 }), ten = ab.weapons.find(w => w.name === 'Tentacle');
   assert.equal(T.attackBonus(ab, ten), M.aboleth.actions.find(a => a.name === 'Tentacle').toHit); assert.equal(+ab.hp, M.aboleth.hp);
   assert.equal(B.sidekick('goat', { any: true, cls: 'Companion', level: 1 }).weapons[0].dmgDice, '1');
-  globalThis.SRDEngine.content.register({ id: 'test-moon', name: 'Test Moon', version: 1, subclasses: { 'Test Circle': { cls: 'Druid', features: [{ name: 'Circle Forms', level: 3, text: 'Forms.' },
+  globalThis.SRDEngine.content.register({ id: 'test-moon', name: 'Test Moon', version: 1, subclasses: { 'Test Circle': { cls: 'Druid', features: [{ name: 'Circle Forms', wildShape: { crThird: true, tempHp: 3, acBase: 13 }, level: 3, text: 'Forms.' },
     { name: 'Test Circle Spells', level: 3, formCast: true, spells: { 3: ['Cure Wounds'] }, text: 'Castable in a form.' }] } } });
   const dru = B.derive({ species: 'Human', cls: 'Druid', sub: 'Test Circle', level: 9, bg: 'Sage', base: B.suggestScores('Druid'), kit: 0, picks: {}, cantrips: [], spells: ['Moonbeam'] });
   const bb = key('Brown Bear'), f = B.wildShape(bb, dru), pf = F.derive(f);
@@ -235,7 +235,7 @@ console.log('monster and companion fix tests passed');
 {
   const C = globalThis.SRDEngine.content, E = globalThis.SRDEngine, ab = o => ({ name: o, text: o + '.' });
   const reg = C.register({ id: 'tix', name: 'Interaction test', version: 1,
-    classes: { Thaumaturge: { hitDie: 6, saves: ['int', 'wis'], caster: { type: 'full', ability: 'int' }, skillChoices: { count: 2, options: ['arcana', 'history', 'insight'] }, features: [
+    classes: { Thaumaturge: { hitDie: 6, saves: ['int', 'wis'], caster: { type: 'full', ability: 'int' }, spellSchools: { count: { 1: 2, 3: 3, 5: 4, 9: 5 }, also: ['Elementalism', 'Prestidigitation', 'Thaumaturgy'] }, skillChoices: { count: 2, options: ['arcana', 'history', 'insight'] }, features: [
       { name: 'Spellcasting', level: 1, text: 'Schools.' },
       { name: 'Thread', level: 1, text: 'Primary.', distinct: 'Thread', choiceFrom: { key: 'Spell schools', index: 0 }, choices: [
         Object.assign(ab('Enchantment'), { skillChoice: { count: 1, options: ['deception', 'persuasion'] } }), Object.assign(ab('Evocation'), { spellPick: [{ count: 1, level: 0, schools: ['Evocation'] }] }),
@@ -324,4 +324,24 @@ console.log('interaction fix tests passed');
   assert.ok(globalThis.SRDEngine.SPELLS['fire-bolt'].classes.includes('Test Caster') && globalThis.SRDEngine.SPELLS['fire-bolt'].classes.includes('Wizard'), 'spellClasses adds, keeps the old lists');
   assert.deepEqual(r.problems.map(p => p.level), ['warning'], 'a spell that is not loaded is only a warning');
   console.log('spell list section tests passed');
+}
+
+// What a pack says for itself instead of the site knowing it by name: a one-third caster's spell list, a feat's Unarmed Strike die,
+// training and improvised-weapon proficiency, a class's "spells of your chosen schools" (spellSchools, above).
+{
+  const C = globalThis.SRDEngine.content, F = globalThis.SRDEngine.features;
+  const res = C.register({ id: 'own-rules', name: 'Own Rules', version: 1,
+    feats: { 'Bar Fighter': { cat: 'origin', text: 'Test feat.', unarmed: { dice: '1d4' }, training: 'light shield', fx: [{ type: 'improvisedProf' }] } },
+    backgrounds: { 'Bouncer': { abilities: ['str', 'dex', 'con'], skills: ['athletics', 'intimidation'], feat: 'Bar Fighter', tool: 'Dice Set' } },
+    subclasses: { 'Test Knight': { cls: 'Fighter', caster: { type: 'third', ability: 'int', list: 'Wizard' }, desc: 'A test.', features: [{ name: 'Spellcasting', level: 3, text: 'Casts.' }] } } });
+  assert.deepEqual(res.problems.filter(x => x.level === 'error'), []);
+  const names = B.spellList('Fighter', 'Test Knight', 1).map(s => s.name);
+  assert.ok(names.includes('Shield') && !names.includes('Cure Wounds'), 'the list its caster names');
+  assert.equal(B.derive({ species: 'Human', cls: 'Fighter', level: 3, sub: 'Test Knight', bg: 'Soldier', base: B.suggestScores('Fighter'), kit: 0, picks: { 'Fighting Style': 'Defense' } }).spellSlots[1].max, 2);
+  assert.equal(F.SUBCLASSES['Test Knight'].desc, 'A test.');
+  const w = B.derive({ species: 'Human', cls: 'Wizard', level: 1, bg: 'Bouncer', base: B.suggestScores('Wizard'), kit: 0, picks: {} }), p = F.derive(w);
+  assert.ok(w.weapons.some(x => x.name === 'Unarmed Strike' && x.dmgDice === '1d4'), 'the feat\'s Unarmed Strike die');
+  assert.ok(p.training.light && p.training.shield && p.of('improvisedProf').length === 1);
+  C.unregister('own-rules');
+  console.log('pack-owned rules tests passed');
 }

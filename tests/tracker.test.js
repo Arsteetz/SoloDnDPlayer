@@ -17,7 +17,7 @@ assert.equal(T.rollD20(6, 'adv', max).total, 26);
 assert.equal(T.attackOutcome(20, 21, 30), 'crit'); assert.equal(T.attackOutcome(1, 30, 5), 'miss'); assert.equal(T.attackOutcome(10, 16, 16), 'hit'); assert.equal(T.attackOutcome(10, 15, 16), 'miss'); assert.equal(T.attackOutcome(10, 15, null), 'hit?');
 
 // Charger: melee only, once a turn, back after End Turn; damage option adds 1d8, push adds none.
-const riders = T.RIDER_PRESETS.map((p, i) => ({ id: i + 1, used: false, ...JSON.parse(JSON.stringify(p)) }));
+const riders = [{ id: 1, used: false, name: 'Charger', appliesTo: 'melee', limit: 'turn', options: [{ label: '+1d8 damage', dice: '1d8' }, { label: 'Push 10 ft', note: 'Push the target up to 10 ft away.' }] }];   // a pack feat's rider
 const charger = riders[0];
 assert.ok(T.ridersFor(riders, sword).includes(charger)); assert.ok(!T.ridersFor(riders, bow).includes(charger));
 assert.deepEqual(T.damageParts(c, sword, [{ id: 1, name: 'Charger', ...charger.options[0] }]).map(p => p.dice), ['1d8+3', '1d8']);

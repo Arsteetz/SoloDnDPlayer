@@ -28,6 +28,21 @@ Most features are covered by fields the app already knows (see the top of `engin
 | Extra damage on a hit | `"rider": { "dice": "1d6", "type": "fire", "once": "turn" }` |
 | A choice that grants things | `"choices": [{ "name": "Attacker", "fx": [...] }, ...]` (one) or `"pick": { "key": "Maneuvers", "count": 3 }` with `"options"` (several) |
 | Spells it gives | `"spells": { "3": ["Bless"] }` |
+| Armor or weapon training | `"training": "light shield"` (words: `simple martial light medium heavy shield`) |
+| A better Unarmed Strike | `"unarmed": { "dice": "1d4" }` |
+| Proficiency with improvised weapons | `"fx": [{ "type": "improvisedProf" }]` |
+| A use that makes a spell slot count one level higher | `"slotBoost": true` on a feature with `uses` |
+| A change to Wild Shape | `"wildShape": { "crThird": true, "tempHp": 3, "acBase": 13 }` |
+
+The site's own code holds only the free SRD rules. Everything else about a class, subclass, feat or spell comes from its pack, so these fields on the entry itself cover what would otherwise need a site change:
+
+| On | Write |
+| --- | --- |
+| A class or subclass | `"desc": "One line for the creator's card."` |
+| A class or subclass whose list is "every spell of the schools you chose" | `"spellSchools": { "count": { "1": 2, "3": 3 }, "also": ["Prestidigitation"] }` (how many schools by level, and cantrips any of them may take) |
+| A subclass that casts as a one-third caster | `"caster": { "type": "third", "ability": "int", "list": "Wizard" }` |
+| A spell that gives its caster Temporary HP | `"onCast": { "tempHp": "5", "up": 5, "note": "..." }` (`up`: more per slot level above the spell's) |
+| A spell that brings a creature but names no stat block | `"summon": {}` (the player picks the creature; section 4 covers named ones) |
 
 ## 2. A mechanic: when something happens, do something
 
@@ -172,6 +187,7 @@ The `.json` keeps all the content; the `.js` holds only code. Under `on` you nam
 | `turnStart` | `hero` | `x.say(text)`: a line in the log |
 | `rest` | `hero`, `kind` (`'short'` or `'long'`) | `x.say(text)` |
 | `itemControls` | `hero`, `item`, `isWeapon` | return a list of `{ label, value, options, set(v) }`: a picker on that item (leave `options` out for a text box) |
+| `status` | `hero` | return a list of short texts: shown as tags under the hero on the Play page (a ward's HP, dice you hold) |
 
 Rules that keep packs from stepping on each other:
 

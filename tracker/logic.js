@@ -74,17 +74,13 @@
     return total >= Number(ac) ? 'hit' : 'miss';
   }
 
-  // ---------- Riders: situational on-hit features (Charger, Sneak Attack, ...) ----------
+  // ---------- Riders: situational on-hit features (Sneak Attack, Divine Smite...) ----------
   // { id, name, ask, appliesTo: 'melee'|'ranged'|'any' (weapon)|'spell'|'all', limit: 'turn'|'short'|'long'|'none',
   //   pool?: uses per Long Rest on top of the limit (6 a day, once a turn), spent: how many of those are gone,
   //   options: [{ label, dice?, note? }], used: false }
   const RIDER_PRESETS = [
-    { name: 'Charger', appliesTo: 'melee', limit: 'turn', ask: 'Moved 10+ ft in a straight line toward the target right before this hit (Attack action)?',
-      options: [{ label: '+1d8 damage', dice: '1d8' }, { label: 'Push 10 ft', note: 'Push the target up to 10 ft away (no more than one size larger than you).' }] },
     { name: 'Sneak Attack', appliesTo: 'any', limit: 'turn', ask: 'Finesse or ranged weapon, and Advantage or an ally within 5 ft of the target?',
       options: [{ label: '+HALFLVLd6 damage', dice: 'HALFLVLd6' }] },
-    { name: 'Great Weapon Master', appliesTo: 'melee', limit: 'turn', ask: 'Heavy weapon, as part of the Attack action?',
-      options: [{ label: '+PB damage', dice: 'PB' }] },
     { name: 'Divine Smite', appliesTo: 'melee', limit: 'turn', ask: "Spend a spell slot to smite (a Bonus Action)? The slot is marked for you, or your free Paladin's Smite cast is used first. +1d8 against a Fiend or Undead.",
       options: [1, 2, 3, 4, 5].map(n => ({ label: `Level ${n} slot: +${n + 1}d8`, dice: `${n + 1}d8`, slot: n, type: 'radiant' })) },
   ];
