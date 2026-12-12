@@ -17,12 +17,12 @@
       else (0, eval)(f.text);   // the user's own pack file, picked by them on this device
     } catch (e) { failed.push(`${f.name}: ${e.message}`); }
   }
-  // Order: as modules/packs.js lists them when that file was picked too (some packs build on earlier ones), else by name.
+  // Order: as modules/packs.js lists them when that file was picked too (some packs build on earlier ones), else as given.
   function sort(list) {
     const idx = list.find(f => /(^|\/)packs\.js$/.test(f.name));
     const order = idx ? [...idx.text.matchAll(/'([^']+pack\.js)'/g)].map(m => m[1]) : [];
     const rank = f => { const i = order.findIndex(o => f.name.endsWith(o)); return i < 0 ? order.length : i; };
-    return list.filter(f => f !== idx && !/\.test\.js$/.test(f.name) && /(pack\.js|\.json)$/i.test(f.name)).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+    return list.filter(f => f !== idx && !/\.test\.js$/.test(f.name) && /(pack\.js|\.json)$/i.test(f.name)).sort((a, b) => rank(a) - rank(b));   // stable: a bundle keeps its own order
   }
   function apply(list) { files = list; failed = []; files.forEach(run); if (window.TrackerApp) window.TrackerApp.render(); }
 
@@ -43,13 +43,14 @@
   }
 
   function open() {
-    const packs = C.packs();
+    const packs = C.packs(), probs = C.problems().filter(x => x.level === 'error');   // a broken entry is skipped, the rest of its pack loads
     $('dlgBody').innerHTML = `<div data-packs><h2>Content packs</h2>
       <p class="small muted">The site ships with the free SRD rules only. Packs you made from books you own stay on your device: load them here and they are kept in this browser, not uploaded anywhere. Only load pack files you trust, because a pack is a script.</p>
       <label class="button">Pick the packs folder (computer)<input type="file" id="pkDir" webkitdirectory multiple hidden></label>
       <label class="button">Pick pack files or a bundle<input type="file" id="pkFiles" accept=".js,.json" multiple hidden></label>
       <p class="small muted">On a computer, pick your <b>modules</b> folder, then tap Save bundle and send that one file to your phone. On the phone, pick the bundle.</p>
       ${packs.length ? `<h3>Loaded (${packs.length})</h3>${packs.map(p => `<p class="small"><b>${esc(p.name)}</b> <span class="muted">${esc(Object.entries(p.counts || {}).map(([k, v]) => `${v} ${k}`).join(', '))}</span></p>`).join('')}` : '<p>No packs loaded.</p>'}
+      ${probs.length ? `<details><summary>Entries skipped by the checks (${probs.length})</summary>${probs.slice(0, 200).map(x => `<p class="small miss">${esc(x.pack)} · ${esc(x.type)} · ${esc(x.entry)}: ${esc(x.message)}</p>`).join('')}</details>` : ''}
       ${failed.length ? `<h3>Could not load</h3>${failed.map(f => `<p class="small miss">${esc(f)}</p>`).join('')}` : ''}
       <div class="row end gap">${files.length ? '<button class="ghost danger" data-pk="clear">Remove all</button><button data-pk="bundle">Save bundle</button>' : ''}<button class="ghost" data-pk="close">Close</button></div></div>`;
     $('dlg').showModal();
