@@ -1442,6 +1442,6 @@
   });
   $('dlg').addEventListener('close', () => { A = null; FA = null; $('dlgBody').innerHTML = ''; render(); });
 
-  window.TrackerApp = { state: () => S, render, toast };
+  window.TrackerApp = { state: () => S, render, toast, log };   // log(html): the Play page's rolls and the journal
   render();
 })();
