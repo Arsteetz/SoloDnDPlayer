@@ -73,8 +73,10 @@
       if (!st.prev && bg.feat) h += `<label>Origin feat from your background<select data-ch="bgFeat">${Object.keys(F.FEATS).filter(k => F.FEATS[k].cat === 'origin' || k === bg.feat).concat(F.FEATS[bg.feat] ? [] : [bg.feat]).sort().map(k => `<option ${(b().bgFeat || bg.feat) === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></label>`;
       if (!st.prev && bg.abilities.length) {
         h += `<h3>Background bonus (${esc(b().bg)})</h3><div class="seg" role="group" aria-label="Background bonus">
-          <button data-c="bonusMode" data-v="21" aria-pressed="${st.bonusMode === '21'}">+2 and +1</button><button data-c="bonusMode" data-v="111" aria-pressed="${st.bonusMode === '111'}">+1 to all three</button></div>`;
-        if (st.bonusMode === '21') h += `<div class="grid2">${[2, 1].map(n => `<label>+${n} to<select data-ch="bonus" data-n="${n}">${bg.abilities.map(a => `<option value="${a}" ${(b().bgBonus || {})[a] === n ? 'selected' : ''}>${ABN[a]}</option>`).join('')}</select></label>`).join('')}</div>`;
+          <button data-c="bonusMode" data-v="21" aria-pressed="${st.bonusMode === '21'}">+2 and +1</button><button data-c="bonusMode" data-v="111" aria-pressed="${st.bonusMode === '111'}">+1 to all three</button>${st.method === 'manual' ? `<button data-c="bonusMode" data-v="none" aria-pressed="${st.bonusMode === 'none'}">No bonus</button>` : ''}</div>`;
+        // Manual scores only (as in the desktop builder): the bonus may go to any ability instead of the background's three
+        if (st.method === 'manual') h += `<label class="small"><input type="checkbox" data-ch="bonusFree" ${st.free ? 'checked' : ''}> Override the background: put +2 and +1 on any ability</label>`;
+        if (st.bonusMode === '21') h += `<div class="grid2">${[2, 1].map(n => `<label>+${n} to<select data-ch="bonus" data-n="${n}">${(st.free ? T.ABILS : bg.abilities).map(a => `<option value="${a}" ${(b().bgBonus || {})[a] === n ? 'selected' : ''}>${ABN[a]}</option>`).join('')}</select></label>`).join('')}</div>`;
       }
       return h;
     },
@@ -153,7 +155,7 @@
   function setBonus() {   // default background bonus: +2 / +1 to the class's most important of the three
     const bg = BACKGROUNDS[b().bg]; if (!bg) return;
     const order = (B.PRIORITY[b().cls] || T.ABILS).filter(a => bg.abilities.includes(a));
-    b().bgBonus = st.bonusMode === '111' ? Object.fromEntries(bg.abilities.map(a => [a, 1])) : { [order[0]]: 2, [order[1]]: 1 };
+    b().bgBonus = st.bonusMode === 'none' ? {} : st.bonusMode === '111' ? Object.fromEntries(bg.abilities.map(a => [a, 1])) : { [order[0]]: 2, [order[1]]: 1 };
   }
   function setPool(pool) {   // highest numbers to the class's most important abilities
     st.pool = pool; const order = B.PRIORITY[b().cls] || T.ABILS, idx = pool.map((v, i) => i).sort((x, y) => pool[y] - pool[x]);
@@ -173,7 +175,7 @@
       case 'sub': b().sub = v; break;
       case 'lvl': b().level = Math.max(st.prev ? +st.prev.level : 1, Math.min(20, L() + +v)); break;
       case 'bg': b().bg = v; b().bgFeat = ''; setBonus(); break;
-      case 'method': st.method = v; if (v === 'array') setPool(B.ARRAY.slice()); if (v === 'roll') setPool(st.rolled || B.ARRAY.slice()); if (v === 'buy') T.ABILS.forEach(k => { b().base[k] = Math.max(8, Math.min(15, b().base[k])); }); break;
+      case 'method': st.method = v; if (v !== 'manual' && (st.free || st.bonusMode === 'none')) { st.free = false; st.bonusMode = '21'; setBonus(); } if (v === 'array') setPool(B.ARRAY.slice()); if (v === 'roll') setPool(st.rolled || B.ARRAY.slice()); if (v === 'buy') T.ABILS.forEach(k => { b().base[k] = Math.max(8, Math.min(15, b().base[k])); }); break;
       case 'rollScores': st.rolled = T.ABILS.map(() => { const r = [0, 0, 0, 0].map(() => 1 + Math.floor(Math.random() * 6)).sort((x, y) => y - x); return r[0] + r[1] + r[2]; }); setPool(st.rolled); break;
       case 'buy': { const n = b().base[a] + +v; if (n >= 8 && n <= 15) b().base[a] = n; break; }
       case 'asi': { const cur = b().asi[a] || 0, n = cur + +v, used = Object.values(b().asi).reduce((x, y) => x + y, 0);
@@ -205,6 +207,7 @@
     else if (el.dataset.ch === 'featAdd' && el.value) { const d = F.FEATS[el.value] || {}; b().feats = (b().feats || []).concat(el.value); if (d.asi) (b().featAsi = b().featAsi || {})[el.value] = (d.asi.options || T.ABILS)[0]; }
     else if (el.dataset.ch === 'featAsi') (b().featAsi = b().featAsi || {})[el.dataset.f] = el.value;
     else if (el.dataset.ch === 'bgFeat') b().bgFeat = el.value;
+    else if (el.dataset.ch === 'bonusFree') { st.free = el.checked; if (st.free) st.bonusMode = '21'; setBonus(); }
     else return;
     render();
   }
