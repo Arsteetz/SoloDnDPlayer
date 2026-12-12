@@ -249,6 +249,41 @@
       if (act[0] === 'save') { if (!ABILS.includes(st.save)) rep.error(`${at}: save must be an ability (str, dex...)`); ['fail', 'pass'].forEach(k => { if (st[k] !== undefined) checkSteps([].concat(st[k]), `${at} ${k}`, rep); }); }
     });
   }
+  // ---------- SUMMONED CREATURES: a stat block that depends on who summons it ----------
+  // A pack monster can carry summoned: { ac, hp, multiattack, toHit, dc, level: 'Ranger', damage: { 'Rend': ['1d8+{4+SLOT}'] } }.
+  // Values are sums with SLOT (the spell slot's level), ATK and DC (the summoner's spell attack bonus and save DC), MOD (their
+  // spellcasting modifier), PB and LEVEL (their level; with level: 'Ranger', their level in that class). In damage dice the sum goes in { }.
+  const SUMMON_VARS = ['SLOT', 'ATK', 'DC', 'MOD', 'PB', 'LEVEL'];
+  function sumOf(expr, vars) {
+    const s = String(expr).replace(/[A-Z]+/g, k => (SUMMON_VARS.includes(k) ? `(${+vars[k] || 0})` : '?'));
+    if (!/^[\d\s+\-*/().]+$/.test(s)) throw new Error(`"${expr}" isn't a sum of numbers and ${SUMMON_VARS.join(', ')}`);   // digits and + - * / ( ) only, so nothing but arithmetic runs
+    return Math.floor(Function(`"use strict"; return (${s});`)());
+  }
+  const diceOf = (t, vars) => String(t).replace(/\{([^}]*)\}/g, (_, e) => sumOf(e, vars)).replace(/\+\s*-/g, '-').replace(/\s+/g, '');
+  // The stat block as this summoner makes it (the pack's own entry is left alone).
+  function summoned(M, vars) {
+    const r = M && M.summoned; if (!r) return M;
+    const out = JSON.parse(JSON.stringify(M)), n = k => Math.max(1, sumOf(r[k], vars));
+    if (r.ac !== undefined) out.ac = n('ac'); if (r.hp !== undefined) out.hp = n('hp'); if (r.multiattack !== undefined) out.multi = Math.max(1, sumOf(r.multiattack, vars));
+    out.pb = vars.PB || out.pb;
+    MON_LISTS.forEach(k => (out[k] || []).forEach(a => {
+      if (a.toHit !== undefined && r.toHit !== undefined) a.toHit = sumOf(r.toHit, vars);
+      if (a.save && r.dc !== undefined) a.save.dc = sumOf(r.dc, vars);
+      ((r.damage || {})[a.name] || []).forEach((t, i) => { if (a.damage && a.damage[i]) a.damage[i].dice = diceOf(t, vars); });
+    }));
+    return out;
+  }
+  function checkSummoned(r, d, rep) {
+    if (!isObj(r)) return rep.error('monster: summoned must be an object ({ ac, hp, multiattack, toHit, dc, level, damage })');
+    const one = Object.fromEntries(SUMMON_VARS.map(k => [k, 9])), names = MON_LISTS.flatMap(k => (Array.isArray(d[k]) ? d[k] : []).map(a => a && a.name));
+    Object.entries(r).forEach(([k, v]) => {
+      try {
+        if (['ac', 'hp', 'multiattack', 'toHit', 'dc'].includes(k)) sumOf(v, one);
+        else if (k === 'damage' && isObj(v)) Object.entries(v).forEach(([a, ts]) => { if (!names.includes(a)) rep.error(`monster: summoned.damage names "${a}", which isn't one of its actions`); else if (!Array.isArray(ts) || !ts.every(t => diceOk(diceOf(t, one)))) rep.error(`monster: summoned.damage for "${a}" must be a list of dice, one per damage part ('1d8+{3+SLOT}')`); });
+        else if (k !== 'level' || typeof v !== 'string') rep.error(`monster: summoned.${k} isn't known (ac, hp, multiattack, toHit, dc, level, damage)`);
+      } catch (e) { rep.error(`monster: summoned.${k}: ${e.message}`); }
+    });
+  }
   const EVENTS = ['attackMods', 'defenseMods', 'onHit', 'onMiss', 'onRoll', 'onFail', 'onDamaged', 'onDropToZero', 'onInitiative', 'onTurnStart', 'onTurnEnd', 'onRest', 'condImmune', 'onUse', 'canUse', 'onFeature', 'weapon',
     'derive', 'onSneak', 'onCunning', 'before', 'after', 'unpaid', 'canArm', 'asks'];
   const preparedBy = {};     // pack name -> subclasses whose always-prepared spells it listed
@@ -466,6 +501,7 @@
         ['saves', 'skills'].forEach(k => { if (d[k] !== undefined && !(isObj(d[k]) && Object.values(d[k]).every(Number.isInteger))) rep.error(`monster: ${k} must map names to whole-number bonuses`); });
         ['resist', 'immune', 'vuln'].forEach(k => { if (d[k] !== undefined && !(Array.isArray(d[k]) && d[k].every(v => DAMAGE.includes(String(v).toLowerCase())))) rep.error(`monster: ${k} must be a list of damage types`); });
         if (d.conditionImmune !== undefined && !(Array.isArray(d.conditionImmune) && d.conditionImmune.every(v => typeof v === 'string'))) rep.error('monster: conditionImmune must be a list of conditions');
+        if (d.summoned !== undefined) checkSummoned(d.summoned, d, rep);
         MON_LISTS.forEach(k => {
           if (d[k] === undefined) return;
           if (!Array.isArray(d[k])) return rep.error(`monster: ${k} must be a list`);
@@ -491,7 +527,19 @@
       }
     }
   };
-  const ORDER = ['mechanics', 'hooks', 'classes', 'subclasses', 'species', 'feats', 'backgrounds', 'spells', 'spellClasses', 'items', 'monsters'];
+  // summons: which creatures a spell or a feature brings. { 'Find Steed': { monster: ['Otherworldly Steed (Fey)', ...] }, 'Primal Companion': { feature: true, monster: [...] } }
+  // A spell (of any pack, or the SRD) opens these on cast; a feature gets a button in the Party list of whoever has it.
+  TYPES.summons = {
+    label: 'summon',
+    check(name, d, rep) {
+      if (!(Array.isArray(d.monster) && d.monster.length && d.monster.every(n => typeof n === 'string'))) return rep.error('summon: monster must be a list of creature names');
+      const have = new Set(Object.values(E.MONSTERS || {}).map(m => m.name).concat(Object.entries(pending.monsters || {}).map(([k, m]) => (m && m.name) || k)));
+      d.monster.forEach(n => { if (!have.has(n)) rep.warn(`summon: the creature "${n}" isn't loaded`); });
+      if (!d.feature && !(E.findSpell && E.findSpell(name)) && !(pending.spells || {})[name]) rep.warn(`summon: no spell "${name}" is loaded (for a feature, add feature: true)`);
+    },
+    add(name, d, pack) { E.SUMMONS = E.SUMMONS || {}; E.SUMMONS[name] = Object.assign({}, d, { pack: pack.name }); }
+  };
+  const ORDER = ['mechanics', 'hooks', 'classes', 'subclasses', 'species', 'feats', 'backgrounds', 'spells', 'spellClasses', 'items', 'monsters', 'summons'];
   // Sections that other engine files handle (C.section). LATER lists the ones whose file loads after
   // the packs (engine/setting.js: settings), so a pack's section waits for its handler instead of a warning.
   const EXTRA = {}, LATER = ['settings'], waiting = [];
@@ -505,7 +553,7 @@
     if (!pack.id || !/^[a-z0-9][a-z0-9-]*$/.test(pack.id)) out.push({ type: 'pack', entry: '', level: 'error', message: 'id must be lowercase letters, digits and dashes (e.g. "phb-2024")' });
     if (!pack.name) out.push({ type: 'pack', entry: '', level: 'error', message: 'needs a name' });
     Object.keys(pack).forEach(k => { if (!['id', 'name', 'private', 'version', 'source', 'license', 'notes'].includes(k) && !TYPES[k] && !EXTRA[k] && !LATER.includes(k)) out.push({ type: 'pack', entry: k, level: 'warning', message: `unknown section "${k}" (sections: ${ORDER.join(', ')})` }); });
-    pending = { classes: Object.assign({}, pack.classes || {}), hooks: Object.assign({}, isObj(pack.hooks) ? pack.hooks : {}), mechanics: isObj(pack.mechanics) ? pack.mechanics : {}, feats: Object.assign({}, isObj(pack.feats) ? pack.feats : {}), spells: isObj(pack.spells) ? pack.spells : {} };
+    pending = { classes: Object.assign({}, pack.classes || {}), hooks: Object.assign({}, isObj(pack.hooks) ? pack.hooks : {}), mechanics: isObj(pack.mechanics) ? pack.mechanics : {}, feats: Object.assign({}, isObj(pack.feats) ? pack.feats : {}), spells: isObj(pack.spells) ? pack.spells : {}, monsters: isObj(pack.monsters) ? pack.monsters : {} };
     ORDER.forEach(type => {
       const sec = pack[type]; if (sec === undefined) return;
       if (!isObj(sec)) { out.push({ type, entry: '', level: 'error', message: `${type} must be an object keyed by name` }); return; }
@@ -579,6 +627,7 @@
     Object.keys(bgPack).forEach(n => { if (bgPack[n] === packOf(id)) { delete bgPack[n]; if (f.BG_FEATS) delete f.BG_FEATS[n]; const B = G('BACKGROUNDS'); if (B && B[n] && B[n].pack) delete B[n]; } });
     Object.keys(E.SPELLS || {}).forEach(k => { if (E.SPELLS[k].pack && packOf(id) === E.SPELLS[k].pack) delete E.SPELLS[k]; });
     Object.keys(E.ITEMS || {}).forEach(k => { if (E.ITEMS[k].pack && packOf(id) === E.ITEMS[k].pack) delete E.ITEMS[k]; });
+    Object.keys(E.SUMMONS || {}).forEach(k => { if (E.SUMMONS[k].pack === packOf(id)) delete E.SUMMONS[k]; });
     Object.keys(E.MONSTERS || {}).forEach(k => { if (E.MONSTERS[k].pack && packOf(id) === E.MONSTERS[k].pack) delete E.MONSTERS[k]; });
     if (f.PACKS) delete f.PACKS[packOf(id)];
     const i = packs.findIndex(p => p.id === id); if (i >= 0) packs.splice(i, 1);
@@ -590,6 +639,7 @@
     if (type === 'spellClasses') return null;   // adds to lists, owns nothing
     const x = type === 'hooks' || type === 'mechanics' ? (f.HOOK_CODE || {})[name] : type === 'feats' ? f.FEATS[name] : type === 'subclasses' ? f.SUBCLASSES[name] : type === 'classes' ? CL && CL[name] : type === 'species' ? f.SPECIES[name]
       : type === 'backgrounds' ? (bgPack[name] ? { pack: bgPack[name] } : null)
+      : type === 'summons' ? (E.SUMMONS || {})[name]
       : type === 'spells' ? (E.SPELLS || {})[slug(name)] : type === 'monsters' ? (E.MONSTERS || {})[slug(name)] : (E.ITEMS || {})[name];
     return x && x.pack;
   }
@@ -648,7 +698,7 @@
 
   Object.assign(C, {
     VERSION: '1.0.0', FX_TYPES, HOOKS, ITEM_MODS, ITEM_TYPES, RECHARGE, ACTS, FEAT_CATS, TYPES: ORDER.slice(),
-    register, validate, unregister, importJSON, removeImported, load, section,
+    summoned, register, validate, unregister, importJSON, removeImported, load, section,
     missing: p => missingFiles.push(p),
     isPrivate, enabled, setEnabled,
     listed: () => listedFiles.concat(listedFiles.includes('solo/tables-private.js') ? [] : ['solo/tables-private.js']).map(p => ({ path: p, private: isPrivate(p), on: enabled(p) })),
