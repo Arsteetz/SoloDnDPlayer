@@ -419,11 +419,14 @@
     return out.filter(Boolean).map(r => Object.assign({ auto: true }, r));
   }
 
-  // ---------- Sidekicks: a creature of CR 1/2 or lower that takes levels ----------
-  // With a content pack that brings sidekick classes loaded, those (and their features) are used; otherwise plain labels.
+  // ---------- Sidekicks: a creature that takes levels in a class ----------
+  // The rules for it come from a content pack: a class with sidekick: { maxCR: '1/2', speaks: true, text } (or true: any creature).
+  // Without such a pack there are no sidekicks, only companions at their stat block.
   // What a sidekick class asks you to choose at this level (Martial Role: Attacker or Defender).
   const sidekickChoices = (cls, L) => ((CLASSES[cls] || {}).sidekick ? F.classFeatures(cls).filter(f => f.choices && (f.level || 1) <= clampL(L)) : []);
-  const sidekickClasses = () => { const xs = Object.keys(CLASSES).filter(k => CLASSES[k].sidekick); return xs.length ? xs : ['Warrior Sidekick', 'Expert Sidekick', 'Spellcaster Sidekick']; };
+  const sidekickClasses = () => Object.keys(CLASSES).filter(k => CLASSES[k].sidekick);
+  const sidekickRule = cls => { const r = (CLASSES[cls] || {}).sidekick; return r && typeof r === 'object' ? r : {}; };
+  const sidekickFits = (M, cls) => { const r = sidekickRule(cls); return (r.maxCR === undefined || crNum(M.cr) <= crNum(r.maxCR)) && (!r.speaks || speaks(M)); };
   // The sidekick class's features for the level, as sheet rows; options a feature offers are listed in its text.
   function sidekickClassBits(c) {
     const K = CLASSES[c.className], L = clampL(c.level); if (!K || !K.sidekick) return;
@@ -460,12 +463,12 @@
   const crNum = cr => { const m = /^(\d+)\/(\d+)$/.exec(String(cr)); return m ? m[1] / m[2] : +cr; };
   const speaks = M => { const l = String(M.languages || '').trim(); return !!l && !/^(none|—|-)$/i.test(l) && !/can.?t speak|cannot speak/i.test(l); };
   const sidekickCreatures = cls => Object.entries(E.MONSTERS).map(([key, M]) => Object.assign({ key }, M))
-    .filter(M => crNum(M.cr) <= 0.5 && (/Warrior/.test(cls) || speaks(M))).sort((a, b) => crNum(b.cr) - crNum(a.cr) || a.name.localeCompare(b.name));
+    .filter(M => sidekickFits(M, cls)).sort((a, b) => crNum(b.cr) - crNum(a.cr) || a.name.localeCompare(b.name));
 
   // o: { cls, level, name }. Stat block at level 1; each level after adds the Hit Die's average + CON.
   // o.any: any creature, at its stat block (a familiar, a Primal Companion, a summon, a Wild Shape form): no CR limit, no class.
   function sidekick(key, o) {
-    const M = E.MONSTERS[key]; if (!M || (!o.any && crNum(M.cr) > 0.5)) return null;
+    const M = E.MONSTERS[key]; if (!M || (!o.any && !sidekickFits(M, o.cls))) return null;
     const L = clampL(o.level), ab = Object.assign({ str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, M.abilities), md = a => T.mod(ab[a]), pb0 = T.foePB(M);
     const hd = /^(\d+)d(\d+)/.exec(String(M.hpDice || '')) || [0, 1, 8];
     const skills = {}, expertise = {};
@@ -496,7 +499,7 @@
       resist: (M.resist || []).slice(), immune: (M.immune || []).slice(), vuln: (M.vuln || []).slice(), condImmune: (M.conditionImmune || []).map(x => String(x).toLowerCase()),
       spellSlots: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => [n, { max: 0, used: 0 }])), spellAbility: '',
       notes: [o.any ? `${o.cls}: the ${M.name} stat block (${M.size} ${M.type}, CR ${M.cr}).` : `Sidekick: ${o.cls}, built on the ${M.name} stat block (${M.size} ${M.type}, CR ${M.cr}).`, M.languages && `Languages: ${M.languages}.`, M.gear && `Gear: ${M.gear}.`,
-        !o.any && !(CLASSES[o.cls] || {}).sidekick && 'Add the sidekick class features for its level under Edit (Uses) or here.'].filter(Boolean).join('\n'),
+].filter(Boolean).join('\n'),
       deathSaves: { successes: 0, failures: 0 }, conditions: {}, choices: Object.assign({}, o.picks),
     };
     sidekickClassBits(sheet); sidekickApply(sheet, o); return sheet;
@@ -523,5 +526,5 @@
   }
 
   root.Build = { wildShape, wildShapeCR, crNum, SCHOOLS, schoolList, ARRAY, PB_COST, PB_BUDGET, PRIORITY, kitsOf, STAPLES, sidekickClasses, spellRows, asiCount, casterOf, maxSpellLevel, cantripCount, preparedCount, spellList, multiOf,
-    alwaysPrepared, grantedSpells, featuresOf, choicesOf, featAllowed, ordinal, priorityOf, pointBuyCost, suggestScores, finalScores, derive, ridersFor, sidekickCreatures, sidekickChoices, sidekick, sidekickLevel, sidekickAsks, sidekickApply };
+    alwaysPrepared, grantedSpells, featuresOf, choicesOf, featAllowed, ordinal, priorityOf, pointBuyCost, suggestScores, finalScores, derive, ridersFor, sidekickCreatures, sidekickRule, sidekickChoices, sidekick, sidekickLevel, sidekickAsks, sidekickApply };
 })(typeof window !== 'undefined' ? window : globalThis);

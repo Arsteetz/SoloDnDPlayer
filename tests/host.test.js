@@ -130,3 +130,48 @@ console.log('features and items tests passed');
   assert.equal(h.roll('1d8').total, 9);
 }
 console.log('monster and companion fix tests passed');
+
+// ---- Mechanics: a .json pack's own triggers, as data (engine/content.js; docs/mechanics.md) ----
+{
+  vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'engine/content.js'), 'utf8'), { filename: 'engine/content.js' });
+  const C = globalThis.SRDEngine.content;
+  const pack = JSON.parse(JSON.stringify({ id: 'test-mech', name: 'Test Mech', version: 1,
+    mechanics: {
+      bloodFrenzy: {
+        onHit: [{ if: { melee: true }, cost: { res: 'Blood Frenzy', once: 'turn' }, do: [{ damage: '2+PB', type: 'necrotic' }, { add: 'stacks', max: 2 }, { save: 'con', dc: 'con', fail: [{ condition: 'poisoned' }] }] }],
+        onDamaged: [{ if: { damageType: 'fire', flag: { stacks: 1 } }, do: [{ reduce: '$stacks' }] }],
+        onFail: [{ if: { kind: 'save', missBy: 3 }, do: [{ bonus: 3 }] }],
+        onDropToZero: [{ if: { flag: 'stacks' }, do: [{ stayAt: 1 }, { set: 'stacks', to: 0 }] }],
+        onTurnStart: [{ if: { hpBelow: 'half' }, do: [{ heal: 'LEVEL' }], else: [{ say: 'Frenzy holds at $stacks.' }] }],
+        onRest: [{ if: { rest: 'long' }, do: [{ restore: 'Blood Frenzy', n: 'all' }, { tempHp: 4 }] }],
+        onUse: [{ heal: 5 }]
+      },
+      typo: { onHit: [{ if: { meele: true }, do: [{ damage: '1d6', type: 'fire' }] }] }, noEvent: { whenever: [] }, badAct: { onHit: [{ damge: '1d6' }] }
+    },
+    feats: { 'Blood Frenzy': { cat: 'origin', text: 'Test feat.', uses: 3, recharge: 'short', hook: 'bloodFrenzy' } } }));   // through JSON: nothing but data
+  const res = C.register(pack), errs = res.problems.filter(x => x.level === 'error');
+  assert.deepEqual(errs.map(x => x.entry).sort(), ['badAct', 'noEvent', 'typo'], JSON.stringify(errs)); assert.ok(/unknown condition "meele"/.test(errs.find(x => x.entry === 'typo').message));
+  assert.equal(res.counts.mechanics, 1);
+  const c = make({ species: 'Human', cls: 'Fighter', level: 5, sub: 'Champion', picks: { 'Fighting Style': 'Defense' } });
+  c.feats = (c.feats || []).concat('Blood Frenzy'); c.trackers.push({ id: 'bf', name: 'Feat: Blood Frenzy', max: 3, used: 0, recharge: 'short' });
+  const foe = { id: 1, name: 'Foe', hp: 30, maxHp: 30, ac: 10, conditions: {} }, env = { enemies: [foe], round: 1, rollD20: () => ({ nat: 1, total: 1 }) }, p = () => F.derive(c);
+  const use = () => c.trackers.find(t => t.name === 'Feat: Blood Frenzy').used;
+  let parts = H.onHit(c, p(), env, { target: foe, wp: { dmgType: 'slashing' } });
+  assert.deepEqual(parts.filter(x => /Blood Frenzy/.test(x.text)).map(x => [x.amount, x.type]), [[5, 'necrotic']]); assert.equal(use(), 1); assert.ok(foe.conditions.poisoned, 'failed save: condition');
+  parts = H.onHit(c, p(), env, { target: foe, wp: { dmgType: 'slashing' } }); assert.equal(parts.filter(x => /Blood Frenzy/.test(x.text)).length, 0, 'once a turn'); assert.equal(use(), 1);
+  H.onTurnStart(c, p(), env); assert.equal(H.onHit(c, p(), env, { target: foe, wp: { dmgType: 'piercing', ranged: true } }).filter(x => /Blood Frenzy/.test(x.text)).length, 0, 'melee only');
+  H.onHit(c, p(), env, { target: foe, wp: {} }); assert.equal(c.hook.flags.stacks, 2); assert.equal(use(), 2);
+  c.hp = c.maxHp; let d = H.takeDamage(c, p(), env, [{ amount: 6, type: 'fire' }]); assert.equal(d.total, 4, 'reduced by the counter');
+  let r2 = H.onD20(c, p(), env, 'save', { nat: 9, total: 12 }, { ability: 'wis', dc: 15 }); assert.equal(r2.total, 15); assert.ok(/Blood Frenzy \+3/.test(r2.note));
+  r2 = H.onD20(c, p(), env, 'save', { nat: 2, total: 5 }, { ability: 'wis', dc: 15 }); assert.ok(r2.total < 15 && !/Blood Frenzy/.test(r2.note), 'out of reach');
+  c.hp = '3'; d = H.takeDamage(c, p(), env, [{ amount: 50, type: 'cold' }]); assert.equal(+c.hp, 1, 'stays up'); assert.equal(c.hook.flags.stacks, 0);
+  assert.ok(H.onTurnStart(c, p(), env).some(n => /regains 5 HP/.test(n))); assert.equal(+c.hp, 6);
+  H.onRest(c, p(), env, 'long'); assert.equal(use(), 0); assert.equal(+c.tempHp, 4);
+  c.hp = '6'; const fe = p().list.find(e => e.name === 'Blood Frenzy'); H.postUse(c, p(), env, { u: fe, use: { run: 'bloodFrenzy' }, env: {} }); assert.equal(+c.hp, 11, 'a button runs onUse');
+  const ex = C.register(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'docs/example-pack.json'), 'utf8')));
+  assert.deepEqual(ex.problems, [], 'the guide\'s example pack loads clean'); assert.equal(ex.counts.mechanics, 2);
+  const cp = C.register({ id: 'test-mech2', name: 'Other', version: 1, mechanics: { bloodFrenzy: { onHit: [{ say: 'mine now' }] }, sneakAttack: { onHit: [{ say: 'x' }] } } });
+  assert.equal(cp.problems.filter(x => x.level === 'error').length, 2, 'a mechanic name is owned by one pack, and never replaces the rules');
+  C.unregister('test-mech'); assert.equal(H.onHit(c, p(), env, { target: foe, wp: {} }).filter(x => /Blood Frenzy/.test(x.text)).length, 0, 'gone with its pack');
+  console.log('mechanics tests passed');
+}
