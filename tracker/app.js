@@ -333,7 +333,8 @@
     const features = (c.trackers || []).filter(t => !(+t.max > 0));
     $('tab-sheet').innerHTML = `
       <section class="card hero"><div class="row"><div><h1>${esc(c.name || 'New hero')}</h1><p class="muted">${esc(sub)}</p></div><div class="row gap" style="margin:0"><button class="ghost small" data-act="levelUp">Level up</button><button class="ghost small" data-act="edit">Edit</button></div></div></section>
-      <section class="card"><h2>Party</h2><div class="chips">${S.roster.map((h, i) => `<button class="chip ${i === S.active ? 'on' : ''}" data-act="hero" data-i="${i}" aria-pressed="${i === S.active}">${esc(h.char.name || 'New hero')}${h.char.sidekick ? ' (sidekick)' : ''}</button>`).join('')}</div>
+      <section class="card"><h2>Party</h2>${[['hero', 'Heroes'], ['sidekick', 'Sidekicks (take class levels)'], ['companion', 'Companions (familiars, steeds, summons: at their stat block)']].map(([k, label]) => { const xs = S.roster.map((h, i) => [h, i]).filter(([h]) => window.Build.kindOf(h.char) === k);
+        return xs.length ? `<h3>${label}</h3><div class="chips">${xs.map(([h, i]) => `<button class="chip ${i === S.active ? 'on' : ''}" data-act="hero" data-i="${i}" aria-pressed="${i === S.active}">${esc(h.char.name || 'New hero')}</button>`).join('')}</div>` : ''; }).join('')}
         <div class="row gap wrap"><button class="primary" data-act="newChar">New hero</button>${window.Build.sidekickClasses().length ? '<button data-act="sidekick">Add sidekick</button>' : ''}<button data-act="companion">Add companion</button>
         <button class="ghost" data-act="export">Export</button><label class="button ghost">Import<input type="file" id="importFile" accept=".json" hidden></label>
         <button class="ghost" data-act="packs">Content packs (${window.Packs.count()})</button>
@@ -786,6 +787,7 @@
 
   // ---------- a creature for the party: a companion (familiar, Primal Companion, summon) or a Wild Shape form ----------
   let pickFor = null;   // { kind: 'companion' | 'wild', q, s }; s: a spell's summon or shape ({ spell, conc, monster, filter, count, type, maxCr, not })
+  const castCreature = () => { const d = A.def; openCreatures(d.shape ? 'wild' : 'companion', Object.assign({ spell: d.name, conc: d.concentration ? concKey(C()) : '' }, d.shape || d.summon)); };
   function openCreatures(kind, s = null) {
     const c = C(); pickFor = pickFor && pickFor.kind === kind && pickFor.s === s ? pickFor : { kind, q: '', s };
     const f = s && (s.filter || s), lim = f && (f.maxCr === 'level' ? T.level(c) : f.maxCr), max = s ? (lim != null ? lim : 99) : kind === 'wild' ? window.Build.wildShapeCR(T.level(c), /Moon/.test(c.subClass || '')) : 99, q = pickFor.q.toLowerCase();
@@ -793,6 +795,7 @@
       : kind !== 'wild' || (/beast/i.test(m.type) && window.Build.crNum(m.cr) <= max && (T.level(c) >= 8 || !(m.speed || {}).fly));
     const xs = Object.entries(MONSTERS).filter(([, m]) => fits(m)
       && (!q || m.name.toLowerCase().includes(q) || String(m.type).toLowerCase().includes(q))).sort((a, b) => window.Build.crNum(b[1].cr) - window.Build.crNum(a[1].cr) || a[1].name.localeCompare(b[1].name)).slice(0, 60);
+    if (s && kind === 'companion' && !q && xs.length === 1) return pickCreature(xs[0][0]);   // only one creature fits the spell: no need to ask
     $('dlgBody').innerHTML = `<h2>${s ? esc(s.spell) : kind === 'wild' ? 'Wild Shape' : 'Add a companion'}</h2>
       <p class="muted small">${s ? `${kind === 'wild' ? 'The form: you gain Temporary HP equal to its HP.' : `It joins the party${s.count > 1 ? ` (${s.count} of them)` : ''} with its own sheet.`}${s.conc ? ' It ends with your Concentration.' : ''}${max < 99 ? ` CR ${max} or lower.` : ''}` : kind === 'wild' ? `A Beast of CR ${max < 1 ? '1/' + 1 / max : max} or lower${T.level(c) < 8 ? ' without a fly Speed' : ''}. You keep your HP, INT, WIS, CHA and proficiencies, and gain ${T.level(c)} Temporary HP. It spends a Wild Shape use.` : 'Any creature, at its stat block: a familiar, a Primal Companion, a steed, a summon. It joins the party with its own sheet.'}</p>
       <input id="crQ2" placeholder="Search creatures" value="${esc(pickFor.q)}" aria-label="Search creatures">
@@ -1163,6 +1166,7 @@
       case 'sidekick': return window.Creator.sidekick(Math.round(S.roster.reduce((n, x) => n + T.level(x.char), 0) / S.roster.length), addHero);   // the party's average level
       case 'levelUp':
         if (c.build) return window.Creator.levelUp(c, (sheet, riders) => { HERO().char = sheet; syncRiders(riders); toast(`<b>${esc(sheet.name)}</b> is now level ${sheet.level}.`); render(); });
+        if (window.Build.kindOf(c) === 'companion') return toast('A companion stays at its stat block and does not take levels. Change it under Edit.');
         if (c.sidekick && +c.level < 20) return window.Creator.sidekickLevelUp(c, () => {   // its new choices, ASI and Expertise are asked; new spells open the spell step
           const was = (c.spells || []).length; syncRiders(c.sidekick.riders); toast(`<b>${esc(c.name)}</b> is now level ${c.level}.`); render();
           const L = +c.level, B = window.Build; if (c.spellAbility && (B.cantripCount(c.className, L) > B.cantripCount(c.className, L - 1) || B.preparedCount(c.className, L, c) > B.preparedCount(c.className, L - 1, c)) && was >= 0) window.Creator.spells(c, sheet => { HERO().char = sheet; render(); });
@@ -1212,8 +1216,8 @@
         (c.spells = c.spells || []).push(sp); $('dlg').close(); break;
       }
       case 'spellDel': c.spells = c.spells.filter(x => x.id != A.sp.id); $('dlg').close(); break;
-      case 'castCreature': { const d = A.def; return openCreatures(d.shape ? 'wild' : 'companion', Object.assign({ spell: d.name, conc: d.concentration ? concKey(c) : '' }, d.shape || d.summon)); }
-      case 'castNow': { pay(); const xs = castExtras(); const msg = `<b>${esc(A.sp.name)}</b> is cast.${noteHtml(xs)}`; if (xs.length) log(msg); toast(msg); A.castDone = msg; renderAttack(); return render(); }
+      case 'castCreature': return castCreature();
+      case 'castNow': { pay(); const xs = castExtras(); const msg = `<b>${esc(A.sp.name)}</b> is cast.${noteHtml(xs)}`; if (xs.length) log(msg); toast(msg); A.castDone = msg; renderAttack(); render(); if (A.def && !A.def.shape && summons(A.def)) castCreature(); return; }   // a summoning spell brings its creature at once
       case 'castTo': { const i = +id, mx = +b.dataset.max || 99;
         A.multi = A.multi.includes(i) ? A.multi.filter(x => x !== i) : A.multi.concat(i).slice(-mx); A.targetId = A.multi[0] || ''; return renderAttack(); }
       case 'fxTo': { const i = +b.dataset.i, mx = +b.dataset.max || 1; A.fxTo = A.fxTo.includes(i) ? A.fxTo.filter(x => x !== i) : A.fxTo.concat(i).slice(-mx); return renderAttack(); }
