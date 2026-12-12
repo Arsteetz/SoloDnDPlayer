@@ -101,7 +101,9 @@
   const pointBuyCost = base => T.ABILS.reduce((n, a) => n + (PB_COST[base[a]] === undefined ? 99 : PB_COST[base[a]]), 0);
   const suggestScores = cls => Object.fromEntries((PRIORITY[cls] || T.ABILS).map((a, i) => [a, ARRAY[i]]));
   function finalScores(b) {
-    return Object.fromEntries(T.ABILS.map(a => [a, Math.min(20, (+b.base[a] || 10) + ((b.bgBonus || {})[a] || 0) + ((b.asi || {})[a] || 0))]));
+    // a feat taken at a level-up can raise one ability (b.featAsi: feat -> ability)
+    const fromFeats = a => (b.feats || []).reduce((n, f) => n + ((b.featAsi || {})[f] === a ? ((F.FEATS[f] || {}).asi || {}).amount || 1 : 0), 0);
+    return Object.fromEntries(T.ABILS.map(a => [a, Math.min(20, (+b.base[a] || 10) + ((b.bgBonus || {})[a] || 0) + ((b.asi || {})[a] || 0) + fromFeats(a))]));
   }
 
   // The sheet for a build. prev (the sheet being levelled up) keeps its used counts, HP lost, notes and gear.
@@ -123,7 +125,8 @@
         desc: [f.text, pick && pick.text, roll && `Roll ${roll}.`].filter(Boolean).join(' '), source: f.source });
     });
     const feat = (name, why) => { const d = F.FEATS[String(name).replace(/\s*\(.*\)$/, '')]; fxHp((d || {}).fx); trackers.push(tracker(`Feat: ${name}`, { desc: [(d || {}).text, why].filter(Boolean).join(' '), source: why })); };
-    if (bg.feat) feat(bg.feat, `Origin feat from the ${b.bg} background.`);
+    if (b.bgFeat || bg.feat) feat(b.bgFeat || bg.feat, `Origin feat from the ${b.bg} background.`);
+    (b.feats || []).forEach(n => feat(n, 'Feat taken in place of an Ability Score Improvement.'));
     if (b.originFeat) feat(b.originFeat, 'Origin feat from Human (Versatile).');
     (prev ? prev.trackers : []).filter(t => t.custom).forEach(t => trackers.push(t));
 
@@ -143,11 +146,12 @@
     const hd = cls.hitDie || 8;
     const maxHp = Math.max(L, hd + mods.con + (L - 1) * (hd / 2 + 1 + mods.con) + (sp.hpPerLevel || 0) * L + hpBonus);
     const c = cls.caster, spellSlots = slotsFor(c, L, prev);
-    const spells = spellRows([].concat(b.cantrips || [], b.spells || [], alwaysPrepared(b.sub, L)));
+    const spells = spellRows([].concat(b.cantrips || [], b.spells || [], alwaysPrepared(b.sub, L))).concat(((prev && prev.spells) || []).filter(s => s.custom));   // spells you added yourself stay
 
     const lost = prev ? Math.max(0, (+prev.maxHp || 0) - (+prev.hp || 0)) : 0;
     return Object.assign({}, prev || {}, {
-      version: 3, name: b.name || (prev && prev.name) || '', className: b.cls, subClass: L >= 3 ? b.sub || '' : '', race: b.species, bg: b.bg, level: String(L),
+      version: 3, name: b.name || (prev && prev.name) || '', className: b.cls, subClass: L >= 3 ? b.sub || '' : '', race: b.species, level: String(L),
+      bg: b.bgFeat && b.bgFeat !== bg.feat ? `${b.bg} (${b.bgFeat})` : b.bg,   // a swapped feat: the engine must not add the background's usual one
       stats, saves: Object.fromEntries((cls.saves || []).map(a => [a, true])), skills, expertise: (prev && prev.expertise) || {},
       ac: String(ac), speed: `${speed}ft`, senses, hitDice: `d${hd}`, maxHp: String(maxHp), hp: String(Math.max(0, maxHp - lost)), tempHp: prev ? prev.tempHp : '0',
       trackers, weapons, inventory, spells, spellSlots, choices: picks,
@@ -181,6 +185,8 @@
 
   // ---------- Sidekicks: a creature of CR 1/2 or lower that takes levels ----------
   // With a content pack that brings sidekick classes loaded, those (and their features) are used; otherwise plain labels.
+  // What a sidekick class asks you to choose at this level (Martial Role: Attacker or Defender).
+  const sidekickChoices = (cls, L) => ((CLASSES[cls] || {}).sidekick ? F.classFeatures(cls).filter(f => f.choices && (f.level || 1) <= clampL(L)) : []);
   const sidekickClasses = () => { const xs = Object.keys(CLASSES).filter(k => CLASSES[k].sidekick); return xs.length ? xs : ['Warrior Sidekick', 'Expert Sidekick', 'Spellcaster Sidekick']; };
   // The sidekick class's features for the level, as sheet rows; options a feature offers are listed in its text.
   function sidekickClassBits(c) {
@@ -189,8 +195,9 @@
     const old = Object.fromEntries(c.trackers.map(t => [t.name, t]));
     c.trackers = c.trackers.filter(t => t.source !== c.className).concat(F.classFeatures(c.className).filter(f => (f.level || 1) <= L).map(f => {
       const max = f.uses ? F.scale(f.uses, ctx) : 0;
+      const pick = f.choices && f.choices.find(o => o.name === (c.choices || {})[f.name]);
       return { id: (old[f.name] || {}).id || uid(), name: f.name, max, used: Math.min((old[f.name] || {}).used || 0, max), recharge: byLevel(f.recharge, L) || null, source: c.className,
-        desc: [f.text, f.choices && `Options: ${f.choices.map(o => `${o.name} (${o.text || ''})`).join('; ')}`].filter(Boolean).join(' ') };
+        desc: [f.text, pick ? `Chosen: ${pick.name}. ${pick.text || ''}` : f.choices && `Options: ${f.choices.map(o => `${o.name} (${o.text || ''})`).join('; ')}`].filter(Boolean).join(' ') };
     }));
     c.spellSlots = slotsFor(K.caster, L, c); c.spellAbility = K.caster ? K.caster.ability : '';
   }
@@ -226,7 +233,7 @@
       spellSlots: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => [n, { max: 0, used: 0 }])), spellAbility: '',
       notes: [`Sidekick: ${o.cls}, built on the ${M.name} stat block (${M.size} ${M.type}, CR ${M.cr}).`, M.languages && `Languages: ${M.languages}.`, M.gear && `Gear: ${M.gear}.`,
         line([].concat(M.resist || []).map(x => ({ name: 'Resist', text: x })), ''), !(CLASSES[o.cls] || {}).sidekick && 'Add the sidekick class features for its level under Edit (Uses) or here.'].filter(Boolean).join('\n'),
-      deathSaves: { successes: 0, failures: 0 }, conditions: {},
+      deathSaves: { successes: 0, failures: 0 }, conditions: {}, choices: Object.assign({}, o.picks),
     };
     sidekickClassBits(sheet); return sheet;
   }
@@ -237,5 +244,5 @@
   }
 
   root.Build = { ARRAY, PB_COST, PB_BUDGET, PRIORITY, kitsOf, STAPLES, sidekickClasses, spellRows, asiCount, casterOf, maxSpellLevel, cantripCount, preparedCount,
-    alwaysPrepared, featuresOf, choicesOf, pointBuyCost, suggestScores, finalScores, derive, ridersFor, sidekickCreatures, sidekick, sidekickLevel };
+    alwaysPrepared, featuresOf, choicesOf, pointBuyCost, suggestScores, finalScores, derive, ridersFor, sidekickCreatures, sidekickChoices, sidekick, sidekickLevel };
 })(typeof window !== 'undefined' ? window : globalThis);

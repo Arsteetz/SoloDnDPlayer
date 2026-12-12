@@ -43,7 +43,7 @@
       Object.keys(BACKGROUNDS).map(n => { const g = BACKGROUNDS[n]; return card('bg', n, b().bg === n, n, `${g.skills.map(s => T.SKILL_NAMES[s]).join(', ')} · ${g.feat} · ${g.tool}`); }).join(''),
 
     abilities: () => {
-      const fin = B.finalScores(b()), bg = BACKGROUNDS[b().bg] || { abilities: [] }, asiMax = B.asiCount(b().cls, L()) * 2;
+      const fin = B.finalScores(b()), bg = BACKGROUNDS[b().bg] || { abilities: [] }, feats = b().feats || [], asiMax = asiPoints();
       const asiUsed = Object.values(b().asi || {}).reduce((a, n) => a + n, 0);
       let h = '';
       if (!st.prev) {
@@ -64,6 +64,13 @@
           <span class="pill">${fin[a]} (${T.sign(T.mod(fin[a]))})</span></div></div>`;
       }).join('');
       if (asiMax) h += `<p class="small">Ability Score Improvements from levels: <b>${asiMax - asiUsed}</b> of ${asiMax} points left (use Improve − / + on each row; 20 is the limit).</p>`;
+      if (B.asiCount(b().cls, L())) {
+        const open = Object.keys(F.FEATS).filter(k => k !== 'Ability Score Improvement' && !['origin', 'fightingStyle'].includes(F.FEATS[k].cat) && (F.FEATS[k].level || 1) <= L() && !feats.includes(k)).sort();
+        h += `<h3>Feats</h3><p class="small muted">A feat takes the place of one improvement (2 points).</p>` + feats.map(n => { const d = F.FEATS[n] || {}, opts = d.asi ? (d.asi.options || T.ABILS) : null;
+          return `<div class="res"><div><b>${esc(n)}</b><p class="small muted">${esc(d.text || '')}</p></div><div class="row gap">${opts ? `<select class="narrow" data-ch="featAsi" data-f="${esc(n)}" aria-label="${esc(n)}: which ability goes up">${opts.map(a => `<option value="${a}" ${(b().featAsi || {})[n] === a ? 'selected' : ''}>+${d.asi.amount || 1} ${ABN[a]}</option>`).join('')}</select>` : ''}<button class="small ghost" data-c="featDel" data-v="${esc(n)}" aria-label="Remove ${esc(n)}">✕</button></div></div>`; }).join('');
+        if (asiMax - asiUsed >= 2) h += `<label>Take a feat instead<select data-ch="featAdd"><option value="">Choose a feat…</option>${open.map(k => `<option>${esc(k)}</option>`).join('')}</select></label>`;
+      }
+      if (!st.prev && bg.feat) h += `<label>Origin feat from your background<select data-ch="bgFeat">${Object.keys(F.FEATS).filter(k => F.FEATS[k].cat === 'origin' || k === bg.feat).concat(F.FEATS[bg.feat] ? [] : [bg.feat]).sort().map(k => `<option ${(b().bgFeat || bg.feat) === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></label>`;
       if (!st.prev && bg.abilities.length) {
         h += `<h3>Background bonus (${esc(b().bg)})</h3><div class="seg" role="group" aria-label="Background bonus">
           <button data-c="bonusMode" data-v="21" aria-pressed="${st.bonusMode === '21'}">+2 and +1</button><button data-c="bonusMode" data-v="111" aria-pressed="${st.bonusMode === '111'}">+1 to all three</button></div>`;
@@ -121,7 +128,7 @@
     if (s === 'background' && !b().bg) return 'Pick a background.';
     if (s === 'abilities') {
       if (st.method === 'buy' && B.pointBuyCost(b().base) > B.PB_BUDGET) return 'You have spent more than 27 points.';
-      if (Object.values(b().asi || {}).reduce((a, n) => a + n, 0) > B.asiCount(b().cls, L()) * 2) return 'Too many improvement points.';
+      if (Object.values(b().asi || {}).reduce((a, n) => a + n, 0) > asiPoints()) return 'Too many improvement points: lower one, or remove a feat.';
     }
     if (s === 'skills') {
       const sp = SPECIES[b().species].skillChoice;
@@ -165,12 +172,13 @@
       case 'cls': b().cls = v; b().sub = ''; b().skillsClass = []; b().cantrips = []; b().spells = []; b().kit = 0; if (st.method !== 'manual' && st.method !== 'buy') setPool(st.pool); setBonus(); break;
       case 'sub': b().sub = v; break;
       case 'lvl': b().level = Math.max(st.prev ? +st.prev.level : 1, Math.min(20, L() + +v)); break;
-      case 'bg': b().bg = v; setBonus(); break;
+      case 'bg': b().bg = v; b().bgFeat = ''; setBonus(); break;
       case 'method': st.method = v; if (v === 'array') setPool(B.ARRAY.slice()); if (v === 'roll') setPool(st.rolled || B.ARRAY.slice()); if (v === 'buy') T.ABILS.forEach(k => { b().base[k] = Math.max(8, Math.min(15, b().base[k])); }); break;
       case 'rollScores': st.rolled = T.ABILS.map(() => { const r = [0, 0, 0, 0].map(() => 1 + Math.floor(Math.random() * 6)).sort((x, y) => y - x); return r[0] + r[1] + r[2]; }); setPool(st.rolled); break;
       case 'buy': { const n = b().base[a] + +v; if (n >= 8 && n <= 15) b().base[a] = n; break; }
       case 'asi': { const cur = b().asi[a] || 0, n = cur + +v, used = Object.values(b().asi).reduce((x, y) => x + y, 0);
-        if (n >= 0 && (+v < 0 || (used < B.asiCount(b().cls, L()) * 2 && B.finalScores(b())[a] < 20))) b().asi[a] = n; break; }
+        if (n >= 0 && (+v < 0 || (used < asiPoints() && B.finalScores(b())[a] < 20))) b().asi[a] = n; break; }
+      case 'featDel': b().feats = (b().feats || []).filter(n => n !== v); delete (b().featAsi || {})[v]; break;
       case 'bonusMode': st.bonusMode = v; setBonus(); break;
       case 'skillsClass': toggle('skillsClass', v, C.skillChoices.count); break;
       case 'skillsSpecies': toggle('skillsSpecies', v, SPECIES[b().species].skillChoice.count); break;
@@ -194,9 +202,14 @@
     else if (el.dataset.ch === 'bonus') { const n = +el.dataset.n, was = Object.keys(b().bgBonus).find(k => b().bgBonus[k] === n), o = 3 - n;
       const otherAb = Object.keys(b().bgBonus).find(k => b().bgBonus[k] === o);
       b().bgBonus = { [el.value]: n, [otherAb === el.value ? was : otherAb]: o }; }
+    else if (el.dataset.ch === 'featAdd' && el.value) { const d = F.FEATS[el.value] || {}; b().feats = (b().feats || []).concat(el.value); if (d.asi) (b().featAsi = b().featAsi || {})[el.value] = (d.asi.options || T.ABILS)[0]; }
+    else if (el.dataset.ch === 'featAsi') (b().featAsi = b().featAsi || {})[el.dataset.f] = el.value;
+    else if (el.dataset.ch === 'bgFeat') b().bgFeat = el.value;
     else return;
     render();
   }
+  // Improvement points left to hand out: two per Ability Score Improvement level, less two per feat taken instead.
+  const asiPoints = () => Math.max(0, B.asiCount(b().cls, L()) - (b().feats || []).length) * 2;
   function finish() {
     // a sidekick's spells: only the list changes
     const sheet = st.prev && st.prev.sidekick ? Object.assign({}, st.prev, { spells: B.spellRows(b().cantrips.concat(b().spells)), picked: { cantrips: b().cantrips, spells: b().spells } })
@@ -222,6 +235,7 @@
       <label>Class<select data-ch="skCls">${B.sidekickClasses().map(c => `<option ${sk.cls === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
       <div class="grid2"><label>Level<input type="number" min="1" max="20" value="${sk.level}" data-in="skLevel"></label><label>Name<input value="${esc(sk.name)}" placeholder="(the creature's)" data-in="skName"></label></div>
       <input placeholder="Search creatures" value="${esc(sk.q || '')}" data-in="skQ" id="skQ" aria-label="Search creatures">
+      ${B.sidekickChoices(sk.cls, sk.level).map(f => `<label>${esc(f.name)}<select data-ch="skChoice" data-f="${esc(f.name)}">${f.choices.map(o => `<option ${sk.picks[f.name] === o.name ? 'selected' : ''} title="${esc(o.text || '')}">${esc(o.name)}</option>`).join('')}</select></label>`).join('')}
       <div id="skList">${xs.map(M => `<button class="pickcard" data-c="skPick" data-v="${esc(M.key)}"><b>${esc(M.name)}</b><span>CR ${esc(M.cr)} · ${esc(M.size)} ${esc(M.type)} · AC ${M.ac} · ${M.hp} HP${M.languages ? ' · ' + esc(M.languages) : ''}</span></button>`).join('') || '<p class="muted">No creature fits.</p>'}</div>
       <div class="row end"><button class="ghost" data-c="cancel">Cancel</button></div></div>`;
   }
@@ -231,10 +245,10 @@
     if (el.closest('[data-creator]')) return click(el);
     if (el.closest('[data-sidekick]')) {
       if (el.dataset.c === 'cancel') return $('dlg').close();
-      if (el.dataset.c === 'skPick') { const sheet = B.sidekick(el.dataset.v, sk); $('dlg').close(); sk.onDone(sheet, []); }
+      if (el.dataset.c === 'skPick') { B.sidekickChoices(sk.cls, sk.level).forEach(f => { sk.picks[f.name] = sk.picks[f.name] || f.choices[0].name; }); const sheet = B.sidekick(el.dataset.v, sk); $('dlg').close(); sk.onDone(sheet, []); }
     }
   });
-  document.addEventListener('change', ev => { if (ev.target.closest('[data-creator]')) change(ev.target); else if (ev.target.dataset.ch === 'skCls') { sk.cls = ev.target.value; sidekickRender(); } });
+  document.addEventListener('change', ev => { if (ev.target.closest('[data-creator]')) change(ev.target); else if (ev.target.dataset.ch === 'skCls') { sk.cls = ev.target.value; sk.picks = {}; sidekickRender(); } else if (ev.target.dataset.ch === 'skChoice') sk.picks[ev.target.dataset.f] = ev.target.value; });
   document.addEventListener('input', ev => {
     const k = ev.target.dataset.in; if (!k) return;
     if (k === 'name') b().name = ev.target.value;
@@ -252,6 +266,6 @@
     levelUp: (c, onDone) => { const nb = again(c); nb.level = Math.min(20, +c.level + 1); start({ b: nb, prev: c, title: 'Level up', done: 'Level up', onDone }); },
     // Change the cantrips and prepared spells only.
     spells: (c, onDone) => start({ b: c.sidekick ? Object.assign(fresh(), { cls: c.className, level: +c.level }, c.picked || {}) : again(c), prev: c, only: ['spells'], title: 'Spells', done: 'Save spells', onDone }),
-    sidekick: (level, onDone) => { sk = { cls: B.sidekickClasses()[0], level: level || 1, name: '', q: '', onDone }; sidekickRender(); $('dlg').showModal(); $('dlg').scrollTop = 0; },
+    sidekick: (level, onDone) => { sk = { cls: B.sidekickClasses()[0], level: level || 1, name: '', q: '', picks: {}, onDone }; sidekickRender(); $('dlg').showModal(); $('dlg').scrollTop = 0; },
   };
 })();

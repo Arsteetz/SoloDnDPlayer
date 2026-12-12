@@ -42,4 +42,11 @@ assert.equal(T.spellDice({ level: 0, damage: [{ dice: '1d10', type: 'Force' }], 
 assert.equal(T.spellDice({ level: 1, heal: { dice: '2d8', addMod: true }, upcast: { dice: '2d8', per: 1 } }, 1, 1).type, 'healing');
 assert.equal(T.attackOutcome(19, 21, 30, 19), 'crit');
 assert.deepEqual(T.damageParts(c, sword, [], { dmgDice: '1d8', dmgBonus: 5, extraDamage: [{ dice: '2d6', from: 'Flame Tongue' }] }).map(p => p.dice), ['1d8+5', '2d6']);
+
+// Extras on spell damage, with a daily pool on top of once a turn (6 a day, once each turn).
+const surge = { id: 7, name: 'Surge', appliesTo: 'spell', limit: 'turn', pool: 2, options: [{ label: '+HALFLVL', dice: 'HALFLVL' }] };
+assert.ok(T.ridersFor([surge, charger], { spell: true }).includes(surge)); assert.ok(!T.ridersFor([surge], sword).length); assert.ok(!T.ridersFor([{ ...charger, used: false }], { spell: true }).length);
+T.spendRiders([surge], [{ id: 7 }]); assert.ok(!T.ridersFor([surge], { spell: true }).length, 'used this turn');
+T.resetRiders([surge], 'turn'); assert.equal(T.ridersFor([surge], { spell: true }).length, 1); T.spendRiders([surge], [{ id: 7 }]); T.resetRiders([surge], 'turn');
+assert.ok(!T.ridersFor([surge], { spell: true }).length, 'pool empty'); T.resetRiders([surge], 'long'); assert.equal(T.ridersFor([surge], { spell: true }).length, 1);
 console.log('tracker tests passed');

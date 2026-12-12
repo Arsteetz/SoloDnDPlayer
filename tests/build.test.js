@@ -71,3 +71,15 @@ assert.equal(F.derive(barb).ac, ac0, 'not attuned: no effect');
 barb.inventory[barb.inventory.length - 1].attuned = true; bp = F.derive(barb);
 assert.equal(bp.ac, ac0 + 1); assert.equal(bp.saveBonus('dex'), dex0 + 1);
 console.log('effect tests passed');
+
+// A feat in place of an Ability Score Improvement, a swapped background feat, and a sidekick's class choice.
+const wc = B.derive({ ...fighter, asi: {}, feats: ['Grappler'], featAsi: { Grappler: 'dex' }, bgFeat: 'Alert' });
+assert.equal(wc.stats.str, 17); assert.equal(wc.stats.dex, B.derive({ ...fighter, asi: {} }).stats.dex + 1);
+assert.ok(wc.trackers.some(t => t.name === 'Feat: Grappler') && wc.trackers.some(t => t.name === 'Feat: Alert') && !wc.trackers.some(t => t.name === 'Feat: Savage Attacker'));
+const wcp = F.derive(wc); assert.ok(wcp.has('Grappler') && wcp.has('Alert')); assert.ok(!wcp.has('Savage Attacker'), 'the swapped-out feat is gone');
+globalThis.SRDEngine.content.register({ id: 'test2', name: 'Test 2', version: 1, classes: { 'Fighter Friend': { sidekick: true, hitDie: 8, saves: [],
+  features: [{ name: 'Role', level: 1, text: 'Pick one.', choices: [{ name: 'Striker', text: '+2 to hit.', fx: [{ type: 'toHit', target: 'any', value: 2 }] }, { name: 'Guard', text: 'Protects.' }] }] } } });
+assert.deepEqual(B.sidekickChoices('Fighter Friend', 1).map(f => f.name), ['Role']);
+const sk2 = B.sidekick('guard', { cls: 'Fighter Friend', level: 1, picks: { Role: 'Striker' } });
+assert.equal(F.derive(sk2).of('toHit').length, 1); assert.ok(sk2.trackers.find(t => t.name === 'Role').desc.includes('Chosen: Striker'));
+console.log('feat and sidekick choice tests passed');

@@ -62,7 +62,24 @@
     + p.of('passiveBuff').filter(x => x.target === 'skill_' + s).reduce((n, x) => n + Math.max(1, p.mods[x.mod] || 0), 0);
   // A sidekick's attacks keep its stat block's numbers; a hero's come from the engine (features, magic weapons).
   const wpOf = (c, p, w) => (c.sidekick ? null : F.weaponProfile(p, w));
-  const toHit = (c, w, wp) => (wp ? wp.toHit + (+w.atkBonus || 0) : T.attackBonus(c, w));
+  const toHit = (c, w, wp, p) => (wp ? wp.toHit + (+w.atkBonus || 0)
+    : T.attackBonus(c, w) + (p ? p.of('toHit').filter(x => x.target === 'any' || x.target === T.weaponKind(w)).reduce((n, x) => n + p.val(x), 0) : 0));
+  // A spell as the cast dialog needs it: the engine's entry, or one you typed in yourself (sp.custom).
+  const spellDef = sp => (E.findSpell && E.findSpell(sp.name)) || (sp.custom ? { name: sp.name, level: +sp.level || 0, cantripScale: !+sp.level, castTimeText: 'Your own spell', text: sp.custom.text || '',
+    attack: sp.custom.kind === 'attack' ? 'ranged' : undefined, save: T.ABILS.includes(sp.custom.kind) ? sp.custom.kind : undefined, saveHalf: !!sp.custom.half, concentration: !!sp.custom.conc,
+    damage: sp.custom.dice ? [{ dice: sp.custom.dice, type: sp.custom.type || '' }] : [] } : null);
+  // Concentration ends: a new Concentration spell, a failed save, 0 HP, a rest, or you drop it.
+  function endConcentration(c, why) { if (!c.concentrating) return; log(`Concentration on <b>${esc(c.concentrating)}</b> ends${why ? ` (${why})` : ''}.`); c.concentrating = ''; }
+  // Damage while concentrating: a CON save (the engine's DC, Advantage from War Caster and the like), rolled in Auto mode.
+  function concentrationSave(c, damage) {
+    if (!c.concentrating) return;
+    if (+c.hp === 0) return endConcentration(c, '0 HP');
+    const p = P(c), dc = E.rules.concentrationDC(damage), bonus = p.saveBonus('con'), why = adv(p, 'save_vs_concentration', 'save_con');
+    if (!auto()) return toast(`<b>Concentration (${esc(c.concentrating)})</b>: roll a CON save, <b>${why.length ? '2d20, keep higher,' : 'd20'} ${T.sign(bonus)}</b> against DC ${dc}. If it fails, tap ✕ next to the spell.`);
+    const r = T.rollD20(bonus, why.length ? 'adv' : 'normal'), ok = r.total >= dc;
+    const msg = `<b>Concentration save</b> (${esc(c.concentrating)}): ${r.total} <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(bonus)}${why.length ? ', Advantage: ' + esc(why.join(', ')) : ''})</span> vs DC ${dc}: <b>${ok ? 'kept' : 'lost'}</b>`;
+    log(msg); toast(msg); if (!ok) endConcentration(c);
+  }
   const spellAbil = (c, p) => c.spellAbility || ['int', 'wis', 'cha'].sort((x, y) => p.mods[y] - p.mods[x])[0];
   const itemDef = it => F.itemDef(it);
   const tracked = (c, name) => (c.trackers || []).find(t => +t.max > 0 && (t.name === name || t.name.startsWith(name + ':') || t.name === 'Feat: ' + name));
@@ -183,8 +200,8 @@
         <label>Gold (GP)<input id="gp" type="number" min="0" value="${+((c.currency || {}).gp) || 0}"></label></section>
       <section class="card"><div class="row"><h2>Situational features</h2><button class="ghost small" data-act="addRider">Add</button></div>
         <p class="muted small">Things like Charger or Sneak Attack. They show up as options when you hit, and turn-limited ones reset when you tap End Turn.</p>
-        ${HERO().riders.map(r => `<div class="res"><div><b>${esc(r.name)}</b> <small class="muted">${esc(r.appliesTo)} · ${esc({ turn: 'once a turn', short: 'once per Short Rest', long: 'once per Long Rest', none: 'no limit' }[r.limit])}${r.used ? ' · used' : ''}</small></div>
-          <div class="row gap">${r.used ? `<button class="small ghost" data-act="riderReset" data-id="${r.id}">Reset</button>` : ''}<button class="small ghost" data-act="riderDel" data-id="${r.id}" aria-label="Remove ${esc(r.name)}">✕</button></div></div>`).join('') || '<p class="muted small">None yet.</p>'}
+        ${HERO().riders.map(r => `<div class="res"><div><b>${esc(r.name)}</b> <small class="muted">${esc(r.appliesTo)} · ${esc({ turn: 'once a turn', short: 'once per Short Rest', long: 'once per Long Rest', none: 'no limit' }[r.limit])}${r.pool ? ` · ${r.pool - (r.spent || 0)}/${r.pool} left` : ''}${r.used ? ' · used' : ''}</small></div>
+          <div class="row gap">${r.used || r.spent ? `<button class="small ghost" data-act="riderReset" data-id="${r.id}">Reset</button>` : ''}<button class="small ghost" data-act="riderDel" data-id="${r.id}" aria-label="Remove ${esc(r.name)}">✕</button></div></div>`).join('') || '<p class="muted small">None yet.</p>'}
       </section>
       ${features.length ? `<section class="card"><details><summary><h2>Features</h2></summary>${features.map(t => `<p><b>${esc(t.name)}</b> <span class="muted">${esc(t.desc || '')}</span></p>`).join('')}</details></section>` : ''}`;
   }
@@ -217,7 +234,7 @@
     const caster = (c.spells || []).length || ((c.build || c.sidekick) && c.spellAbility);
     const defenses = [['Resist', p.resist], ['Immune', p.immune.concat(p.condImmune)]].filter(x => x[1].length).map(([l, v]) => `<b>${l}</b> ${esc(v.join(', '))}`).join(' · ');
     const rows = actionRows(c, p), ab = spellAbil(c, p);
-    const attackRow = w => { const wp = wpOf(c, p, w); return `<button class="attack" data-act="attack" data-id="${w.id}"><b>${esc(w.name)}</b><span>${T.sign(toHit(c, w, wp))} to hit · ${esc(T.damageParts(c, w, [], wp).map(x => x.dice).join(' + '))} ${esc((wp || w).dmgType || '')}</span></button>`; };
+    const attackRow = w => { const wp = wpOf(c, p, w); return `<button class="attack" data-act="attack" data-id="${w.id}"><b>${esc(w.name)}</b><span>${T.sign(toHit(c, w, wp, p))} to hit · ${esc(T.damageParts(c, w, [], wp).map(x => x.dice).join(' + '))} ${esc((wp || w).dmgType || '')}</span></button>`; };
     $('tab-fight').innerHTML = `
       <section class="card hero"><div class="row"><div><h1>${esc(c.name || 'New hero')}</h1><p class="muted">Round ${S.round}${S.roster.length > 1 ? ` · <span class="chips inline">${S.roster.map((h, i) => `<button class="chip ${i === S.active ? 'on' : ''}" data-act="hero" data-i="${i}" aria-pressed="${i === S.active}">${esc(h.char.name || 'New hero')}</button>`).join('')}</span>` : ''}</p></div><button class="primary" data-act="endTurn">End turn</button></div>
         <div class="vitals">
@@ -226,16 +243,17 @@
           <div><b>${p.speed} ft</b><span>Speed</span></div>
           <div><b>+${pb}</b><span>Prof</span></div>
         </div>
+        ${c.concentrating ? `<p class="small"><span class="pill">Concentrating: ${esc(c.concentrating)}</span> <button class="small ghost" data-act="concEnd" aria-label="Stop concentrating on ${esc(c.concentrating)}">✕</button></p>` : ''}
         ${p.acWhy.length ? `<p class="small muted">AC includes ${esc(p.acWhy.join(', '))}</p>` : ''}${defenses ? `<p class="small">${defenses}</p>` : ''}</section>
       ${!c.name && !c.className ? '<section class="card"><p>No hero yet. Make one on the Character page.</p><button class="primary" data-tab="sheet">Go to Character</button></section>' : ''}
       ${hpCard(c)}
-      <section class="card"><div class="row"><h2>Attacks</h2><span class="row gap" style="margin:0">${p.attacks > 1 ? `<span class="pill">${p.attacks} per Attack action</span>` : ''}<button class="ghost small" data-act="edit">Edit</button></span></div>
+      <section class="card"><div class="row"><h2>Attacks</h2><span class="row gap" style="margin:0">${p.attacks > 1 ? `<span class="pill">${p.attacks} per Attack action</span>` : ''}${caster ? '' : '<button class="ghost small" data-act="addSpell">Add spell</button>'}<button class="ghost small" data-act="edit">Edit</button></span></div>
         ${(c.weapons || []).map(attackRow).join('') || '<p class="muted">No weapons yet. Tap Edit to add one.</p>'}
       </section>
-      ${caster ? `<section class="card"><div class="row"><h2>Spells</h2>${(c.build || c.sidekick) && c.spellAbility ? '<button class="ghost small" data-act="pickSpells">Choose spells</button>' : ''}</div>
+      ${caster ? `<section class="card"><div class="row"><h2>Spells</h2><span class="row gap" style="margin:0"><button class="ghost small" data-act="addSpell">Add spell</button>${(c.build || c.sidekick) && c.spellAbility ? '<button class="ghost small" data-act="pickSpells">Choose spells</button>' : ''}</span></div>
         <p class="small">Save DC <b>${8 + pb + p.mods[ab] + p.spellDC}</b> · Spell attack <b>${T.sign(pb + p.mods[ab])}</b></p>
         ${slots.map(([lv, s]) => `<div class="res"><b>Level ${lv} slots</b><div class="pips">${Array.from({ length: +s.max }, (_, i) => `<button class="pip ${i < (+s.max - (+s.used || 0)) ? 'on' : ''}" data-act="slot" data-lv="${lv}" data-i="${i}" aria-label="Level ${lv} slot ${i + 1}"></button>`).join('')}</div></div>`).join('')}
-        ${(c.spells || []).map(sp => { const d = E.findSpell && E.findSpell(sp.name), lvl = d ? d.level : +sp.level || 0, sd = d ? T.spellDice(d, p.level, lvl) : { dice: sp.damage || '' };
+        ${(c.spells || []).map(sp => { const d = spellDef(sp), lvl = d ? d.level : +sp.level || 0, sd = d ? T.spellDice(d, p.level, lvl) : { dice: sp.damage || '' };
           return `<button class="attack" data-act="cast" data-id="${sp.id}"><b>${esc(sp.name)}</b><span>${lvl ? 'Level ' + lvl : 'Cantrip'}${d && d.attack ? ` · ${T.sign(pb + p.mods[ab])} to hit` : d && d.save ? ` · ${ABN[d.save]} save` : ''}${sd.dice ? ` · ${esc(sd.dice)} ${esc(sd.type || '')}` : ''}${d && d.concentration ? ' · Concentration' : ''}</span></button>`; }).join('')}
       </section>` : ''}
       ${rows.length ? `<section class="card"><h2>Features and items</h2>${rows.map(r => actionRow(c, p, r)).join('')}</section>` : ''}
@@ -263,14 +281,14 @@
   // ---------- attack and spell flow (dialog) ----------
   let A = null; // { w | sp, targetId, adv, outcome, picks, dmgDone, ... }
   const targetNow = () => S.enemies.find(e => e.id == A.targetId);
-  const picksNow = () => (A.sp ? [] : A.picks.map(x => { const r = HERO().riders.find(y => y.id === x.id); return { id: x.id, name: r.name, ...r.options[x.i] }; }));
+  const picksNow = () => (A.picks.map(x => { const r = HERO().riders.find(y => y.id === x.id); return { id: x.id, name: r.name, ...r.options[x.i] }; }));
   function openAttack(w) {
     const c = C(), p = P(c), wp = wpOf(c, p, w), why = wp ? adv(p, 'attack_' + wp.ability, 'attack_any') : [];
     A = { w, targetId: (S.enemies.find(e => e.hp > 0) || {}).id || '', adv: why.length ? 'adv' : 'normal', why, outcome: null, picks: [], dmgDone: false };
     renderAttack(); $('dlg').showModal();
   }
   function openCast(sp) {
-    const c = C(), def = (E.findSpell && E.findSpell(sp.name)) || null, lvl = def ? def.level : +sp.level || 0;
+    const c = C(), def = spellDef(sp), lvl = def ? def.level : +sp.level || 0;
     const slots = lvl ? Object.entries(c.spellSlots || {}).filter(([n, s]) => +n >= lvl && s.max - s.used > 0).map(([n]) => +n) : [];
     const why = adv(P(c), 'attack_spell');
     A = { sp, def, lvl, slots, slot: slots[0] || 0, ally: S.active, hit: 1, targetId: (S.enemies.find(e => e.hp > 0) || {}).id || '', adv: why.length ? 'adv' : 'normal', why, outcome: null, picks: [], dmgDone: false };
@@ -284,17 +302,22 @@
       const sd = d ? T.spellDice(d, p.level, A.slot || A.lvl) : { dice: (String(A.sp.damage || '').match(/[\dd+\-\s]+/i) || [''])[0].trim(), type: '', hits: 1 };
       if (d && d.heal && d.heal.addMod && p.mods[ab]) sd.dice += T.sign(p.mods[ab]);
       const kind = !sd.dice && !(d && (d.attack || d.save)) ? 'util' : !d ? 'auto' : d.heal ? 'heal' : d.attack ? 'attack' : d.save ? 'save' : 'auto';
-      return { name: A.sp.name, bonus: p.pb + p.mods[ab], dc: 8 + p.pb + p.mods[ab] + p.spellDC, parts: sd.dice ? [{ label: A.sp.name, dice: sd.dice }] : [], type: sd.type, crit: 20, kind, hits: sd.hits, m };
+      // what features add to a spell's damage (the engine's dmgBonus effects for cantrips or spells), then the extras you picked
+      const lvl0 = !(d ? d.level : +A.sp.level), plus = kind === 'heal' || !sd.dice ? 0 : p.of('dmgBonus').filter(x => x.target === 'spell' || (x.target === 'cantrip' && lvl0)).reduce((n, x) => n + p.val(x), 0);
+      const parts = sd.dice ? [{ label: A.sp.name, dice: sd.dice + (plus ? T.sign(plus) : '') }] : [];
+      if (kind !== 'heal') picksNow().forEach(x => { if (x.dice) parts.push({ label: x.name, dice: T.resolveDice(x.dice, c) }); });
+      return { name: A.sp.name, bonus: p.pb + p.mods[ab], dc: 8 + p.pb + p.mods[ab] + p.spellDC, parts, type: sd.type, crit: 20, kind, hits: sd.hits, m };
     }
     const wp = wpOf(c, p, A.w);
     // extra damage against one kind of creature (Dragon Slayer) only counts against that kind
     const fits = wp && { ...wp, extraDamage: wp.extraDamage.filter(x => !x.vs || (m && x.vs.some(v => String(m.type).toLowerCase().includes(v)))) };
-    return { name: A.w.name, bonus: toHit(c, A.w, wp), parts: T.damageParts(c, A.w, picksNow(), fits), type: (wp || A.w).dmgType || '', crit: p.critRange, kind: 'attack', hits: 1, why: wp ? wp.why.concat(wp.dmgWhy) : [], m };
+    return { name: A.w.name, bonus: toHit(c, A.w, wp, p), parts: T.damageParts(c, A.w, picksNow(), fits), type: (wp || A.w).dmgType || '', crit: p.critRange, kind: 'attack', hits: 1, why: wp ? wp.why.concat(wp.dmgWhy) : [], m };
   }
   // A spell's slot is spent the moment you commit to casting it.
   function pay() {
     if (!A.sp || A.paid) return; A.paid = true;
     if (A.slot) C().spellSlots[A.slot].used++;
+    if (A.def && A.def.concentration) { endConcentration(C(), `casting ${A.sp.name}`); C().concentrating = A.sp.name; }
     log(`Casts <b>${esc(A.sp.name)}</b>${A.slot ? ` with a level ${A.slot} slot` : ''}${A.def && A.def.concentration ? ' (Concentration)' : ''}.`);
   }
   function renderAttack() {
@@ -330,12 +353,12 @@
     if (A.dmgDone && n.kind !== 'attack' && n.kind !== 'save') h += `<p class="result">${A.rollText || ''}</p>`;
     if (done && A.hit < n.hits) h += `<button class="primary wide" data-act="nextHit">Next one (${A.hit + 1} of ${n.hits})</button>`;
     if (A.sp && d) h += `${d.area && A.dmgDone ? '<p class="small muted">Area spell: give the same damage to the others it caught with their Damage box.</p>' : ''}<details><summary class="small muted">Spell text</summary><p class="small">${esc(d.text || '')}</p></details>`;
-    h += `<div class="row end"><button class="ghost" data-act="close">${done || A.paid ? 'Done' : 'Cancel'}</button></div>`;
+    h += `<div class="row end gap">${A.sp && !A.paid && (A.sp.custom || !C().build) ? '<button class="ghost danger small" data-act="spellDel">Remove spell</button>' : ''}<button class="ghost" data-act="close">${done || A.paid ? 'Done' : 'Cancel'}</button></div>`;
     $('dlgBody').innerHTML = h;
   }
   function damageStep(c, n, target) {
     const heal = n.kind === 'heal', crit = A.outcome === 'crit', half = A.outcome === 'saved';
-    const riders = A.sp ? [] : T.ridersFor(HERO().riders, A.w);
+    const riders = heal ? [] : T.ridersFor(HERO().riders, A.sp ? { spell: true } : A.w);
     let h = riders.length ? `<h3>On this hit…</h3>` + riders.map(r => `<fieldset class="rider"><legend>${esc(r.name)}</legend><p class="small muted">${esc(r.ask)}</p><div class="chips">
       ${r.options.map((o, i) => `<button class="chip ${A.picks.some(x => x.id === r.id && x.i === i) ? 'on' : ''}" data-act="pick" data-id="${r.id}" data-i="${i}">${esc(o.label.replace(/HALFLVL|PB/g, t => t === 'PB' ? T.prof(c) : Math.ceil(T.level(c) / 2)))}</button>`).join('')}
       </div></fieldset>`).join('') : '';
@@ -408,6 +431,23 @@
     $('dlg').close(); render();
   }
 
+  // ---------- add a spell: one the app knows (by name), or your own ----------
+  function openSpell() {
+    $('dlgBody').innerHTML = `<h2>Add a spell</h2>
+      <p class="muted small">Pick a spell from the list and its rules come with it. For one the app doesn't know, type the name and fill in how it works.</p>
+      <label>Name<input id="sp-name" list="spellList" placeholder="Spell name"></label>
+      <datalist id="spellList">${Object.values(E.SPELLS || {}).map(d => `<option value="${esc(d.name)}">`).join('')}</datalist>
+      <h3>Only for your own spell</h3>
+      <div class="grid2"><label>Level (0 = cantrip)<input id="sp-level" type="number" min="0" max="9" value="0"></label>
+      <label>How it lands<select id="sp-kind"><option value="attack">Spell attack roll</option>${T.ABILS.map(a => `<option value="${a}">${ABN[a]} save</option>`).join('')}<option value="auto">Always hits</option><option value="none">No roll</option></select></label>
+      <label>Damage dice<input id="sp-dice" placeholder="e.g. 1d10 or 4d6"></label><label>Damage type<input id="sp-type" placeholder="e.g. Force"></label></div>
+      <label class="small"><input type="checkbox" id="sp-half"> half damage on a successful save</label>
+      <label class="small"><input type="checkbox" id="sp-conc"> needs Concentration</label>
+      <label>What it does (optional)<textarea id="sp-text" rows="2"></textarea></label>
+      <div class="row end gap"><button class="ghost" data-act="close">Cancel</button><button class="primary" data-act="spellSave">Add</button></div>`;
+    $('dlg').showModal();
+  }
+
   // ---------- rider dialog ----------
   function openRider() {
     $('dlgBody').innerHTML = `<h2>Add a situational feature</h2>
@@ -416,8 +456,9 @@
       <h3>Custom</h3>
       <label>Name<input id="rd-name" placeholder="e.g. Savage Strike"></label>
       <label>Ask on a hit<input id="rd-ask" placeholder="e.g. Did you move 10 ft first?"></label>
-      <div class="grid2"><label>Works with<select id="rd-to"><option value="melee">Melee</option><option value="ranged">Ranged</option><option value="any">Any weapon</option></select></label>
+      <div class="grid2"><label>Works with<select id="rd-to"><option value="melee">Melee</option><option value="ranged">Ranged</option><option value="any">Any weapon</option><option value="spell">Spells</option><option value="all">Weapons and spells</option></select></label>
       <label>How often<select id="rd-limit"><option value="turn">Once a turn</option><option value="short">Once per Short Rest</option><option value="long">Once per Long Rest</option><option value="none">No limit</option></select></label></div>
+      <label>Uses per Long Rest (optional, on top of "how often")<input id="rd-pool" type="number" min="0" placeholder="e.g. 6"></label>
       <label>Extra damage dice (optional)<input id="rd-dice" placeholder="1d8, 2d6, PB, HALFLVLd6"></label>
       <label>Other effect (optional)<input id="rd-note" placeholder="e.g. Push 10 ft"></label>
       <div class="row end gap"><button class="ghost" data-act="close">Cancel</button><button class="primary" data-act="riderSave">Add</button></div>`;
@@ -468,7 +509,7 @@
       c.hp = c.maxHp; c.tempHp = 0; c.deathSaves = { successes: 0, failures: 0 };
       Object.values(c.spellSlots || {}).forEach(s => { s.used = 0; });
     }
-    c.fxOn = [];
+    c.fxOn = []; endConcentration(c, 'rest');
     (c.inventory || []).forEach(it => { const rc = (itemDef(it) || {}).recharge; if (rc === 'short' || (kind === 'long' && rc !== 'never')) it.used = 0; });   // shortcut: all charges come back at dawn, roll "1d6+1" style recharges yourself with the pips
     T.resetRiders(HERO().riders, kind);
     log(`<b>${kind === 'long' ? 'Long' : 'Short'} rest.</b>${kind === 'short' ? ' Spend Hit Dice by healing with the HP box.' : ''}`);
@@ -500,7 +541,7 @@
       case 'rowDel': return b.closest('.wrow').remove();
       case 'hp': {
         const n = amt(); if (!n) return;
-        if (b.dataset.dir === 'dmg') { T.applyDamage(c, n); log(`You take <b>${n}</b> damage → ${c.hp}/${c.maxHp}`); }
+        if (b.dataset.dir === 'dmg') { T.applyDamage(c, n); log(`You take <b>${n}</b> damage → ${c.hp}/${c.maxHp}`); concentrationSave(c, n); }
         else if (b.dataset.dir === 'heal') { if (+c.hp === 0) c.deathSaves = { successes: 0, failures: 0 }; T.applyHeal(c, n); log(`You heal <b>${n}</b> → ${c.hp}/${c.maxHp}`); }
         else c.tempHp = Math.max(+c.tempHp || 0, n);
         break;
@@ -561,15 +602,25 @@
         const dice = $('rd-dice').value.trim(), note = $('rd-note').value.trim(), opts = [];
         if (dice) opts.push({ label: `+${dice} damage`, dice }); if (note) opts.push({ label: note, note });
         if (!opts.length) opts.push({ label: 'Use it', note: name });
-        addRider({ name, ask: $('rd-ask').value.trim() || `Use ${name}?`, appliesTo: $('rd-to').value, limit: $('rd-limit').value, options: opts });
+        addRider({ name, ask: $('rd-ask').value.trim() || `Use ${name}?`, appliesTo: $('rd-to').value, limit: $('rd-limit').value, pool: Math.max(0, +$('rd-pool').value || 0) || undefined, options: opts });
         $('dlg').close(); break;
       }
       case 'riderDel': HERO().riders = HERO().riders.filter(r => r.id != id); break;
-      case 'riderReset': HERO().riders.find(r => r.id == id).used = false; break;
+      case 'riderReset': Object.assign(HERO().riders.find(r => r.id == id), { used: false, spent: 0 }); break;
       case 'endTurn': T.resetRiders(HERO().riders, 'turn'); S.round++;
         { const p = P(c); c.fxOn = (c.fxOn || []).filter(n => ((p.list.find(e => e.name === n) || { def: {} }).def.toggle || {}).endsOn !== 'nextTurn'); } log(`<b>End of turn.</b> Round ${S.round}.`); toast('Turn over: once-a-turn features are ready again.'); break;
       case 'attack': return openAttack(c.weapons.find(w => w.id == id));
       case 'cast': return openCast(c.spells.find(x => x.id == id));
+      case 'concEnd': endConcentration(c); break;
+      case 'addSpell': return openSpell();
+      case 'spellSave': {
+        const name = $('sp-name').value.trim(); if (!name) return $('sp-name').focus();
+        const sp = { id: uid(), name, level: +$('sp-level').value || 0 }, known = E.findSpell && E.findSpell(name);
+        if (known) sp.level = known.level;   // a spell the app knows brings its own rules
+        else sp.custom = { kind: $('sp-kind').value, dice: $('sp-dice').value.trim(), type: $('sp-type').value.trim(), half: $('sp-half').checked, conc: $('sp-conc').checked, text: $('sp-text').value.trim() };
+        (c.spells = c.spells || []).push(sp); $('dlg').close(); break;
+      }
+      case 'spellDel': c.spells = c.spells.filter(x => x.id != A.sp.id); $('dlg').close(); break;
       case 'castNow': pay(); toast(`<b>${esc(A.sp.name)}</b> is cast.`); return renderAttack();
       case 'nextHit': A.hit++; A.outcome = null; A.dmgDone = false; A.rollText = ''; return renderAttack();
       case 'saveRoll': {
