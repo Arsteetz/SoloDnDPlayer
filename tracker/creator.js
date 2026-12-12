@@ -114,7 +114,7 @@
     spells: () => {
       const cls = b().cls, maxL = B.maxSpellLevel(cls, L(), sub());
       // b.schools: the schools you limit the list to (a class whose list is "the spells of your chosen schools"); picked spells always stay visible
-      const every = B.spellList(cls, sub(), maxL), SCH = [...new Set(every.map(s => s.school).filter(Boolean))].sort(), lim = (b().schools || []).filter(x => SCH.includes(x));
+      const every = B.spellList(cls, sub(), maxL, b().picks['Spell schools']), SCH = [...new Set(every.map(s => s.school).filter(Boolean))].sort(), lim = (b().schools || []).filter(x => SCH.includes(x));
       const all = lim.length ? every.filter(s => lim.includes(s.school) || b().cantrips.includes(s.name) || b().spells.includes(s.name)) : every, q = (st.q || '').toLowerCase(), always = B.alwaysPrepared(b());
       const list = lv => all.filter(s => s.level === lv && (!q || s.name.toLowerCase().includes(q)));
       const grp = (lv, key, title) => { const xs = list(lv); return xs.length ? `<details ${lv <= 1 || q ? 'open' : ''}><summary>${title} <span class="muted small">(${xs.filter(s => b()[key].includes(s.name)).length} picked)</span></summary><div class="chips">${
@@ -203,7 +203,7 @@
       case 'school': b().schools = (b().schools || []).includes(v) ? b().schools.filter(x => x !== v) : (b().schools || []).concat(v); break;
       case 'cantrips': toggle('cantrips', v, nC()); break;
       case 'spells': toggle('spells', v, nS()); break;
-      case 'suggest': { const ok = new Set(B.spellList(b().cls, sub(), B.maxSpellLevel(b().cls, L(), sub())).map(s => s.name)), always = B.alwaysPrepared(b());
+      case 'suggest': { const ok = new Set(B.spellList(b().cls, sub(), B.maxSpellLevel(b().cls, L(), sub()), b().picks['Spell schools']).map(s => s.name)), always = B.alwaysPrepared(b());
         (B.STAPLES[b().cls] || []).filter(n => ok.has(n) && !always.includes(n)).forEach(n => { const s = E.findSpell(n), key = s.level ? 'spells' : 'cantrips';
           if (!b()[key].includes(n)) toggle(key, n, s.level ? nS() : nC()); }); break; }
       default: return;

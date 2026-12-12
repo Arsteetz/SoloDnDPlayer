@@ -1,0 +1,101 @@
+// The engine's "host" (h) around a tracker sheet, so the programmed effects in engine/features.js (F.rules: onD20,
+// onHit, onMiss, onDamaged, onDropToZero, onInitiative, onTurnStart/End, onRest) run on the phone as they did on the
+// desktop: Halfling Luck, Indomitable, Uncanny Dodge, Deflect Attacks, Relentless Rage, Savage Attacker, Weapon
+// Mastery, Goliath boons and the rest. No DOM: tests/host.test.js runs it under node.
+(function (root) {
+  const T = root.Tracker, F = root.SRDEngine.features;
+  // On-hit features the tracker asks about itself (riders), so the engine must not add them a second time.
+  const RIDER_HOOKS = Object.keys(T.HOOK_RIDERS).concat(['sneakAttack', 'divineSmite', 'huntersMark', 'cunningStrike']);
+
+  // A monster (or a party member) as the engine sees a target.
+  function targetOf(x, monsters) {
+    if (!x) return {};
+    const m = x.key && (monsters || {})[x.key];
+    return { id: x.id, name: x.name, hp: +x.hp, maxHp: +x.maxHp, ac: +x.ac, type: m ? m.type : x.char || x.stats ? 'humanoid' : '', size: m ? m.size : 'Medium', conditions: x.conditions || {} };
+  }
+  // A creature's save: a monster's stat block bonus, or a sheet's (env.saveOf).
+  const monSave = (m, a) => (m && (m.saves || {})[a] != null ? +m.saves[a] : T.mod(m && m.abilities ? m.abilities[a] : 10));
+
+  // c: the sheet. p: F.derive(c). env: { enemies, roster (sheets), round, monsters, log(text), saveOf(sheet, ab), rollD20(bonus, adv) }
+  function host(c, p, env = {}) {
+    const st = c.hook = c.hook || {}; st.turn = st.turn || {};
+    const notes = [], say = t => { notes.push(t); };
+    const res = n => { const t = (c.trackers || []).find(x => +x.max > 0 && (x.name === n || x.name.startsWith(n + ':') || x.name === 'Feat: ' + n)); return t && { get max() { return +t.max; }, get used() { return +t.used || 0; }, set used(v) { t.used = v; } }; };
+    const enemy = t => (env.enemies || []).find(e => t && e.id == t.id);
+    const ally = t => (env.roster || []).find(x => t && x.id != null && x.id == t.id) || (t && t.id === 'self' ? c : null);
+    const d20 = (bonus, adv) => (env.rollD20 || T.rollD20)(bonus, adv);
+    const slots = () => c.spellSlots || {};
+    const h = {
+      id: 'self', p, st, self: Object.assign(targetOf(c), { id: 'self', name: c.name, type: 'humanoid' }), auto: true, armor: p.armor, notes, enemyTurns: false,
+      res, spend: (n, k = 1) => { const r = res(n); if (!r || r.max - r.used < k) return false; r.used += k; return true; },
+      restore: (n, k) => { const r = res(n); if (r) r.used = Math.max(0, r.used - k); },
+      isOn: n => (c.fxOn || []).includes(n),
+      setOn: (n, v) => { c.fxOn = (c.fxOn || []).filter(x => x !== n); if (v) c.fxOn.push(n); },
+      roll: (e, o) => T.roll(String(e), o), d20: () => d20(0, 'normal').nat,
+      log: say, hp: () => +c.hp, maxHp: () => +c.maxHp,
+      heal: n => { T.applyHeal(c, n); }, tempHp: n => { if (n > (+c.tempHp || 0)) c.tempHp = n; },
+      allies: () => (env.roster || []).filter(x => x !== c && +x.hp > 0).length,
+      save: (t, abil, dc, label) => {
+        const e = enemy(t), who = e || ally(t); if (!who) return true;
+        const bonus = e ? monSave((env.monsters || {})[e.key], abil) : env.saveOf ? env.saveOf(who, abil) : T.saveBonus(who, abil), r = d20(bonus, 'normal'), ok = r.total >= dc;
+        say(`${who.name || 'Target'} ${abil.toUpperCase()} save ${r.total} vs DC ${dc} (${label}): ${ok ? 'saved' : 'failed'}.`); return ok;
+      },
+      selfSave: (abil, dc, label) => h.save({ id: 'self' }, abil, dc, label),
+      cond: (t, n, on) => { const x = enemy(t) || ally(t); if (!x) return; x.conditions = x.conditions || {}; x.conditions[n] = !!on; say(`${x.name || 'Target'}: ${on ? '' : 'no longer '}${n}.`); },
+      hasCond: n => !!(c.conditions || {})[n],
+      dmg: (t, amount, type, label) => { const e = enemy(t); if (!e || !amount) return; T.applyDamage(e, amount); say(`${label}: ${amount} ${type} damage to ${e.name} → ${e.hp}/${e.maxHp} HP.`); },
+      effect: (t, name, mods) => { const x = enemy(t) || ally(t); say(`${(x || {}).name || 'Target'}: ${name}${mods && mods.note ? ` (${mods.note})` : ''}.`); },
+      reactionFree: () => st.reactionRound !== env.round, useReaction: () => { st.reactionRound = env.round; },
+      bonusFree: () => true, useBonus: () => {}, move: (k, ft, label) => say(`${label}: move ${ft} ft.`),
+      other: t => { const o = (env.enemies || []).find(e => e.hp > 0 && (!t || e.id != t.id)); return o ? targetOf(o, env.monsters) : null; },
+      retaliate: () => say('You can make a melee attack against the attacker as a Reaction.'), cleave: () => say('Cleave: you can attack a second creature within 5 ft of the first with the same weapon (no ability modifier to damage unless negative).'),
+      slotsLeft: () => Object.values(slots()).reduce((s, x) => s + (+x.max - (+x.used || 0)), 0),
+      smiteSlot: () => { const lv = Object.keys(slots()).map(Number).sort((a, b) => a - b).find(l => slots()[l].max - slots()[l].used > 0); if (!lv) return 0; slots()[lv].used++; return lv; },
+      spendPactSlot: () => h.smiteSlot(),
+      spendSlot: (min = 1) => { const lv = Object.keys(slots()).map(Number).sort((a, b) => a - b).find(l => l >= min && slots()[l].max - slots()[l].used > 0); if (!lv) return 0; slots()[lv].used++; return lv; },
+      gainSlot: lv => { const s = slots()[lv]; if (!s) return false; if (s.used > 0) s.used--; else { s.max++; s.extra = (s.extra || 0) + 1; } return true; },   // shortcut: a slot made above the table's max stays until you edit it
+      recoverSlots: (levels, maxLvl) => { const got = []; let budget = levels; Object.keys(slots()).map(Number).filter(l => l <= maxLvl).sort((a, b) => b - a).forEach(l => { while (slots()[l].used > 0 && l <= budget) { slots()[l].used--; budget -= l; got.push(l); } }); return got; },
+      hasItem: re => (c.inventory || []).some(i => re.test(i.name || '')),
+      foes: () => (env.enemies || []).filter(e => e.hp > 0).map(e => targetOf(e, env.monsters)), inCombat: () => (env.enemies || []).some(e => e.hp > 0),
+      friends: () => (env.roster || []).filter(x => x !== c).map(x => targetOf(x)),
+      healT: (t, n) => { const x = ally(t); if (x && n > 0) T.applyHeal(x, n); }, tempHpT: (t, n) => { const x = ally(t); if (x && n > (+x.tempHp || 0)) x.tempHp = n; },
+    };
+    return h;
+  }
+  // The profile with the riders the tracker asks itself taken out (for onHit).
+  function hitProfile(p) {
+    const q = Object.create(p); q.hooks = Object.assign({}, p.hooks); RIDER_HOOKS.forEach(k => { delete q.hooks[k]; }); q.riders = []; return q;
+  }
+  // Extra damage and effects on a weapon (or spell) hit. Returns [{ amount, type, text }].
+  function onHit(c, p, env, o) {
+    const h = host(c, hitProfile(p), env);
+    const parts = F.rules.onHit(h, { target: targetOf(o.target, env.monsters), wp: Object.assign({}, o.wp, { extraDamage: [] }), crit: !!o.crit, adv: o.adv === 'adv', dis: o.adv === 'dis', natural: o.natural, base: o.base, spell: !!o.spell }) || [];
+    return Object.assign(parts, { notes: h.notes });   // what it did besides damage (Topple's save, Sap, Vex)
+  }
+  // A d20 Test the app rolled: rerolls and bonuses (Halfling Luck, Indomitable, Lucky...). r: { nat, total }. Returns { nat, total, note }.
+  function onD20(c, p, env, kind, r, o = {}) {
+    const x = F.rules.onD20(host(c, p, env), kind, { d20: r.nat, total: r.total }, o);
+    return x ? { nat: x.d20, total: x.total, note: x.note, forceHit: x.forceHit } : { nat: r.nat, total: r.total, note: '' };
+  }
+  // Damage coming in: reactions and reductions, then what keeps you up at 0 HP. parts: [{ amount, type }].
+  // Returns { total, notes } and applies it (temp HP first).
+  function takeDamage(c, p, env, parts, ctx = {}) {
+    const h = host(c, p, env), r = F.rules.onDamaged(h, parts.map(x => ({ amount: +x.amount || 0, type: String(x.type || '').toLowerCase() })), ctx);
+    const total = r.parts.reduce((s, x) => s + x.amount, 0), was = +c.hp;
+    T.applyDamage(c, total);
+    if (was > 0 && +c.hp === 0) { const keep = F.rules.onDropToZero(h, { killed: ctx.killed }); if (keep > 0) { c.hp = keep; h.notes.push(`Still up with ${keep} HP.`); } }
+    return { total, notes: r.notes.concat(h.notes) };
+  }
+  const run = (fn, c, p, env, ...a) => { const h = host(c, p, env), out = fn(h, ...a) || []; return h.notes.concat(out); };
+  root.TrackerHost = { host, targetOf, onHit, onD20, takeDamage, RIDER_HOOKS,
+    onMiss: (c, p, env, o) => { const h = host(c, p, env); return Object.assign(F.rules.onMiss(h, { target: targetOf(o.target, env.monsters), wp: o.wp }) || [], { notes: h.notes }); },
+    attackMods: (c, p, env, o) => F.rules.attackMods(host(c, p, env), { wp: o.wp, target: targetOf(o.target, env.monsters), spell: !!o.spell }),
+    onInitiative: (c, p, env) => run(F.rules.onInitiative, c, p, env),
+    onTurnStart: (c, p, env) => run(F.rules.onTurnStart, c, p, env),
+    onTurnEnd: (c, p, env) => run(F.rules.onTurnEnd, c, p, env),
+    onRest: (c, p, env, kind) => run(F.rules.onRest, c, p, env, kind),
+    // A feature's button: the engine's checks first (preUse: once a turn, Cunning Strike picks, pack code's canUse), then what it does
+    // besides heal/save/damage (postUse: Arcane Ward, Portent, slots for uses, ally Temp HP, teleport...). x = { u, opt, use, label, env }.
+    preUse: (c, p, env, x) => { const h = host(c, p, env), r = F.rules.preUse(h, x); return Object.assign({}, r, { notes: h.notes }); },
+    postUse: (c, p, env, x) => { const h = host(c, p, env); F.rules.postUse(h, x); return h.notes; } };
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -10,7 +10,9 @@ function env() {
 const order = [...fs.readFileSync(U + 'packs.js', 'utf8').matchAll(/'(private\/[^']+pack\.js)'/g)].map(m => m[1]);
 const g = env(), C = vm.runInContext('SRDEngine.content', g), reg = C.register, out = [], skipped = [];
 let cur = '';
-C.register = (pack, o) => { const slim = { id: pack.id, name: pack.name, version: pack.version, private: true }; let n = 0;
+const code = new Set();   // packs that program their own hooks (Arcane Ward, Portent, maneuvers): the bundle keeps their source, run like a .js pack
+C.register = (pack, o) => { if (pack.hooks && Object.keys(pack.hooks).length) { if (!code.has(cur)) { code.add(cur); out.push({ name: cur, text: fs.readFileSync(U + cur, 'utf8') }); } return reg(pack, o); }
+  const slim = { id: pack.id, name: pack.name, version: pack.version, private: true }; let n = 0;
   KEEP.forEach(k => { if (pack[k] && Object.keys(pack[k]).length) { slim[k] = pack[k]; n += Object.keys(pack[k]).length; } });
   const dropped = Object.keys(pack).filter(k => !KEEP.includes(k) && !['id', 'name', 'version', 'private'].includes(k));
   if (n) out.push({ name: `${pack.id}.json`, text: JSON.stringify(slim) }); else skipped.push(`${pack.id} (only ${dropped.join(', ') || 'nothing'})`);
@@ -18,7 +20,8 @@ C.register = (pack, o) => { const slim = { id: pack.id, name: pack.name, version
 for (const p of order) { cur = p; if (!fs.existsSync(U + p)) { skipped.push(p + ' MISSING'); continue; } try { vm.runInContext(fs.readFileSync(U + p, 'utf8'), g, { filename: p }); } catch (e) { skipped.push(`${p}: ${e.message}`); } }
 // check: a clean page with only the bundle
 const h = env(), C2 = vm.runInContext('SRDEngine.content', h); const errs = [];
-out.forEach(f => C2.register(JSON.parse(f.text)).problems.filter(p => p.level === 'error').forEach(p => errs.push(`${f.name} ${p.type} ${p.entry}: ${p.message}`)));
+out.forEach(f => { if (/\.js$/.test(f.name)) { try { vm.runInContext(f.text, h, { filename: f.name }); } catch (e) { errs.push(`${f.name}: ${e.message}`); } return; }
+  C2.register(JSON.parse(f.text)).problems.filter(p => p.level === 'error').forEach(p => errs.push(`${f.name} ${p.type} ${p.entry}: ${p.message}`)); });
 // Some packs put existing spells on their class's list in code, after registering (a Magus list). The slim packs lose that,
 // so the bundle ends with a patch: the classes of every spell whose list differs (tracker/packs.js applies it).
 const lists = x => JSON.parse(vm.runInContext('JSON.stringify(Object.fromEntries(Object.entries(SRDEngine.SPELLS).map(([k, s]) => [k, s.classes || []])))', x));

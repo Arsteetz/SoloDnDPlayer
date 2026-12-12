@@ -107,3 +107,22 @@ assert.deepEqual(B.sidekickChoices('Fighter Friend', 1).map(f => f.name), ['Role
 const sk2 = B.sidekick('guard', { cls: 'Fighter Friend', level: 1, picks: { Role: 'Striker' } });
 assert.equal(F.derive(sk2).of('toHit').length, 1); assert.ok(sk2.trackers.find(t => t.name === 'Role').desc.includes('Chosen: Striker'));
 console.log('feat and sidekick choice tests passed');
+
+// Classes audit: invocation prerequisites, Pact of the Tome and Lessons picks, Cunning Strike, Wild Shape.
+{
+  const lock = { species: 'Human', cls: 'Warlock', level: 5, sub: 'Fiend Patron', bg: 'Sage', base: B.suggestScores('Warlock'), kit: 0, picks: { 'Eldritch Invocations': [] }, cantrips: [], spells: [] };
+  const inv = () => B.multiOf(lock).find(m => m.key === 'Eldritch Invocations').options.map(o => o.name);
+  assert.ok(!inv().includes('Thirsting Blade'), 'needs Pact of the Blade'); lock.picks['Eldritch Invocations'] = ['Pact of the Blade']; assert.ok(inv().includes('Thirsting Blade'));
+  lock.picks['Eldritch Invocations'] = ['Pact of the Tome', 'Lessons of the First Ones'];
+  assert.deepEqual(B.multiOf(lock).map(m => m.key).slice(1), ['Pact of the Tome: spells 1', 'Pact of the Tome: spells 2', 'Lessons of the First Ones']);
+  lock.picks['Pact of the Tome: spells 1'] = ['Guidance']; lock.picks['Lessons of the First Ones'] = ['Alert'];
+  const sh = B.derive(lock); assert.ok(sh.spells.some(x => x.name === 'Guidance')); assert.ok(sh.trackers.some(t => t.name === 'Feat: Alert'));
+  const rog = { species: 'Human', cls: 'Rogue', level: 11, bg: 'Soldier', base: B.suggestScores('Rogue'), kit: 0, skillsClass: ['stealth', 'acrobatics', 'perception', 'insight'] };
+  const cs = B.ridersFor(rog).find(r => r.name === 'Cunning Strike'); assert.equal(cs.multi, 2); assert.ok(cs.options.some(o => o.sneakCost === 1));
+  assert.equal(T.cunning([{ label: 'Sneak Attack', dice: '6d6' }], [{ sneakCost: 1 }, { sneakCost: 1 }])[0].dice, '4d6');
+  const dru = B.derive({ species: 'Human', cls: 'Druid', level: 4, bg: 'Sage', base: B.suggestScores('Druid'), kit: 0, picks: {}, cantrips: [], spells: [] });
+  const wolf = Object.keys(globalThis.SRDEngine.MONSTERS).find(k => globalThis.SRDEngine.MONSTERS[k].name === 'Wolf');
+  const f = B.wildShape(wolf, dru); assert.equal(f.stats.wis, dru.stats.wis); assert.equal(f.hp, dru.hp); assert.equal(+f.tempHp, 4); assert.ok(f.weapons.some(w => w.name === 'Bite'));
+  assert.equal(B.wildShapeCR(4), 0.5); assert.equal(B.wildShapeCR(9, true), 3);
+}
+console.log('class audit tests passed');

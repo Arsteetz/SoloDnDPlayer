@@ -87,8 +87,8 @@
       options: [{ label: '+PB damage', dice: 'PB' }] },
     { name: "Hunter's Mark", appliesTo: 'any', limit: 'none', ask: 'Is the target marked?',
       options: [{ label: '+1d6 Force damage', dice: '1d6' }] },
-    { name: 'Divine Smite', appliesTo: 'melee', limit: 'none', ask: 'Spend a spell slot to smite? (Mark the slot on your sheet.)',
-      options: [{ label: 'Level 1 slot: +2d8', dice: '2d8' }, { label: 'Level 2 slot: +3d8', dice: '3d8' }, { label: 'Level 3 slot: +4d8', dice: '4d8' }] },
+    { name: 'Divine Smite', appliesTo: 'melee', limit: 'turn', ask: "Spend a spell slot to smite (a Bonus Action)? The slot is marked for you, or your free Paladin's Smite cast is used first. +1d8 against a Fiend or Undead.",
+      options: [1, 2, 3, 4, 5].map(n => ({ label: `Level ${n} slot: +${n + 1}d8`, dice: `${n + 1}d8`, slot: n })) },
   ];
 
   // On-hit features the desktop engine resolves in its own combat code (found by their hook name on the sheet's profile).
@@ -132,6 +132,13 @@
     return parts;
   }
 
+  // Cunning Strike: each picked effect (sneakCost) takes that many d6 off the Sneak Attack part; without Sneak Attack it does nothing.
+  function cunning(parts, picks) {
+    const cost = picks.reduce((n, x) => n + (+x.sneakCost || 0), 0), sa = parts.find(x => /^Sneak Attack/.test(x.label)); if (!cost || !sa) return parts;
+    sa.dice = sa.dice.replace(/(\d+)d6/, (m, n) => `${Math.max(0, n - cost)}d6`).replace(/^0d6\+?/, '') || '0';
+    return parts;
+  }
+
   // Dice text times n: "1d4+1" x 3 -> "3d4+3" (Magic Missile darts, cantrips at higher levels).
   const times = (expr, n) => parseDice(expr).map((t, i) => t.k !== undefined ? sign(t.k * n) : `${t.s < 0 ? '-' : (i ? '+' : '')}${t.n * n}d${t.d}`).join('').replace(/^\+/, '');
 
@@ -170,5 +177,5 @@
 
   root.Tracker = { ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
-    resetRiders, damageParts, times, spellDice, applyDamage, applyHeal, makeEnemy };
+    resetRiders, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy };
 })(typeof window !== 'undefined' ? window : globalThis);
