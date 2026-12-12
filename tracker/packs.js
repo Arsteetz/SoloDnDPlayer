@@ -5,13 +5,14 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const C = window.SRDEngine.content;
-  let files = [], failed = [];   // [{ name, text }] in load order
+  let files = [], failed = [], off = new Set(), made = {};   // files: [{ name, text }] in load order; off: file names the user turned off; made: file name -> packs it registered
 
   const db = () => new Promise((ok, no) => { const r = indexedDB.open('trackerPacks', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
   const kv = (mode, fn) => db().then(d => new Promise((ok, no) => { const t = d.transaction('kv', mode), q = fn(t.objectStore('kv')); t.oncomplete = () => ok(q.result); t.onerror = () => no(t.error); }));
 
   // A pack file is a script that calls SRDEngine.content.register (or a JSON pack). One broken pack doesn't stop the rest.
   function run(f) {
+    const before = new Set(C.packs().map(p => p.id));
     try {
       const j = /\.json$/i.test(f.name) ? JSON.parse(f.text) : null;
       // a bundle's last file: which classes' lists existing spells are on (tools/make-bundle.js)
@@ -19,15 +20,24 @@
       else if (j) { const bad = C.register(j).problems.find(p => p.type === 'pack' && p.level === 'error'); if (bad) throw new Error(bad.message); }
       else (0, eval)(f.text);   // the user's own pack file, picked by them on this device
     } catch (e) { failed.push(`${f.name}: ${e.message}`); }
+    made[f.name] = C.packs().filter(p => !before.has(p.id));
+  }
+  // One row per source (book) in the bundle; the spell-list patch is not a source and always loads.
+  const isSource = f => !/(^|\/)spell-classes\.json$/.test(f.name);
+  function label(f) {
+    if (made[f.name] && made[f.name].length) return made[f.name].map(p => p.name).join(', ');
+    if (/\.json$/i.test(f.name)) { try { return JSON.parse(f.text).name || f.name; } catch (e) { return f.name; } }
+    const m = f.text.match(/\bid:\s*(['"])[^'"]+\1,\s*name:\s*(['"`])((?:(?!\2).)+)\2/);   // a .js pack that is turned off was never run: read its name from the source
+    return m ? m[3] : f.name;
   }
   // Order: as modules/packs.js lists them when that file was picked too (some packs build on earlier ones), else as given.
   function sort(list) {
     const idx = list.find(f => /(^|\/)packs\.js$/.test(f.name));
-    const order = idx ? [...idx.text.matchAll(/'([^']+pack\.js)'/g)].map(m => m[1]) : [];
+    const order = idx ? [...idx.text.matchAll(/'([^']+(?:pack\.js|\.json))'/g)].map(m => m[1]) : [];   // .json too: tools/split-bundle.js
     const rank = f => { const i = order.findIndex(o => f.name.endsWith(o)); return i < 0 ? order.length : i; };
     return list.filter(f => f !== idx && !/\.test\.js$/.test(f.name) && /(pack\.js|\.json)$/i.test(f.name)).sort((a, b) => rank(a) - rank(b));   // stable: a bundle keeps its own order
   }
-  function apply(list) { files = list; failed = []; files.forEach(run); if (window.TrackerApp) window.TrackerApp.render(); }
+  function apply(list) { files = list; failed = []; files.filter(f => !off.has(f.name)).forEach(run); if (window.TrackerApp) window.TrackerApp.render(); }
 
   async function add(fileList) {
     const picked = await Promise.all([...fileList].map(async f => ({ name: f.webkitRelativePath || f.name, text: await f.text() })));
@@ -46,13 +56,20 @@
   }
 
   function open() {
+    const srcs = files.filter(isSource), mine = new Set(Object.values(made).flat().map(p => p.id)), others = C.packs().filter(p => !mine.has(p.id));
     const packs = C.packs(), probs = C.problems().filter(x => x.level === 'error');   // a broken entry is skipped, the rest of its pack loads
     $('dlgBody').innerHTML = `<div data-packs><h2>Content packs</h2>
       <p class="small muted">The site ships with the free SRD rules only. Packs you made from books you own stay on your device: load them here and they are kept in this browser, not uploaded anywhere. Only load pack files you trust, because a pack is a script.</p>
       <label class="button">Pick the packs folder (computer)<input type="file" id="pkDir" webkitdirectory multiple hidden></label>
       <label class="button">Pick pack files or a bundle<input type="file" id="pkFiles" accept=".js,.json" multiple hidden></label>
       <p class="small muted">On a computer, pick your <b>modules</b> folder, then tap Save bundle and send that one file to your phone. On the phone, pick the bundle.</p>
-      ${packs.length ? `<h3>Loaded (${packs.length})</h3>${packs.map(p => `<p class="small"><b>${esc(p.name)}</b> <span class="muted">${esc(Object.entries(p.counts || {}).map(([k, v]) => `${v} ${k}`).join(', '))}</span></p>`).join('')}` : '<p>No packs loaded.</p>'}
+      ${srcs.length ? `<h3>Sources (${srcs.filter(f => !off.has(f.name)).length} of ${srcs.length} on)</h3>
+        <p class="small muted">Untick a book to leave it out of the creator and the lists. Heroes already made keep their sheets.</p>
+        <div class="row gap"><button class="ghost" data-pk="all">All on</button><button class="ghost" data-pk="none">All off</button></div>
+        ${srcs.map(f => `<label class="small" style="display:block"><input type="checkbox" data-src="${esc(f.name)}"${off.has(f.name) ? '' : ' checked'}> <b>${esc(label(f))}</b> <span class="muted">${esc(off.has(f.name) ? 'off' : (made[f.name] || []).map(p => Object.entries(p.counts || {}).map(([k, v]) => `${v} ${k}`).join(', ')).join('; '))}</span></label>`).join('')}
+        <div class="row end gap"><button data-pk="apply">Save and reload</button></div>` : ''}
+      ${others.length ? `<h3>Other packs (${others.length})</h3>${others.map(p => `<p class="small"><b>${esc(p.name)}</b> <span class="muted">${esc(Object.entries(p.counts || {}).map(([k, v]) => `${v} ${k}`).join(', '))}</span></p>`).join('')}` : ''}
+      ${!packs.length && !srcs.length ? '<p>No packs loaded.</p>' : ''}
       ${probs.length ? `<details><summary>Entries skipped by the checks (${probs.length})</summary>${probs.slice(0, 200).map(x => `<p class="small miss">${esc(x.pack)} · ${esc(x.type)} · ${esc(x.entry)}: ${esc(x.message)}</p>`).join('')}</details>` : ''}
       ${failed.length ? `<h3>Could not load</h3>${failed.map(f => `<p class="small miss">${esc(f)}</p>`).join('')}` : ''}
       <div class="row end gap">${files.length ? '<button class="ghost danger" data-pk="clear">Remove all</button><button data-pk="bundle">Save bundle</button>' : ''}<button class="ghost" data-pk="close">Close</button></div></div>`;
@@ -62,10 +79,13 @@
     const b = ev.target.closest('[data-pk]'); if (!b) return;
     if (b.dataset.pk === 'close') $('dlg').close();
     if (b.dataset.pk === 'bundle') bundle();
-    if (b.dataset.pk === 'clear' && confirm('Remove all loaded packs from this browser? Heroes already made keep their sheets.')) kv('readwrite', s => s.delete('files')).then(() => location.reload());
+    if (b.dataset.pk === 'all' || b.dataset.pk === 'none') document.querySelectorAll('[data-src]').forEach(x => { x.checked = b.dataset.pk === 'all'; });
+    if (b.dataset.pk === 'apply') { const o = [...document.querySelectorAll('[data-src]')].filter(x => !x.checked).map(x => x.dataset.src); kv('readwrite', s => s.put(o, 'off')).then(() => location.reload()); }
+    if (b.dataset.pk === 'clear' && confirm('Remove all loaded packs from this browser? Heroes already made keep their sheets.')) kv('readwrite', s => { s.delete('off'); return s.delete('files'); }).then(() => location.reload());
   });
   document.addEventListener('change', ev => { if ((ev.target.id === 'pkDir' || ev.target.id === 'pkFiles') && ev.target.files.length) add(ev.target.files); });
 
   window.Packs = { open, count: () => C.packs().length };
-  kv('readonly', s => s.get('files')).then(list => { if (list && list.length) apply(list); }).catch(() => { /* no storage (private mode): run without packs */ });
+  // the off list is kept by file name, so a rebuilt bundle keeps the same books off
+  Promise.all([kv('readonly', s => s.get('files')), kv('readonly', s => s.get('off'))]).then(([list, o]) => { off = new Set(o || []); if (list && list.length) apply(list); }).catch(() => { /* no storage (private mode): run without packs */ });
 })();
