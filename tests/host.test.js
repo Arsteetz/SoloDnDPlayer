@@ -173,6 +173,7 @@ console.log('monster and companion fix tests passed');
   const cp = C.register({ id: 'test-mech2', name: 'Other', version: 1, mechanics: { bloodFrenzy: { onHit: [{ say: 'mine now' }] }, sneakAttack: { onHit: [{ say: 'x' }] } } });
   assert.equal(cp.problems.filter(x => x.level === 'error').length, 2, 'a mechanic name is owned by one pack, and never replaces the rules');
   C.unregister('test-mech'); assert.equal(H.onHit(c, p(), env, { target: foe, wp: {} }).filter(x => /Blood Frenzy/.test(x.text)).length, 0, 'gone with its pack');
+  assert.ok(!Object.values(F.HOOK_CODE).some(x => x.pack === 'Test Mech'), 'and its hook code with it (removeHooks)');
   // amounts and conditions book packs use: HALFHP, a multiplied number, dice that grow with level, hpBelow 'max', spell read from the roll
   const w = C.register(JSON.parse(JSON.stringify({ id: 'test-mech3', name: 'Words', version: 1, mechanics: { words: {
     onDropToZero: [{ do: [{ stayAt: '1+HALFHP' }] }], onTurnStart: [{ if: { hpBelow: 'max' }, do: [{ heal: '1+2*LEVEL' }] }],

@@ -1,3 +1,5 @@
+// Copied from the desktop app and trimmed to what this site runs. Files named in the comments below that are not in this repo
+// (core.js, js/utils.js, engine/README.md, tools/parse_monsters.py, engine.html...) are the desktop app's.
 // =====================================================================
 // ENGINE: SRD 5.2.1 RULES (pure functions)
 // Rules from the System Reference Document 5.2.1 (CC-BY-4.0). Nothing here
@@ -7,57 +9,19 @@
 (function (root) {
   const E = root.SRDEngine = root.SRDEngine || {};
 
-  const ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
   const SKILLS = { athletics: 'str', acrobatics: 'dex', sleight: 'dex', stealth: 'dex', arcana: 'int', history: 'int', investigation: 'int', nature: 'int', religion: 'int', animal: 'wis', insight: 'wis', medicine: 'wis', perception: 'wis', survival: 'wis', deception: 'cha', intimidation: 'cha', performance: 'cha', persuasion: 'cha' };
   // Monster stat blocks write skills out in full ("sleight of hand", "animal handling").
   const SKILL_ALIASES = { 'sleight of hand': 'sleight', 'animal handling': 'animal' };
-  const DAMAGE_TYPES = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
 
-  // SRD 5.2.1 "Rules Glossary" conditions, summarized.
-  const CONDITIONS = {
-    blinded: "Can't see; fails checks that need sight. Attack rolls against it have Advantage; its attack rolls have Disadvantage.",
-    charmed: "Can't attack the charmer or target it with harmful effects. The charmer has Advantage on social checks against it.",
-    deafened: "Can't hear; fails checks that need hearing.",
-    exhaustion: "Cumulative levels 1-6. d20 Tests -2 per level, Speed -5 ft per level. Dies at level 6. A Long Rest removes 1 level.",
-    frightened: "Disadvantage on ability checks and attack rolls while the source of fear is within line of sight. Can't willingly move closer to it.",
-    grappled: "Speed 0. Disadvantage on attack rolls against any target other than the grappler. The grappler can move it.",
-    incapacitated: "Can't take actions, Bonus Actions or Reactions. Concentration is broken. Can't speak. Disadvantage on Initiative.",
-    invisible: "Advantage on Initiative. Attack rolls against it have Disadvantage; its attack rolls have Advantage (unless the attacker or target can see it).",
-    paralyzed: "Incapacitated, Speed 0. Fails Strength and Dexterity saves. Attack rolls against it have Advantage. A hit from within 5 feet is a Critical Hit.",
-    petrified: "Turned to stone. Incapacitated, Speed 0. Attack rolls against it have Advantage. Fails Strength and Dexterity saves. Resistance to all damage. Immune to Poisoned.",
-    poisoned: "Disadvantage on attack rolls and ability checks.",
-    prone: "Can only crawl or stand up (half Speed). Disadvantage on its attack rolls. Attack rolls against it have Advantage within 5 feet, Disadvantage otherwise.",
-    restrained: "Speed 0. Attack rolls against it have Advantage; its attack rolls have Disadvantage. Disadvantage on Dexterity saves.",
-    stunned: "Incapacitated. Fails Strength and Dexterity saves. Attack rolls against it have Advantage.",
-    unconscious: "Incapacitated and Prone, drops what it holds. Speed 0. Fails Strength and Dexterity saves. Attack rolls against it have Advantage. A hit from within 5 feet is a Critical Hit. Unaware of surroundings."
-  };
   // Conditions that bring others with them.
   const IMPLIES = { paralyzed: ['incapacitated'], petrified: ['incapacitated'], stunned: ['incapacitated'], unconscious: ['incapacitated', 'prone'] };
-
-  // Standard actions any creature can take on its turn (SRD "Actions").
-  const STANDARD_ACTIONS = {
-    attack: 'Make an attack with a weapon or an Unarmed Strike.',
-    dash: 'Gain extra movement equal to your Speed for this turn.',
-    disengage: "Your movement doesn't provoke Opportunity Attacks for the rest of the turn.",
-    dodge: 'Until the start of your next turn, attack rolls against you have Disadvantage and you make Dexterity saves with Advantage (lost if Incapacitated or Speed is 0).',
-    help: "Give an ally Advantage on its next ability check or attack roll against an enemy within 5 feet of you, before your next turn.",
-    hide: 'Make a DC 15 Dexterity (Stealth) check while Heavily Obscured or behind cover. On a success you have the Invisible condition until found.',
-    influence: 'Try to change the attitude of a monster or NPC with a Charisma or Wisdom check.',
-    magic: 'Cast a spell, use a magic item or a magical feature.',
-    ready: 'Prepare an action to take as a Reaction to a trigger you choose.',
-    search: 'Make a Wisdom check (Insight, Medicine, Perception or Survival).',
-    study: 'Make an Intelligence check (Arcana, History, Investigation, Nature or Religion).',
-    utilize: 'Use a nonmagical object.'
-  };
 
   const XP_BY_CR = { '0': 10, '1/8': 25, '1/4': 50, '1/2': 100, '1': 200, '2': 450, '3': 700, '4': 1100, '5': 1800, '6': 2300, '7': 2900, '8': 3900, '9': 5000, '10': 5900, '11': 7200, '12': 8400, '13': 10000, '14': 11500, '15': 13000, '16': 15000, '17': 18000, '18': 20000, '19': 22000, '20': 25000, '21': 33000, '22': 41000, '23': 50000, '24': 62000, '25': 75000, '26': 90000, '27': 105000, '28': 120000, '29': 135000, '30': 155000 };
   // XP budget per character, by level: [Low, Moderate, High] (SRD "Combat Encounter Difficulty").
   const XP_BUDGET = [null, [50, 75, 100], [100, 150, 200], [150, 225, 400], [250, 375, 500], [500, 750, 1100], [600, 1000, 1400], [750, 1300, 1700], [1000, 1700, 2100], [1300, 2000, 2600], [1600, 2300, 3100], [1900, 2900, 4100], [2200, 3700, 4700], [2600, 4200, 5400], [2900, 4900, 6200], [3300, 5400, 7800], [3800, 6100, 9800], [4500, 7200, 11700], [5000, 8700, 14200], [5500, 10700, 17200], [6400, 13200, 22000]];
 
   const mod = score => Math.floor(((parseInt(score) || 10) - 10) / 2);
-  const pbForLevel = level => 2 + Math.floor((Math.max(1, Math.min(20, level || 1)) - 1) / 4);
   const crValue = cr => (String(cr).includes('/') ? (([a, b]) => a / b)(String(cr).split('/').map(Number)) : Number(cr) || 0);
-  const pbForCR = cr => Math.max(2, 2 + Math.floor((Math.max(1, crValue(cr)) - 1) / 4));
 
   // --- condition helpers ---
   function hasCond(c, name) {
@@ -87,18 +51,12 @@
     if (target.obscured === 'dark' && !sense(viewer, 'darkvision') && !sense(viewer, 'truesight')) return `${target.name || 'the target'} is in darkness`;
     return null;
   }
-  const canSee = (viewer, target) => !sightBlocker(viewer, target);
-  const isDown = c => c.hp <= 0 || c.dead;
 
   // Active "effects" (Dodge, Help, Bless...) are on c.effects: [{id, name, mods:{...}}].
   const effectMods = c => (c.effects || []).map(e => e.mods || {});
 
   // --- bonuses ---
   function abilityMod(c, abil) { return mod((c.abilities || {})[abil]); }
-  function saveBonus(c, abil) {
-    if (c.saveBonuses && c.saveBonuses[abil] !== undefined) return c.saveBonuses[abil];
-    return abilityMod(c, abil) + ((c.saveProf || []).includes(abil) ? (c.pb || 2) : 0);
-  }
   function normSkill(skill) { if (!skill) return null; const s = String(skill).toLowerCase(); return SKILL_ALIASES[s] || s; }
   function checkBonus(c, abil, skill) {
     skill = normSkill(skill);
@@ -110,8 +68,6 @@
     }
     return abilityMod(c, abil);
   }
-  function initiativeBonus(c) { return c.initBonus !== undefined ? c.initBonus : abilityMod(c, 'dex'); }
-  function passive(c, skill) { return 10 + checkBonus(c, null, skill || 'perception'); }
   function speedOf(c) {
     // A walking Speed of 0 is 0 (a fish on land), not the 30 ft of a creature with no Speed written. A flyer with no walking Speed
     // (an Allip: 0 ft, Fly 40 ft) moves on its Fly Speed, so it is not at Speed 0.
@@ -128,10 +84,6 @@
     const o = { walk: isNaN(w) ? 30 : Math.max(0, w) }, fly = n(/fly\s*:?\s*(\d+)/i), swim = n(/swim\s*:?\s*(\d+)/i);
     if (fly) o.fly = fly; if (swim) o.swim = swim;
     return o;
-  }
-  function acOf(c, cover) {
-    const extra = effectMods(c).reduce((a, m) => a + (m.acBonus || 0), 0);
-    return (c.ac || 10) + extra + (cover === 'half' ? 2 : cover === 'three-quarters' ? 5 : 0);
   }
 
   // The Dodge action's effect ('Dodge' on a foe, js/combat.js; 'dodging', engine/features.js): the only effect of its kind that is
@@ -201,66 +153,7 @@
     return { adv, dis, mode: adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal', autoFail, autoCrit, penalty, cover: coverAC ? opts.cover : null, coverAC };
   }
 
-  // Rolls the d20 for a test using the mode from d20Modifiers.
-  function rollD20(rng, mode) {
-    const a = rng.die(20), b = (mode === 'adv' || mode === 'dis') ? rng.die(20) : null;
-    const kept = mode === 'adv' ? Math.max(a, b) : mode === 'dis' ? Math.min(a, b) : a;
-    return { d20: kept, rolls: b === null ? [a] : [a, b], mode };
-  }
-
-  // Damage after Resistance / Vulnerability / Immunity (SRD order: adjustments, resistance, vulnerability).
-  function adjustDamage(c, amount, type) {
-    type = String(type || '').toLowerCase();
-    // effects (potions, spells) can add resist / immune / vuln lists in their mods
-    const fx = (k) => (c[k] || []).concat(...(c.effects || []).map(e => (e.mods && e.mods[k]) || []));
-    const has = (list) => (list || []).some(x => String(x).toLowerCase() === type || String(x).toLowerCase() === 'all');
-    if (type && has(fx('immune'))) return { amount: 0, note: `immune to ${type}` };
-    let amt = amount, notes = [];
-    if (has(fx('resist')) || hasCond(c, 'petrified')) { amt = Math.floor(amt / 2); notes.push(`resists ${type || 'damage'}`); }
-    if (has(fx('vuln'))) { amt = amt * 2; notes.push(`vulnerable to ${type}`); }
-    return { amount: amt, note: notes.join(', ') };
-  }
-
   function concentrationDC(damage) { return Math.min(30, Math.max(10, Math.floor(damage / 2))); }
-
-  // What a creature can't do right now because of its conditions, and why.
-  // Works with engine creatures and with the character sheet's {conditions: {name: true}} shape.
-  // blocked keys: action, bonus, reaction, move, speak, attack, standUp
-  function restrictions(c) {
-    const blocked = {}, notes = [];
-    const block = (k, r) => { if (!blocked[k]) blocked[k] = r; };
-    const all = ['action', 'bonus', 'reaction', 'move', 'speak', 'attack'];
-    if (c.dead) all.forEach(k => block(k, 'dead'));
-    else if ((c.hp ?? 1) <= 0) all.forEach(k => block(k, c.stable ? 'stable at 0 HP' : 'at 0 HP (dying)'));
-    const inc = ['unconscious', 'paralyzed', 'petrified', 'stunned', 'incapacitated'].find(k => hasCond(c, k));
-    if (inc) {
-      const r = `${inc} (Incapacitated: no actions, Bonus Actions or Reactions)`;
-      ['action', 'bonus', 'reaction', 'attack'].forEach(k => block(k, r));
-      block('speak', `${inc}: can't speak`);
-    }
-    const still = ['grappled', 'restrained', 'paralyzed', 'petrified', 'unconscious'].find(k => hasCond(c, k));
-    if (still) block('move', `${still}: Speed 0`);
-    else if (speedOf(c) <= 0) block('move', (c.exhaustion || 0) ? `Exhaustion ${c.exhaustion}: Speed 0` : 'Speed 0');
-    if (!hasCond(c, 'prone')) block('standUp', 'not prone');
-    else if (still) block('standUp', `${still}: Speed 0, can't stand up`);
-    const src = n => { const x = (c.conditions || {})[n]; return x && typeof x === 'object' ? x.source || null : null; };
-    const cantAttack = hasCond(c, 'charmed') && src('charmed') ? [src('charmed')] : [];
-    const cantApproach = hasCond(c, 'frightened') && src('frightened') ? [src('frightened')] : [];
-    const autoFailSaves = ['paralyzed', 'petrified', 'stunned', 'unconscious'].some(k => hasCond(c, k)) ? ['str', 'dex'] : [];
-    if (hasCond(c, 'prone') && !still) notes.push('Prone: crawling costs 1 extra foot per foot; standing up costs half Speed; Disadvantage on attacks.');
-    if (hasCond(c, 'frightened')) notes.push("Frightened: Disadvantage on checks and attacks while it sees the source; can't move closer to it.");
-    if (hasCond(c, 'charmed')) notes.push("Charmed: can't attack or harm the charmer.");
-    if (hasCond(c, 'grappled')) notes.push('Grappled: Speed 0; Disadvantage on attacks against anyone but the grappler. Use Escape (action) to break free.');
-    if (hasCond(c, 'restrained')) notes.push('Restrained: Speed 0; Disadvantage on attacks and Dexterity saves; attacks against it have Advantage.');
-    if (hasCond(c, 'blinded')) notes.push("Blinded: fails checks that need sight; Disadvantage on attacks.");
-    if (hasCond(c, 'deafened')) notes.push("Deafened: fails checks that need hearing.");
-    if (hasCond(c, 'poisoned')) notes.push('Poisoned: Disadvantage on attacks and ability checks.');
-    if (hasCond(c, 'invisible')) notes.push('Invisible: Advantage on attacks; attacks against it have Disadvantage.');
-    if (hasCond(c, 'petrified')) notes.push('Petrified: Resistance to all damage, immune to Poisoned.');
-    if (autoFailSaves.length) notes.push('Automatically fails Strength and Dexterity saves.');
-    if (c.exhaustion) notes.push(`Exhaustion ${c.exhaustion}: d20 Tests -${2 * c.exhaustion}, Speed -${5 * c.exhaustion} ft.`);
-    return { blocked, speed: speedOf(c), cantAttack, cantApproach, failsSight: hasCond(c, 'blinded'), failsHearing: hasCond(c, 'deafened'), autoFailSaves, notes };
-  }
 
   // Encounter difficulty for a party of character levels and a list of monster CRs.
   function encounterDifficulty(partyLevels, crs) {
@@ -271,8 +164,8 @@
   }
 
   E.rules = {
-    ABILITIES, SKILLS, DAMAGE_TYPES, CONDITIONS, STANDARD_ACTIONS, XP_BY_CR, XP_BUDGET,
-    mod, pbForLevel, pbForCR, crValue, hasCond, isIncapacitated, canSee, sightBlocker, isDown, abilityMod, saveBonus, checkBonus, normSkill,
-    initiativeBonus, passive, speedOf, sheetSpeed, acOf, restrictions, d20Modifiers, rollD20, adjustDamage, concentrationDC, encounterDifficulty
+    XP_BY_CR,
+    crValue, checkBonus,
+    sheetSpeed, d20Modifiers, concentrationDC, encounterDifficulty
   };
 })(typeof window !== 'undefined' ? window : globalThis);

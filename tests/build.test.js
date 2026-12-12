@@ -12,6 +12,8 @@ const fighter = { species: 'Dwarf', cls: 'Fighter', level: 5, sub: 'Champion', b
 let c = B.derive(fighter);
 assert.equal(c.stats.str, 19); assert.equal(c.maxHp, '49'); assert.equal(c.ac, '16'); assert.equal(F.derive(c).ac, 17, 'Chain Mail 16 + Defense from the engine');
 assert.deepEqual(Object.keys(c.skills).sort(), ['acrobatics', 'animal', 'athletics', 'intimidation']);
+{ const old = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'saves', 'Test_Fighter_level5.json'), 'utf8'));   // the old dashboard's save is a sheet the engine reads as it is
+  assert.equal(old.maxHp, c.maxHp); assert.ok(F.derive(old).ac >= 10); }
 assert.ok(c.saves.str && c.saves.con);
 const uses = n => c.trackers.find(t => t.name === n);
 assert.equal(uses('Second Wind').max, 3); assert.equal(uses('Action Surge').recharge, 'short'); assert.equal(uses('Stonecunning').max, 3);

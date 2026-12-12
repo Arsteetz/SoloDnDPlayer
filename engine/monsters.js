@@ -1,3 +1,5 @@
+// Copied from the desktop app and trimmed to what this site runs. Files named in the comments below that are not in this repo
+// (core.js, js/utils.js, engine/README.md, tools/parse_monsters.py, engine.html...) are the desktop app's.
 // =====================================================================
 // SRD 5.2.1 MONSTERS (System Reference Document 5.2.1 by Wizards of the Coast, CC-BY-4.0)
 // Generated from the SRD PDF by tools/parse_monsters.py. Re-run the parser rather than hand-editing.
