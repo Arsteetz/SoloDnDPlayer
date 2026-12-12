@@ -7,6 +7,9 @@ A phone-first D&D character tracker. Open `index.html` (or the GitHub Pages site
 - **Character**: party, skills, inventory and magic items, situational features, the feature list.
 - **Effects are applied for you**: the old engine's `derive` works out AC, saves, Advantage (marked ▲ and rolled for you in Auto mode), resistances, crit range, attacks per action, and each weapon's to-hit and damage from your features, the switches that are on, and the magic items you have equipped and attuned.
 - **Magic items**: add one from the list on the Character page, tap Equipped and Attune. Items with a use or charges get a button on the Play page; weapon items get an Add attack button. The SRD starter set ships in `modules/srd/items.js`; packs can bring more.
+- **Concentration**: casting a Concentration spell marks it on the Play page; take damage and the CON save is rolled (or asked for) with the right DC, and it ends on a failure, at 0 HP, on a rest, or when you cast another.
+- **Your own spells**: Add spell on the Play page takes any spell the app knows by name, or one you describe (attack roll or save, dice, type).
+- **Feats**: at an Ability Score Improvement level the creator offers a feat instead, and the background's Origin feat can be swapped.
 - **Spells**: tap a spell on the Play page: pick the target and the slot, then it rolls the spell attack or the target's save, the damage or healing (cantrip scaling and higher slots counted), and spends the slot.
 - **Import / Export**: a JSON file. Save files from the old Solo Adventurer's Dashboard import too (see `saves/`).
 
@@ -34,7 +37,7 @@ With a pack that brings sidekick classes loaded, **Add sidekick** offers them an
 ## Situational features ("riders")
 Feats like Charger depend on things the app can't see (did you move 10 ft?). Add them on the Character page under **Situational features**. When an attack hits, each one that fits the weapon shows up with its question and its choices (Charger: +1d8 damage, or push 10 ft). Using a once-a-turn rider hides it until you tap **End turn**; rest-limited ones come back on a rest.
 
-Ready-made: Charger, Sneak Attack, Great Weapon Master, Hunter's Mark, Divine Smite. Custom riders take a name, a question, melee/ranged/any, a limit, extra damage dice and/or a text effect. Dice can use `PB`, `LVL`, `HALFLVL` and `STR`..`CHA`.
+Ready-made: Charger, Sneak Attack, Great Weapon Master, Hunter's Mark, Divine Smite. Custom riders take a name, a question, melee/ranged/any weapon/spells/both, a limit, an optional number of uses per Long Rest, extra damage dice and/or a text effect. Dice can use `PB`, `LVL`, `HALFLVL` and `STR`..`CHA`.
 
 ## Code
 - `tracker/logic.js`: rules helpers (dice, modifiers, riders, damage). `npm test` runs `tests/tracker.test.js` against it.

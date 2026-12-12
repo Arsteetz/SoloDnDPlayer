@@ -75,7 +75,8 @@
   }
 
   // ---------- Riders: situational on-hit features (Charger, Sneak Attack, ...) ----------
-  // { id, name, ask, appliesTo: 'melee'|'ranged'|'any', limit: 'turn'|'short'|'long'|'none',
+  // { id, name, ask, appliesTo: 'melee'|'ranged'|'any' (weapon)|'spell'|'all', limit: 'turn'|'short'|'long'|'none',
+  //   pool?: uses per Long Rest on top of the limit (6 a day, once a turn), spent: how many of those are gone,
   //   options: [{ label, dice?, note? }], used: false }
   const RIDER_PRESETS = [
     { name: 'Charger', appliesTo: 'melee', limit: 'turn', ask: 'Moved 10+ ft in a straight line toward the target right before this hit (Attack action)?',
@@ -93,17 +94,19 @@
   const weaponKind = w => (String(w.range || 'melee').toLowerCase().startsWith('melee') ? 'melee' : 'ranged');
 
   // Riders that can trigger on a hit with this weapon right now.
-  const ridersFor = (riders, w) => (riders || []).filter(r => !r.used && (r.appliesTo === 'any' || r.appliesTo === weaponKind(w)));
+  // w: a sheet weapon, or { spell: true } for a spell's damage.
+  const ridersFor = (riders, w) => { const kind = w.spell ? 'spell' : weaponKind(w);
+    return (riders || []).filter(r => !r.used && !(r.pool && (r.spent || 0) >= r.pool) && (r.appliesTo === 'all' || r.appliesTo === kind || (r.appliesTo === 'any' && kind !== 'spell'))); };
 
   // Spend the chosen riders: anything limited is marked used until its reset.
   function spendRiders(riders, picks) {
-    for (const p of picks) { const r = riders.find(x => x.id === p.id); if (r && r.limit !== 'none') r.used = true; }
+    for (const p of picks) { const r = riders.find(x => x.id === p.id); if (!r) continue; if (r.limit !== 'none') r.used = true; if (r.pool) r.spent = (r.spent || 0) + 1; }
   }
 
   // when: 'turn' (End Turn), 'short' (short rest resets turn + short), 'long' (resets everything).
   function resetRiders(riders, when) {
     const order = { turn: ['turn'], short: ['turn', 'short'], long: ['turn', 'short', 'long'] }[when] || [];
-    (riders || []).forEach(r => { if (order.includes(r.limit)) r.used = false; });
+    (riders || []).forEach(r => { if (order.includes(r.limit)) r.used = false; if (when === 'long') r.spent = 0; });
   }
 
   // Damage text for a hit: the weapon's dice + modifier, then each picked rider's dice.
