@@ -69,7 +69,8 @@
       }).join('');
       if (asiMax) h += `<p class="small">Ability Score Improvements from levels: <b>${asiMax - asiUsed}</b> of ${asiMax} points left (use Improve − / + on each row; 20 is the limit).</p>`;
       if (B.asiCount(b().cls, L())) {
-        const open = Object.keys(F.FEATS).filter(k => k !== 'Ability Score Improvement' && !['origin', 'fightingStyle'].includes(F.FEATS[k].cat) && (F.FEATS[k].level || 1) <= L() && !feats.includes(k)).sort();
+        // the engine's rules: level, ability and caster prerequisites, species, feats needed first, repeatable feats; epic boons at 19
+        const sheet = B.derive(b(), st.prev || undefined), open = F.featOptions(sheet, L(), { epic: true }).map(f => f.name).filter(k => k !== 'Ability Score Improvement' && F.FEATS[k].cat !== 'origin' && (F.FEATS[k].repeatable || !feats.includes(k))).sort();
         h += `<h3>Feats</h3><p class="small muted">A feat takes the place of one improvement (2 points).</p>` + feats.map(n => { const d = F.FEATS[n] || {}, opts = d.asi ? (d.asi.options || T.ABILS) : null;
           return `<div class="res"><div><b>${esc(n)}</b><p class="small muted">${esc(d.text || '')}</p></div><div class="row gap">${opts ? `<select class="narrow" data-ch="featAsi" data-f="${esc(n)}" aria-label="${esc(n)}: which ability goes up">${opts.map(a => `<option value="${a}" ${(b().featAsi || {})[n] === a ? 'selected' : ''}>+${d.asi.amount || 1} ${ABN[a]}</option>`).join('')}</select>` : ''}<button class="small ghost" data-c="featDel" data-v="${esc(n)}" aria-label="Remove ${esc(n)}">✕</button></div></div>`; }).join('');
         if (asiMax - asiUsed >= 2) h += `<label>Take a feat instead<select data-ch="featAdd"><option value="">Choose a feat…</option>${open.map(k => `<option>${esc(k)}</option>`).join('')}</select></label>`;
@@ -125,7 +126,11 @@
         (nC() ? grp(0, 'cantrips', 'Cantrips') : '') + Array.from({ length: maxL }, (_, i) => grp(i + 1, 'spells', `Level ${i + 1}`)).join('');
     },
 
-    name: () => { const c = B.derive(b()); return `<label>Name<input id="crName" value="${esc(b().name || '')}" data-in="name" placeholder="Your hero's name"></label>
+    name: () => { const c = B.derive(b()), o = b().origin || {}, sz = String((SPECIES[b().species] || {}).size || ''), tool = String((BACKGROUNDS[b().bg] || {}).tool || '');
+      return `<label>Name<input id="crName" value="${esc(b().name || '')}" data-in="name" placeholder="Your hero's name"></label>
+      <h3>Origin details</h3><div class="grid2">${/ or /i.test(sz) ? `<label>Size<select data-ch="origin" data-k="size">${sz.split(/\s*(?:,|\bor\b)\s*/i).filter(Boolean).map(x => `<option ${o.size === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>` : ''}
+        ${/one kind|any one|of your choice|Gaming Set|Artisan's Tools|Musical Instrument/i.test(tool) ? `<label>Which tool (${esc(tool)})<input value="${esc(o.tool || '')}" data-in="origin" data-k="tool" placeholder="e.g. Dice Set, Smith's Tools, Lute"></label>` : ''}
+        <label>Languages<input value="${esc(o.languages || '')}" data-in="origin" data-k="languages" placeholder="Common and two more"></label></div>
       <div class="card"><b>${esc(b().species)} ${esc(b().cls)}${c.subClass ? ` (${esc(c.subClass)})` : ''}, level ${L()}</b><p class="small">${esc(b().bg)} · ${c.maxHp} HP · AC ${c.ac} · Speed ${esc(c.speed)}</p>
       <p class="small">${T.ABILS.map(a => `${a.toUpperCase()} ${c.stats[a]}`).join(' · ')}</p>
       <p class="small muted">Skills: ${Object.keys(c.skills).map(s => T.SKILL_NAMES[s]).join(', ')}</p>
@@ -220,6 +225,7 @@
     else if (el.dataset.ch === 'featAdd' && el.value) { const d = F.FEATS[el.value] || {}; b().feats = (b().feats || []).concat(el.value); if (d.asi) (b().featAsi = b().featAsi || {})[el.value] = (d.asi.options || T.ABILS)[0]; }
     else if (el.dataset.ch === 'featAsi') (b().featAsi = b().featAsi || {})[el.dataset.f] = el.value;
     else if (el.dataset.ch === 'bgFeat') b().bgFeat = el.value;
+    else if (el.dataset.ch === 'origin') { (b().origin = b().origin || {})[el.dataset.k] = el.value; return; }
     else if (el.dataset.ch === 'bonusFree') { st.free = el.checked; if (st.free) st.bonusMode = '21'; setBonus(); }
     else return;
     render();
@@ -268,6 +274,7 @@
   document.addEventListener('input', ev => {
     const k = ev.target.dataset.in; if (!k) return;
     if (k === 'name') b().name = ev.target.value;
+    else if (k === 'origin') (b().origin = b().origin || {})[ev.target.dataset.k] = ev.target.value;
     else if (k === 'skLevel') sk.level = ev.target.value; else if (k === 'skName') sk.name = ev.target.value;
     else if (k === 'q' || k === 'skQ') {   // redraw the list, keep typing
       if (k === 'q') { st.q = ev.target.value; render(); } else { sk.q = ev.target.value; sidekickRender(); }

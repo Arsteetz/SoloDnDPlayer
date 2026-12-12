@@ -253,7 +253,7 @@
       { name: 'Versatile', text: 'An Origin feat of your choice.', originFeat: true }
     ],
     Orc: [
-      { name: 'Adrenaline Rush', text: 'Bonus Action Dash and gain Temp HP equal to your PB.', use: { tempHp: 'PB', action: 'dash' }, act: 'bonus' },
+      { name: 'Adrenaline Rush', uses: 'pb', recharge: 'short', text: 'Bonus Action Dash and gain Temp HP equal to your PB.', use: { tempHp: 'PB', action: 'dash' }, act: 'bonus' },
       { name: 'Relentless Endurance', text: 'When reduced to 0 HP but not killed, drop to 1 HP instead (1/Long Rest). Used automatically.', hook: 'relentlessEndurance', uses: 1, recharge: 'long' }
     ],
     Tiefling: [

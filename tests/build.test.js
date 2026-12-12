@@ -28,7 +28,7 @@ assert.equal(up.maxHp, '58'); assert.equal(up.hp, '49'); assert.equal(up.tracker
 
 // Casters: slots, pact magic, always-prepared spells, lineage speed.
 const lock = B.derive({ species: 'Elf', cls: 'Warlock', level: 5, sub: 'Fiend Patron', bg: 'Sage', base: B.suggestScores('Warlock'), picks: { 'Elven Lineage': 'Wood Elf' }, cantrips: ['Eldritch Blast'], spells: ['Hex'], kit: 0 });
-assert.equal(lock.spellSlots[3].max, 2); assert.ok(lock.pactMagic); assert.equal(lock.speed, '35ft'); assert.equal(lock.spellAbility, 'cha');
+assert.equal(lock.spellSlots[3].max, 2); assert.ok(lock.pactMagic); assert.equal(lock.speed, '30ft'); assert.equal(F.derive(lock).speed, 35, 'Wood Elf +5 once, from the engine'); assert.equal(lock.spellAbility, 'cha');
 assert.ok(lock.spells.some(s => s.name === 'Fireball')); assert.equal(lock.spells.find(s => s.name === 'Eldritch Blast').damage, '1d10 Force');
 const pal = B.derive({ species: 'Human', cls: 'Paladin', level: 5, sub: 'Oath of Devotion', bg: 'Soldier', base: B.suggestScores('Paladin'), kit: 0 });
 assert.deepEqual([pal.spellSlots[1].max, pal.spellSlots[2].max], [4, 2]); assert.equal(pal.ac, '18', 'Chain Mail + Shield');
@@ -114,7 +114,7 @@ console.log('feat and sidekick choice tests passed');
   const inv = () => B.multiOf(lock).find(m => m.key === 'Eldritch Invocations').options.map(o => o.name);
   assert.ok(!inv().includes('Thirsting Blade'), 'needs Pact of the Blade'); lock.picks['Eldritch Invocations'] = ['Pact of the Blade']; assert.ok(inv().includes('Thirsting Blade'));
   lock.picks['Eldritch Invocations'] = ['Pact of the Tome', 'Lessons of the First Ones'];
-  assert.deepEqual(B.multiOf(lock).map(m => m.key).slice(1), ['Pact of the Tome: spells 1', 'Pact of the Tome: spells 2', 'Lessons of the First Ones']);
+  assert.deepEqual(B.multiOf(lock).map(m => m.key).slice(1, 4), ['Pact of the Tome: spells 1', 'Pact of the Tome: spells 2', 'Lessons of the First Ones']);
   lock.picks['Pact of the Tome: spells 1'] = ['Guidance']; lock.picks['Lessons of the First Ones'] = ['Alert'];
   const sh = B.derive(lock); assert.ok(sh.spells.some(x => x.name === 'Guidance')); assert.ok(sh.trackers.some(t => t.name === 'Feat: Alert'));
   const rog = { species: 'Human', cls: 'Rogue', level: 11, bg: 'Soldier', base: B.suggestScores('Rogue'), kit: 0, skillsClass: ['stealth', 'acrobatics', 'perception', 'insight'] };
@@ -126,3 +126,14 @@ console.log('feat and sidekick choice tests passed');
   assert.equal(B.wildShapeCR(4), 0.5); assert.equal(B.wildShapeCR(9, true), 3);
 }
 console.log('class audit tests passed');
+
+// Species, backgrounds and feats audit: species spells with free casts, feat picks, feat uses, ASI at 19.
+{
+  const el = { species: 'Elf', cls: 'Fighter', level: 5, bg: 'Soldier', base: B.suggestScores('Fighter'), kit: 0, picks: { 'Elven Lineage': 'High Elf' }, cantrips: [], spells: [] };
+  const sp = B.derive(el).spells; assert.ok(sp.find(x => x.name === 'Misty Step').free, 'species spell gets a free cast'); assert.ok(!sp.find(x => x.name === 'Prestidigitation').free);
+  assert.deepEqual(B.multiOf({ ...el, bg: 'Acolyte' }).filter(m => /Magic Initiate/.test(m.key)).map(m => m.count), [2, 1]);
+  assert.equal(B.multiOf({ ...el, feats: ['Skilled'] }).find(m => m.key === 'Skilled: skills').count, 3);
+  assert.equal(B.asiCount('Fighter', 19), 7);
+  assert.equal(B.derive({ ...el, species: 'Dragonborn', picks: { 'Draconic Ancestry': 'Red' } }).trackers.find(t => t.name === 'Breath Weapon').max, 3);
+}
+console.log('species and feat audit tests passed');
