@@ -33,7 +33,20 @@ assert.ok(lock.spells.some(s => s.name === 'Fireball')); assert.equal(lock.spell
 const pal = B.derive({ species: 'Human', cls: 'Paladin', level: 5, sub: 'Oath of Devotion', bg: 'Soldier', base: B.suggestScores('Paladin'), kit: 0 });
 assert.deepEqual([pal.spellSlots[1].max, pal.spellSlots[2].max], [4, 2]); assert.equal(pal.ac, '18', 'Chain Mail + Shield');
 assert.equal(B.cantripCount('Wizard', 4), 4); assert.equal(B.preparedCount('Wizard', 1), 4); assert.equal(B.maxSpellLevel('Ranger', 5), 2);
-assert.deepEqual(B.ridersFor({ cls: 'Rogue', level: 1 }).map(r => r.name), ['Sneak Attack']); assert.equal(B.ridersFor({ cls: 'Paladin', level: 1 }).length, 0);
+const mk = (cls, level, more) => Object.assign({ species: 'Dwarf', cls, level, bg: 'Soldier', base: B.suggestScores(cls), picks: {}, skillsClass: ['stealth', 'acrobatics'], cantrips: [], spells: [], kit: 0 }, more);
+assert.deepEqual(B.ridersFor(mk('Rogue', 1)).map(r => r.name), ['Sneak Attack']); assert.equal(B.ridersFor(mk('Paladin', 1)).length, 0);
+// on-hit features the engine knows by hook become riders, with dice for the level and what they cost
+const stun = B.ridersFor(mk('Monk', 5)).find(r => r.name === 'Stunning Strike'); assert.ok(stun && stun.cost.res === "Monk's Focus" && stun.limit === 'turn');
+assert.equal(B.ridersFor(mk('Barbarian', 17)).find(r => r.name === 'Brutal Strike').options[0].dice, '2d10');
+
+// Features that make you pick several things: Expertise goes on the sheet, Weapon Mastery to the engine.
+const rogue = mk('Rogue', 6, { picks: { 'Expertise: expertise': ['stealth', 'athletics'], 'Weapon Mastery': ['Dagger', 'Shortbow'] } });
+const ms = B.multiOf(rogue); assert.equal(ms.find(m => m.key === 'Expertise: expertise').count, 4); assert.equal(ms.find(m => m.key === 'Weapon Mastery').count, 2);
+c = B.derive(rogue); assert.ok(c.expertise.stealth && c.expertise.athletics && !c.expertise.acrobatics); assert.deepEqual(c.choices['Weapon Mastery'], ['Dagger', 'Shortbow']);
+const sorc = mk('Sorcerer', 2, { picks: { Metamagic: ['Quickened Spell', 'Subtle Spell'] } });
+assert.equal(B.multiOf(sorc).find(m => m.key === 'Metamagic').count, 2); assert.ok(/Chosen: Quickened Spell/.test(B.derive(sorc).trackers.find(t => t.name === 'Metamagic').desc));
+assert.equal(B.multiOf(mk('Warlock', 5)).find(m => m.key === 'Eldritch Invocations').count, 5);
+assert.ok(!B.multiOf(mk('Warlock', 1)).find(m => m.key === 'Eldritch Invocations').options.some(o => o.name === 'Thirsting Blade'), 'level 5 invocations wait');
 assert.equal(B.pointBuyCost({ str: 15, dex: 15, con: 15, int: 8, wis: 8, cha: 8 }), 27);
 assert.equal(B.derive({ species: 'Human', cls: 'Monk', level: 1, bg: 'Sage', base: B.suggestScores('Monk'), kit: 0 }).ac, '14', 'Unarmored Defense: 10 + DEX 2 + WIS 2');
 
@@ -57,6 +70,17 @@ const h = B.sidekick('guard', { cls: 'Helper', level: 3 });
 assert.equal(h.trackers.find(t => t.name === 'Helping Hand').max, 2); assert.ok(!h.trackers.some(t => t.name === 'Later')); assert.equal(h.spellSlots[1].max, 3); assert.equal(h.spellAbility, 'wis');
 const hardy = B.derive({ ...fighter, bg: 'Tester', bgKit: 'A' });
 assert.equal(hardy.maxHp, '59', 'pack feat with an hp effect: +2 per level'); assert.ok(hardy.skills.stealth); assert.equal(hardy.currency.gp, 54, 'a background without a kit gives 50 GP');
+// A pack subclass: a one-third caster with its own always-prepared spells, and maneuvers to pick.
+globalThis.SRDEngine.content.register({ id: 'test3', name: 'Test 3', version: 1, subclasses: { 'Spell Blade': { cls: 'Fighter', caster: { type: 'third', ability: 'int' }, features: [
+  { name: 'Spellcasting', level: 3, text: 'Wizard spells with INT.' }, { name: 'Blade Spells', level: 3, text: 'Always prepared.', spells: { 3: ['Shield'], 7: ['Misty Step'] } },
+  { name: 'Tricks', level: 3, uses: 4, recharge: 'short', text: 'Learn tricks.', pick: { key: 'Tricks', count: { 3: 2, 7: 3 } }, options: [{ name: 'Trip', text: 'Prone.' }, { name: 'Shove', text: 'Push.' }, { name: 'Feint', text: 'Advantage.' }] }] } } });
+const sb = mk('Fighter', 7, { sub: 'Spell Blade', picks: { 'Fighting Style': 'Defense', Tricks: ['Trip', 'Feint', 'Gone'] }, spells: ['Magic Missile'] });
+assert.equal(B.maxSpellLevel('Fighter', 7, 'Spell Blade'), 2); assert.equal(B.maxSpellLevel('Fighter', 2, 'Spell Blade'), 0); assert.equal(B.preparedCount('Fighter', 7, 'Spell Blade'), 5); assert.equal(B.cantripCount('Fighter', 10, 'Spell Blade'), 3);
+assert.ok(B.spellList('Fighter', 'Spell Blade', 1).some(x => x.name === 'Magic Missile'), 'the Wizard list');
+assert.deepEqual(B.alwaysPrepared(sb), ['Shield', 'Misty Step']); assert.deepEqual(B.alwaysPrepared({ ...sb, level: 5 }), ['Shield']);
+c = B.derive(sb); assert.equal(c.spellSlots[1].max, 4); assert.equal(c.spellSlots[2].max, 2); assert.equal(c.spellAbility, 'int'); assert.deepEqual(c.spells.map(x => x.name), ['Magic Missile', 'Shield', 'Misty Step']);
+assert.equal(B.multiOf(sb).find(m => m.key === 'Tricks').count, 3); assert.ok(/Chosen: Trip \(Prone\.\); Feint/.test(c.trackers.find(t => t.name === 'Tricks').desc), 'picks that no longer exist are dropped');
+assert.equal(B.derive(mk('Fighter', 2, { sub: 'Spell Blade', picks: { 'Fighting Style': 'Defense' } })).spellSlots[1].max, 0);
 console.log('pack tests passed');
 
 // The engine counts in switched-on features and equipped magic items (what the Play page shows).

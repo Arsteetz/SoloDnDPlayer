@@ -85,6 +85,16 @@
   const tracked = (c, name) => (c.trackers || []).find(t => +t.max > 0 && (t.name === name || t.name.startsWith(name + ':') || t.name === 'Feat: ' + name));
   const isOn = (c, name) => (c.fxOn || []).includes(name);
 
+  const left = t => +t.max - (+t.used || 0);
+  // A feature's options: its own, or (Metamagic) the ones you learned, each costing Sorcery Points.
+  const optionsOf = (c, d) => (d.metamagic ? [].concat((c.choices || {}).Metamagic || []).map(n => ({ name: n, text: F.METAMAGIC[n] || '', cost: { res: 'Font of Magic', n: parseInt(F.METAMAGIC[n], 10) || 1 } })) : d.options || []);
+  // The option buttons a row shows: an item's all; a feature's that are in reach at this level (the ones you learned, when it makes you pick), as long as they fit.
+  function shownOptions(c, p, e) {
+    const d = e.def, learned = d.pick ? [].concat((c.choices || {})[d.pick.key] || []) : null;
+    const opts = optionsOf(c, d).map((o, i) => [o, i]).filter(([o]) => e.item || ((o.use || o.text) && (o.level || 1) <= p.level && (!learned || learned.includes(o.name))));
+    return e.item || opts.length <= 12 ? opts : [];
+  }
+  const usable = u => !!u && !!(u.heal || u.tempHp || u.save || u.damage || u.cost);
   // The rows of "Features and items": every limited-use feature, every switch (Rage), every magic item with a use.
   function actionRows(c, p) {
     const rows = [], seen = new Set();
@@ -94,21 +104,24 @@
     });
     p.list.forEach(e => {
       if (seen.has(e)) return; const d = e.def;
-      if (e.item ? (e.itemDef.charges || d.use || d.options) : (d.toggle || (d.use && (d.use.heal || d.use.tempHp)) || (d.options && d.options.length <= 6 && d.options.some(o => o.use)))) rows.push({ e });
+      if (e.item ? (e.itemDef.charges || d.use || d.options) : (d.toggle || usable(d.use) || shownOptions(c, p, e).some(([o]) => o.use || typeof o.cost === 'object'))) rows.push({ e });
     });
     return rows;
   }
   function actionRow(c, p, { t, e }) {
     const d = e ? e.def : {}, it = e && e.item, name = e ? e.name : t.name, ctx = e ? (e.ctx || p.ctx) : p.ctx;
-    const pips = t ? Array.from({ length: +t.max }, (_, i) => `<button class="pip ${i < (+t.max - (+t.used || 0)) ? 'on' : ''}" data-act="use" data-id="${t.id}" data-i="${i}" aria-label="${esc(t.name)} use ${i + 1}"></button>`).join('')
+    const pips = t && +t.max > 10 ? `<label class="row gap" style="margin:0"><input type="number" class="narrow" min="0" max="${+t.max}" value="${left(t)}" data-pool="${t.id}" aria-label="${esc(t.name)} left"><span class="muted">/ ${+t.max} left</span></label>`   // a big pool (Lay on Hands): a number, not 50 dots
+      : t ? Array.from({ length: +t.max }, (_, i) => `<button class="pip ${i < (+t.max - (+t.used || 0)) ? 'on' : ''}" data-act="use" data-id="${t.id}" data-i="${i}" aria-label="${esc(t.name)} use ${i + 1}"></button>`).join('')
       : it && e.itemDef.charges ? Array.from({ length: e.itemDef.charges }, (_, i) => `<button class="pip ${i < (e.itemDef.charges - (+it.used || 0)) ? 'on' : ''}" data-act="charge" data-id="${it.id}" data-i="${i}" aria-label="${esc(name)} charge ${i + 1}"></button>`).join('') : '';
     const key = it ? `data-id="${it.id}"` : `data-n="${esc(name)}"`;
     let btns = '';
     if (d.toggle) btns += `<button class="small ${isOn(c, name) ? 'primary' : ''}" data-act="toggle" data-n="${esc(name)}" aria-pressed="${isOn(c, name)}">${isOn(c, name) ? 'On' : 'Turn on'}</button>`;
     // a feature's own options (the ones you learned, when it makes you pick): a button each, as long as they fit
-    const learned = d.pick ? [].concat((c.choices || {})[d.pick.key] || []) : null, opts = (d.options || []).map((o, i) => [o, i]).filter(([o]) => it || ((o.use || o.text) && (o.level || 1) <= p.level && (!learned || learned.includes(o.name))));
-    if (opts.length && (it || opts.length <= 6)) btns += opts.map(([o, i]) => `<button class="small" data-act="feat" ${key} data-o="${i}" title="${esc(o.text)}">${esc(o.name)}${o.cost > 1 ? ` (${o.cost})` : ''}</button>`).join('');
-    else if (d.use && !d.toggle) btns += `<button class="small" data-act="feat" ${key}>${d.use.heal ? `Heal ${esc(F.dice(d.use.heal, ctx))}` : 'Use'}</button>`;
+    const opts = e ? shownOptions(c, p, e) : [];
+    // a pool that heals (Lay on Hands, Healing Light): type how much to spend
+    if (t && d.pool && d.heals && !d.use) btns += `<input type="number" class="narrow" min="1" id="pool-${t.id}" placeholder="${d.poolDie ? 'Dice' : 'HP'}" aria-label="${esc(name)}: how ${d.poolDie ? 'many dice' : 'much'} to spend"><button class="small" data-act="poolHeal" data-id="${t.id}" data-n="${esc(name)}">Heal${d.poolDie ? ` (${d.poolDie} each)` : ''}</button>`;
+    if (opts.length) btns += opts.map(([o, i]) => `<button class="small" data-act="feat" ${key} data-o="${i}" title="${esc(o.text)}">${esc(o.name)}${o.cost > 1 ? ` (${o.cost})` : ''}</button>`).join('');
+    else if (d.use && !d.toggle) btns += `<button class="small" data-act="feat" ${key}>${d.use.heal ? `Heal ${esc(F.dice(d.use.heal, ctx))}` : d.use.damage ? `Use: ${esc(F.dice(d.use.damage.dice, ctx))}` : 'Use'}${d.use.cost && d.use.cost.res !== name ? ` (${d.use.cost.n} ${esc(d.use.cost.res)})` : ''}</button>`;
     else if (d.roll && !d.toggle) btns += `<button class="small" data-act="feat" ${key}>${auto() ? 'Roll' : 'Dice:'} ${esc(F.dice(d.roll, ctx))}</button>`;
     const sub = t ? ({ long: 'Long Rest', short: 'Short Rest', shortOne: '1 back on Short Rest' }[t.recharge] || '') : it ? 'Magic item' : d.toggle ? 'Switch' : '';
     return `<div class="res wrap"><div><b>${esc(t ? t.name : name)}</b><small class="muted">${esc(sub)}</small></div><div class="row gap wrap" style="margin:0">${btns}<div class="pips">${pips}</div></div></div>`;
@@ -116,12 +129,13 @@
   // Press a feature's or item's button: pay what it costs, then heal, give Temporary HP, or say what it does.
   function useFeature(name, itemId, oi) {
     const c = C(), p = P(c), e = p.list.find(x => (itemId ? x.item && x.item.id == itemId : !x.item && x.name === name)); if (!e) return;
-    const d = e.def, it = e.item, opt = oi != null && d.options ? d.options[oi] : null, use = opt ? opt.use || {} : d.use || {}, ctx = e.ctx || p.ctx;
+    const d = e.def, it = e.item, opt = oi != null ? optionsOf(c, d)[oi] || null : null, use = opt ? opt.use || {} : d.use || {}, ctx = e.ctx || p.ctx;
     const label = opt ? `${e.name}: ${opt.name}` : e.name;
     // the cost: an item's charges (or the item itself), the feature's own uses, or another resource (Focus Points)
-    const cost = opt ? (opt.free ? 0 : (opt.cost && opt.cost.n) || +opt.cost || 1) : use.cost ? use.cost.n : 1;
+    const spec = (opt && typeof opt.cost === 'object' && opt.cost) || use.cost || null;   // { res, n }: another resource pays (Focus Points, Sorcery Points)
+    const cost = spec ? spec.n : opt ? (opt.free ? 0 : +opt.cost || 1) : 1;
     const pool = it ? (e.itemDef.charges ? { get left() { return e.itemDef.charges - (+it.used || 0); }, spend: n => { it.used = (+it.used || 0) + n; } } : null)
-      : (t => t && { get left() { return +t.max - (+t.used || 0); }, spend: n => { t.used = (+t.used || 0) + n; } })(tracked(c, (opt && opt.cost && opt.cost.res) || (use.cost && use.cost.res !== e.name ? use.cost.res : e.name)));
+      : (t => t && { get left() { return +t.max - (+t.used || 0); }, spend: n => { t.used = (+t.used || 0) + n; } })(tracked(c, spec ? spec.res : e.name));
     if (pool && cost) { if (pool.left < cost) return toast(`<b>${esc(label)}</b>: nothing left to spend. It comes back on a rest.`); pool.spend(cost); }
     if (it && (e.itemDef.use || {}).consumable) { it.qty = (+it.qty || 1) - 1; if (it.qty <= 0) c.inventory = c.inventory.filter(x => x !== it); }
     const amount = (expr, what, apply) => {
@@ -133,7 +147,10 @@
     if (use.heal) parts.push(amount(use.heal, 'Heal', n => { if (+c.hp === 0) c.deathSaves = { successes: 0, failures: 0 }; T.applyHeal(c, n); }));
     if (use.tempHp) parts.push(amount(use.tempHp, 'Temp', n => { c.tempHp = Math.max(+c.tempHp || 0, n); }));
     if (use.cast) parts.push(`cast <b>${esc(use.cast)}</b>${use.dc ? ` (save DC ${use.dc})` : ''}`);
-    if (!use.heal && !use.tempHp && !opt && d.roll) { const dice = F.dice(d.roll, ctx); parts.push(auto() ? (r => `<b>${r.total}</b> <span class="muted">(${esc(r.text)})</span>`)(T.roll(dice)) : `roll <b>${esc(dice)}</b>`); }
+    if (use.damage) { const dice = String(F.dice(use.damage.dice, ctx)), ty = esc(use.damage.type || ''); parts.push(auto() ? (r => `<b>${r.total}</b> ${ty} damage <span class="muted">(${esc(r.text)})</span>`)(T.roll(dice)) : `roll <b>${esc(dice)}</b> ${ty} damage`); }
+    if (use.save) { const dc = typeof use.save.dc === 'number' ? use.save.dc : 8 + p.pb + (use.save.dc === 'spell' ? (p.mods[spellAbil(c, p)] || 0) + p.spellDC : Math.max(...String(use.save.dc).split('|').map(a => p.mods[a] || 0)));
+      parts.push(`${ABN[use.save.abil] || ''} save DC <b>${dc}</b>${use.save.half ? ' (half damage on a success)' : ''}${use.conditions ? `, or ${esc(use.conditions.join(', '))}` : ''}`); }
+    if (!use.heal && !use.tempHp && !use.damage && (!opt || d.pick) && d.roll) { const dice = F.dice(d.roll, ctx); parts.push(auto() ? (r => `<b>${r.total}</b> <span class="muted">(${esc(r.text)})</span>`)(T.roll(dice)) : `roll <b>${esc(dice)}</b>`); }
     const text = (opt && opt.text) || use.text || use.note || (!parts.length && d.text) || '';
     const msg = `<b>${esc(label)}</b>${parts.length ? ': ' + parts.join(', ') : ''}${text ? `<br><span class="small">${esc(text)}</span>` : ''}`;
     log(msg); toast(msg); render();
@@ -360,7 +377,7 @@
   }
   function damageStep(c, n, target) {
     const heal = n.kind === 'heal', crit = A.outcome === 'crit', half = A.outcome === 'saved';
-    const riders = heal ? [] : T.ridersFor(HERO().riders, A.sp ? { spell: true } : A.w);
+    const riders = heal ? [] : T.ridersFor(HERO().riders, A.sp ? { spell: true } : A.w).filter(r => (!r.whenOn || isOn(c, r.whenOn)) && (!r.cost || !tracked(c, r.cost.res) || left(tracked(c, r.cost.res)) >= r.cost.n));
     let h = riders.length ? `<h3>On this hit…</h3>` + riders.map(r => `<fieldset class="rider"><legend>${esc(r.name)}</legend><p class="small muted">${esc(r.ask)}</p><div class="chips">
       ${r.options.map((o, i) => `<button class="chip ${A.picks.some(x => x.id === r.id && x.i === i) ? 'on' : ''}" data-act="pick" data-id="${r.id}" data-i="${i}">${esc(o.label.replace(/HALFLVL|PB/g, t => t === 'PB' ? T.prof(c) : Math.ceil(T.level(c) / 2)))}</button>`).join('')}
       </div></fieldset>`).join('') : '';
@@ -380,6 +397,7 @@
     } else {
       if (A.outcome === 'saved') total = Math.floor(total / 2);
       T.spendRiders(HERO().riders, picks);
+      picks.forEach(x => { const r = HERO().riders.find(y => y.id === x.id), t = r && r.cost && tracked(C(), r.cost.res); if (t) t.used = (+t.used || 0) + r.cost.n; });
       const notes = picks.filter(x => x.note).map(x => `${x.name}: ${x.note}`);
       msg = `<b>${esc(n.name)}</b> ${A.outcome === 'crit' ? 'crits' : 'hits'}${target ? ` ${esc(target.name)}` : ''} for <b>${total}</b> ${esc(n.type)}${A.outcome === 'saved' ? ' (saved: half)' : ''}${note}`;
       if (target) { T.applyDamage(target, total); msg += ` → ${target.hp}/${target.maxHp} HP${target.hp <= 0 ? ' <b>Down!</b>' : ''}`; }
@@ -472,6 +490,10 @@
     if (blank) S.roster[0] = h; else S.roster.push(h);
     S.active = S.roster.indexOf(h); (riders || []).forEach(addRider);
     S.tab = 'fight'; toast(`<b>${esc(sheet.name || 'Your hero')}</b> is ready.`); render();
+  }
+  // After a level-up: the build's riders again. New ones are added; ones it made before get their new dice (yours are left alone).
+  function syncRiders(list) {
+    (list || []).forEach(r => { const had = HERO().riders.find(x => x.name === r.name); if (!had) addRider(r); else if (had.auto) Object.assign(had, JSON.parse(JSON.stringify(r))); });
   }
   const addRider = r => { HERO().riders.push({ id: uid(), used: false, ...JSON.parse(JSON.stringify(r)) }); };
 
@@ -576,6 +598,14 @@
         toast(`<b>${esc(name)}</b> is now an attack on the Play page.`); break;
       }
       case 'cond': c.conditions = c.conditions || {}; c.conditions[b.dataset.k] = !c.conditions[b.dataset.k]; break;
+      case 'poolHeal': {   // spend points (or dice) from a healing pool on yourself; for someone else, lower the number and use their Heal box
+        const t = c.trackers.find(x => x.id == id), n = Math.max(0, parseInt($('pool-' + id).value, 10) || 0), d = (P(c).list.find(x => !x.item && x.name === b.dataset.n) || {}).def || {};
+        if (!n) return $('pool-' + id).focus(); if (n > left(t)) return toast(`<b>${esc(t.name)}</b>: only ${left(t)} left.`);
+        if (d.poolDie && !auto()) { t.used = (+t.used || 0) + n; toast(`<b>${esc(t.name)}</b>: roll <b>${n}${d.poolDie}</b> and add it with the Heal button.`); break; }
+        const r = d.poolDie ? T.roll(n + d.poolDie) : { total: n, text: '' }; t.used = (+t.used || 0) + n;
+        if (+c.hp === 0) c.deathSaves = { successes: 0, failures: 0 }; T.applyHeal(c, r.total);
+        const msg = `<b>${esc(t.name)}</b> heals ${esc(c.name || 'you')} for <b>${r.total}</b>${r.text ? ` <span class="muted">(${esc(r.text)})</span>` : ''} → ${c.hp}/${c.maxHp} HP`; log(msg); toast(msg); break;
+      }
       case 'use': { const t = c.trackers.find(x => x.id == id); const left = +t.max - (+t.used || 0); t.used = +b.dataset.i < left ? +t.max - +b.dataset.i : +t.max - +b.dataset.i - 1; break; }
       case 'slot': { const s = c.spellSlots[b.dataset.lv]; const left = s.max - s.used; s.used = +b.dataset.i < left ? s.max - +b.dataset.i : s.max - +b.dataset.i - 1; break; }
       case 'rest': rest(b.dataset.kind); break;
@@ -583,7 +613,7 @@
       case 'newChar': return window.Creator.open(addHero);
       case 'sidekick': return window.Creator.sidekick(T.level(c), addHero);
       case 'levelUp':
-        if (c.build) return window.Creator.levelUp(c, sheet => { HERO().char = sheet; toast(`<b>${esc(sheet.name)}</b> is now level ${sheet.level}.`); render(); });
+        if (c.build) return window.Creator.levelUp(c, (sheet, riders) => { HERO().char = sheet; syncRiders(riders); toast(`<b>${esc(sheet.name)}</b> is now level ${sheet.level}.`); render(); });
         if (c.sidekick && +c.level < 20) { window.Build.sidekickLevel(c, +c.level + 1); toast(`<b>${esc(c.name)}</b> is now level ${c.level}. Add its new class features under Edit.`); break; }
         toast('This sheet was typed in or imported, so change its level, HP and features under Edit.'); return openEdit();
       case 'pickSpells': return window.Creator.spells(c, sheet => { HERO().char = sheet; render(); });
@@ -679,6 +709,7 @@
     if (t.id === 'notes') { C().notes = t.value; save(); }
     else if (t.id === 'gp') { (C().currency = C().currency || {}).gp = Math.max(0, +t.value || 0); render(); }
     else if (t.dataset && t.dataset.act === 'foeNotes') { const e = S.enemies.find(x => x.id == t.dataset.id); if (e) { e.notes = t.value; save(); } }
+    else if (t.dataset && t.dataset.pool) { const x = C().trackers.find(y => y.id == t.dataset.pool); if (x) { x.used = +x.max - Math.max(0, Math.min(+x.max, parseInt(t.value, 10) || 0)); render(); } }
     else if (t.id === 'atkTarget') { A.targetId = t.value; renderAttack(); }
     else if (t.id === 'castSlot') { A.slot = +t.value; renderAttack(); }
     else if (t.id === 'castAlly') { A.ally = +t.value; renderAttack(); }

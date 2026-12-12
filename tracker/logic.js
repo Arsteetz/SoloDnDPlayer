@@ -91,6 +91,19 @@
       options: [{ label: 'Level 1 slot: +2d8', dice: '2d8' }, { label: 'Level 2 slot: +3d8', dice: '3d8' }, { label: 'Level 3 slot: +4d8', dice: '4d8' }] },
   ];
 
+  // On-hit features the desktop engine resolves in its own combat code (found by their hook name on the sheet's profile).
+  // dice: by class level. cost: a resource the rider spends. whenOn: only while that switch is on.
+  const HOOK_RIDERS = {
+    stunningStrike: { appliesTo: 'melee', cost: { res: "Monk's Focus", n: 1 }, options: [{ label: 'Stun', note: 'CON save (DC 8 + WIS + Proficiency Bonus) or Stunned until the start of your next turn. On a success its Speed is halved and the next attack against it has Advantage.' }] },
+    brutalStrike: { appliesTo: 'melee', options: [{ label: 'Forceful Blow', dice: { 9: '1d10', 17: '2d10' }, note: 'Push the target 15 ft; you can move half your Speed toward it.' }, { label: 'Hamstring Blow', dice: { 9: '1d10', 17: '2d10' }, note: "The target's Speed drops by 15 ft until the start of your next turn." }] },
+    radiantStrikes: { appliesTo: 'melee', limit: 'none', options: [{ label: 'Radiant', dice: '1d8' }] },
+    divineStrike: { options: [{ label: 'Necrotic or Radiant', dice: { 7: '1d8', 14: '2d8' } }] },
+    primalStrike: { options: [{ label: 'Cold, Fire, Lightning or Thunder', dice: { 7: '1d8', 15: '2d8' } }] },
+    colossusSlayer: { options: [{ label: 'Target is missing HP', dice: '1d8' }] },
+    frenzy: { appliesTo: 'melee', whenOn: 'Rage', options: [{ label: 'Frenzy', dice: { 3: '2d6', 9: '3d6', 16: '4d6' } }] },
+    lifedrinker: { options: [{ label: 'Necrotic, Psychic or Radiant', dice: '1d6' }] },
+  };
+
   const weaponKind = w => (String(w.range || 'melee').toLowerCase().startsWith('melee') ? 'melee' : 'ranged');
 
   // Riders that can trigger on a hit with this weapon right now.
@@ -155,7 +168,7 @@
     return { id: uid, key: mon.key, name: name || mon.name, hp: mon.hp, maxHp: mon.hp, ac: mon.ac, notes: '' };
   }
 
-  root.Tracker = { ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
+  root.Tracker = { ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, damageParts, times, spellDice, applyDamage, applyHeal, makeEnemy };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -16,13 +16,18 @@ C.register = (pack, o) => { const slim = { id: pack.id, name: pack.name, version
   if (n) out.push({ name: `${pack.id}.json`, text: JSON.stringify(slim) }); else skipped.push(`${pack.id} (only ${dropped.join(', ') || 'nothing'})`);
   return reg(pack, o); };
 for (const p of order) { cur = p; if (!fs.existsSync(U + p)) { skipped.push(p + ' MISSING'); continue; } try { vm.runInContext(fs.readFileSync(U + p, 'utf8'), g, { filename: p }); } catch (e) { skipped.push(`${p}: ${e.message}`); } }
-fs.writeFileSync(OUT, JSON.stringify({ trackerPacks: out }));
 // check: a clean page with only the bundle
 const h = env(), C2 = vm.runInContext('SRDEngine.content', h); const errs = [];
 out.forEach(f => C2.register(JSON.parse(f.text)).problems.filter(p => p.level === 'error').forEach(p => errs.push(`${f.name} ${p.type} ${p.entry}: ${p.message}`)));
+// Some packs put existing spells on their class's list in code, after registering (a Magus list). The slim packs lose that,
+// so the bundle ends with a patch: the classes of every spell whose list differs (tracker/packs.js applies it).
+const lists = x => JSON.parse(vm.runInContext('JSON.stringify(Object.fromEntries(Object.entries(SRDEngine.SPELLS).map(([k, s]) => [k, s.classes || []])))', x));
+const want = lists(g), have = lists(h), spellClasses = Object.fromEntries(Object.entries(want).filter(([k, v]) => have[k] && String(v) !== String(have[k])));
+if (Object.keys(spellClasses).length) out.push({ name: 'spell-classes.json', text: JSON.stringify({ spellClasses }) });
+fs.writeFileSync(OUT, JSON.stringify({ trackerPacks: out }));
 const count = s => vm.runInContext(`Object.keys(${s}).length`, h);
 console.log('packs', out.length, 'bytes', fs.statSync(OUT).size, 'skipped', skipped);
 console.log({ classes: count('CLASSES'), subclasses: count('SRDEngine.features.SUBCLASSES'), species: count('SPECIES'), backgrounds: count('BACKGROUNDS'), feats: count('SRDEngine.features.FEATS'), spells: count('SRDEngine.SPELLS'), monsters: count('SRDEngine.MONSTERS') });
-console.log('errors', errs.length, errs.slice(0, 15));
+console.log('errors', errs.length, errs.slice(0, 15), 'spell list patches', Object.keys(spellClasses).length);
 const full = s => vm.runInContext(`Object.keys(${s}).length`, g);
 console.log('full app same counts:', { classes: full('CLASSES'), subclasses: full('SRDEngine.features.SUBCLASSES'), species: full('SPECIES'), backgrounds: full('BACKGROUNDS'), feats: full('SRDEngine.features.FEATS'), spells: full('SRDEngine.SPELLS'), monsters: full('SRDEngine.MONSTERS') });

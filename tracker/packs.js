@@ -13,7 +13,10 @@
   // A pack file is a script that calls SRDEngine.content.register (or a JSON pack). One broken pack doesn't stop the rest.
   function run(f) {
     try {
-      if (/\.json$/i.test(f.name)) { const bad = C.register(JSON.parse(f.text)).problems.find(p => p.type === 'pack' && p.level === 'error'); if (bad) throw new Error(bad.message); }
+      const j = /\.json$/i.test(f.name) ? JSON.parse(f.text) : null;
+      // a bundle's last file: which classes' lists existing spells are on (tools/make-bundle.js)
+      if (j && j.spellClasses) Object.entries(j.spellClasses).forEach(([k, v]) => { const sp = window.SRDEngine.SPELLS[k]; if (sp && Array.isArray(v)) sp.classes = v.map(String); });
+      else if (j) { const bad = C.register(j).problems.find(p => p.type === 'pack' && p.level === 'error'); if (bad) throw new Error(bad.message); }
       else (0, eval)(f.text);   // the user's own pack file, picked by them on this device
     } catch (e) { failed.push(`${f.name}: ${e.message}`); }
   }
