@@ -176,7 +176,10 @@ console.log('monster and companion fix tests passed');
   // amounts and conditions book packs use: HALFHP, a multiplied number, dice that grow with level, hpBelow 'max', spell read from the roll
   const w = C.register(JSON.parse(JSON.stringify({ id: 'test-mech3', name: 'Words', version: 1, mechanics: { words: {
     onDropToZero: [{ do: [{ stayAt: '1+HALFHP' }] }], onTurnStart: [{ if: { hpBelow: 'max' }, do: [{ heal: '1+2*LEVEL' }] }],
-    onFail: [{ if: { kind: 'attack', spell: false }, do: [{ succeed: true }] }], onUse: [{ set: 'die', to: { 1: '1d1', 5: '2d1' } }] } },
+    onFail: [{ if: { kind: 'attack', spell: false }, do: [{ succeed: true }] }], onUse: [{ set: 'die', to: { 1: '1d1', 5: '2d1' } }] ,
+    onHit: [{ if: { weapon: ['heavy', 'whip'], bonusAttack: false }, do: [{ damage: 1, type: 'fire' }] }],
+    onCast: [{ if: { slot: 1, school: 'Abjuration', spellClass: 'Wizard' }, do: [{ set: 'cast', to: '2*SLOT' }] }],
+    onFeature: [{ if: { feature: 'Second Wind', ended: false }, do: [{ set: 'winded', to: 7 }] }] } },
     feats: { Words: { cat: 'origin', text: 'Test feat.', hook: 'words' } } })));
   assert.deepEqual(w.problems, []); c.feats = ['Words'];
   c.hp = '3'; H.takeDamage(c, p(), env, [{ amount: 500, type: 'cold' }]); assert.equal(+c.hp, 1 + Math.floor(c.maxHp / 2), 'HALFHP');
@@ -185,6 +188,12 @@ console.log('monster and companion fix tests passed');
   c.inspiration = false; assert.ok(H.onD20(c, p(), env, 'attack', { nat: 2, total: 5 }, { dc: 15, spell: true }).total < 15, 'a spell attack is left alone');
   assert.ok(H.onD20(c, p(), env, 'attack', { nat: 2, total: 5 }, { dc: 15 }).total >= 15);
   H.postUse(c, p(), env, { u: p().list.find(e => e.name === 'Words'), use: { run: 'words' }, env: {} }); assert.equal(c.hook.flags.die, 2, 'dice by level');
+  const fire = wp => H.onHit(c, p(), env, { target: foe, wp }).filter(x => x.type === 'fire').length;
+  assert.deepEqual([fire({ name: 'Maul', heavy: true }), fire({ name: 'Whip' }), fire({ name: 'Club', info: { props: ['Light'] } })], [1, 1, 0], 'weapon: a property or a word of the name');
+  const cast = s => { delete c.hook.flags.cast; H.onCast(c, p(), env, Object.assign({ name: 'Shield', level: 1, slot: 3, school: 'Abjuration', cls: '', classes: ['Wizard'] }, s)); return c.hook.flags.cast; };
+  assert.equal(cast({}), 6, 'onCast: SLOT'); assert.equal(cast({ slot: 0 }), undefined, 'no slot'); assert.equal(cast({ school: 'Evocation' }), undefined); assert.equal(cast({ cls: 'Cleric' }), undefined, 'cast as another class');
+  H.postUse(c, p(), env, { u: p().list.find(e => e.name === 'Second Wind'), use: {}, env: {} }); assert.equal(c.hook.flags.winded, 7, 'onFeature: another feature was used');
+  assert.equal(F.scale('2*wisMod', { level: 5, mods: { wis: 3 } }), 6); assert.equal(F.scale('2*level', { level: 5 }), 10);
   C.unregister('test-mech3');
   console.log('mechanics tests passed');
 }

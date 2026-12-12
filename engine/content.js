@@ -78,7 +78,7 @@
     if (spec === undefined) return true;
     if (isObj(spec)) return Object.keys(spec).every(k => /^\d+$/.test(k) && specOk(spec[k]));
     if (typeof spec === 'number') return isFinite(spec);
-    return typeof spec === 'string' && /^(-?\d+|level|pb|halfUp|halfDown|(str|dex|con|int|wis|cha)(Mod|Raw)|\d+\s*\*\s*level)$/.test(spec.trim());
+    return typeof spec === 'string' && /^(-?\d+|level|pb|halfUp|halfDown|(str|dex|con|int|wis|cha)(Mod|Raw)|\d+\s*\*\s*(level|pb|halfUp|halfDown|(str|dex|con|int|wis|cha)(Mod|Raw)))$/.test(spec.trim());
   }
   // dice: '2d6', '1d10+LEVEL', 'HALFUPd6', 'PB', {1: '1d6', 5: '1d8'}
   // also 'WISd6' (a die per point of modifier), 'MA' / '3*MA' (Martial Arts dice), '1d6+HALFDOWN'
@@ -142,13 +142,22 @@
   // A feature (or a chosen option) names it with hook: 'bloodFrenzy'; a button runs its onUse with use: { run: 'bloodFrenzy' }.
   // A step is { if: {...}, cost: {...}, do: [...], else: [...] } or one action ({ damage: '1d6', type: 'fire' }).
   // The words are listed here and explained in docs/mechanics.md; an unknown word is an error, so a typo is reported.
-  const M_EVENTS = ['onHit', 'onMiss', 'onRoll', 'onFail', 'onDamaged', 'onDropToZero', 'onInitiative', 'onTurnStart', 'onTurnEnd', 'onRest', 'onUse'];
+  const M_EVENTS = ['onHit', 'onMiss', 'onRoll', 'onFail', 'onDamaged', 'onDropToZero', 'onInitiative', 'onTurnStart', 'onTurnEnd', 'onRest', 'onUse', 'onCast', 'onFeature'];
   const M_STEP = ['if', 'cost', 'do', 'else'], M_COST = ['res', 'n', 'reaction', 'once'];
   const M_ACTS = { damage: ['type', 'to'], heal: [], tempHp: [], spend: ['n'], restore: ['n'], save: ['dc', 'fail', 'pass'], condition: ['to', 'end'], switch: ['on'], set: ['to'], add: ['n', 'max'],
     say: [], reduce: [], bonus: [], reroll: [], minRoll: [], succeed: [], stayAt: [] };
   const flagsOf = h => (h.st.flags = h.st.flags || {});
   const targetIn = x => x.ctx.target || x.ctx.source || null;
   const M_IF = {
+    // the weapon of the hit: one of its properties ('heavy', 'finesse', 'thrown'...) or a word of its name ('whip'); any one of a list
+    weapon: (v, x) => { const w = x.ctx.wp || {}, props = [].concat((w.info || {}).props || []).map(q => String(q).toLowerCase()), name = String(w.name || '').toLowerCase();
+      return [].concat(v).some(t => { t = String(t).toLowerCase(); return w[t] === true || props.some(q => q === t || q.startsWith(`${t} `)) || name.includes(t); }); },
+    bonusAttack: (v, x) => !!x.ctx.bonusAttack === v,
+    // onCast: the slot spent is at least this level (1: any slot, so not a cantrip or a free cast), the spell's school, the class it is cast as
+    slot: (v, x) => ((x.cast || {}).slot || 0) >= v, school: (v, x) => [].concat(v).some(t => String(t).toLowerCase() === String((x.cast || {}).school || '').toLowerCase()),
+    spellClass: (v, x) => { const s = x.cast || {}; return [].concat(v).some(t => (s.cls ? s.cls === t : (s.classes || []).includes(t))); },
+    // onFeature: which feature (or option) was used, and whether its switch was turned off
+    feature: (v, x) => { const f = x.feat || {}; return [].concat(v).some(t => t === (f.u || {}).name || t === (f.opt || {}).name); }, ended: (v, x) => !!(x.feat || {}).off === v,
     melee: (v, x) => (x.ctx.melee !== undefined ? !!x.ctx.melee : !x.ctx.spell && !(x.ctx.wp || {}).ranged) === v,
     ranged: (v, x) => (!x.ctx.spell && !!(x.ctx.wp || {}).ranged) === v,
     spell: (v, x) => !!(x.ctx.spell || (x.s && x.s.o && x.s.o.spell)) === v, crit: (v, x) => !!x.ctx.crit === v, attack: (v, x) => !!x.ctx.attack === v,
@@ -173,7 +182,7 @@
   function amount(v, x, crit) {
     if (typeof v === 'number') return v;
     if (isObj(v)) v = F().dice(v, x.dctx);
-    const s = F().dice(String(v).replace(/\$(\w+)/g, (_, k) => +flagsOf(x.h)[k] || 0).replace(/\bDAMAGE\b/g, (x.s && x.s.total) || 0).replace(/\bHALFHP\b/g, Math.floor(x.h.maxHp() / 2)), x.dctx)
+    const s = F().dice(String(v).replace(/\$(\w+)/g, (_, k) => +flagsOf(x.h)[k] || 0).replace(/\bDAMAGE\b/g, (x.s && x.s.total) || 0).replace(/\bHALFHP\b/g, Math.floor(x.h.maxHp() / 2)).replace(/\bSLOT\b/g, (x.cast || {}).slot || 0), x.dctx)
       .replace(/\s+/g, '').replace(/(\d+)\*(\d+)/g, (_, a, b) => a * b);
     return /d\d/.test(s) ? x.h.roll(s, { crit: !!crit }).total : (s.match(/[+-]?\d+/g) || []).reduce((n, t) => n + parseInt(t, 10), 0);
   }
@@ -223,6 +232,8 @@
         else if (ev === 'onDamaged') { x.s = a; x.ctx = b || {}; }
         else if (ev === 'onDropToZero') x.ctx = a || {};
         else if (ev === 'onRest') x.kind = a;
+        else if (ev === 'onCast') x.cast = a || {};
+        else if (ev === 'onFeature') { x.feat = a || {}; x.ctx = { target: (a.env || {}).target }; }
         else if (ev === 'onUse') { e = a.u; x.ctx = { target: (a.env || {}).target }; }
         x.e = e || { name }; x.label = x.e.name || name; x.dctx = x.e.ctx || h.p.ctx || {};
         run(steps, x);
@@ -287,7 +298,7 @@
       } catch (e) { rep.error(`monster: summoned.${k}: ${e.message}`); }
     });
   }
-  const EVENTS = ['attackMods', 'defenseMods', 'onHit', 'onMiss', 'onRoll', 'onFail', 'onDamaged', 'onDropToZero', 'onInitiative', 'onTurnStart', 'onTurnEnd', 'onRest', 'condImmune', 'onUse', 'canUse', 'onFeature', 'weapon',
+  const EVENTS = ['attackMods', 'defenseMods', 'onHit', 'onMiss', 'onRoll', 'onFail', 'onDamaged', 'onDropToZero', 'onInitiative', 'onTurnStart', 'onTurnEnd', 'onRest', 'onCast', 'condImmune', 'onUse', 'canUse', 'onFeature', 'weapon',
     'derive', 'onSneak', 'onCunning', 'before', 'after', 'unpaid', 'canArm', 'asks'];
   const preparedBy = {};     // pack name -> subclasses whose always-prepared spells it listed
   const bgPack = {};         // background name -> the pack that added it

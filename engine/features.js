@@ -84,8 +84,8 @@
     if (m) return Math.max(1, (ctx.mods || {})[m[1]] || 0);
     m = s.match(/^(str|dex|con|int|wis|cha)Raw$/);
     if (m) return (ctx.mods || {})[m[1]] || 0;
-    m = s.match(/^(\d+)\s*\*\s*level$/);
-    if (m) return parseInt(m[1]) * level;
+    m = s.match(/^(\d+)\s*\*\s*(.+)$/);   // '2*level', '2*wisMod'
+    if (m) return parseInt(m[1]) * scale(m[2], ctx);
     return 0;
   }
   // Dice templates: 'HALFUPd6', '1d10+LEVEL', {1:'1d6', 5:'1d8'}, 'PB', 'WIS'
@@ -1607,6 +1607,8 @@
     ext(h, 'onTurnStart', out);
     return out;
   }
+  // A spell was cast (the tracker tells us once its slot is paid). s: { name, level, slot (0: no slot), school, cls, classes }.
+  function onCast(h, s) { const out = []; ext(h, 'onCast', s, out); return out; }
   function onTurnEnd(h) {
     const out = [];
     // Self-Restoration removes ONE of the three conditions at the end of each of your turns
@@ -2508,6 +2510,6 @@
     attackMods: attackModsEngine, onHit: onHitEngine, onMiss: onMissEngine, onD20: onD20Engine,
     onDamage: onDamageEngine, onDropToZero: onDropToZeroEngine, onTurn: onTurnEngine, onRest: onRestEngine, autoTurn: autoTurnEngine,
     // pure versions for the sheet
-    rules: { attackMods, defenseMods, onHit, onMiss, onD20, onDamaged, onDropToZero, onInitiative: onInitiativeWrapped, onTurnStart, onTurnEnd, onRest, condImmunities, autoPlan, usable, layOnHandsCure, preUse, postUse, toggledOff }
+    rules: { attackMods, defenseMods, onHit, onMiss, onD20, onDamaged, onDropToZero, onInitiative: onInitiativeWrapped, onTurnStart, onTurnEnd, onRest, onCast, condImmunities, autoPlan, usable, layOnHandsCure, preUse, postUse, toggledOff }
   });
 })(typeof window !== 'undefined' ? window : globalThis);
