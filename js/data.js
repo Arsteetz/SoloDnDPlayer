@@ -1,3 +1,5 @@
+// Copied from the desktop app and trimmed to what this site runs. Files named in the comments below that are not in this repo
+// (core.js, js/utils.js, engine/README.md, tools/parse_monsters.py, engine.html...) are the desktop app's.
 // =====================================================================
 // RULES DATA (2024 rules, from the System Reference Document 5.2.1, CC-BY-4.0)
 // Text below is summarized; see the SRD for full wording.
@@ -16,10 +18,7 @@
 // =====================================================================
 
 const SKILLS = { athletics:'str', acrobatics:'dex', sleight:'dex', stealth:'dex', arcana:'int', history:'int', investigation:'int', nature:'int', religion:'int', animal:'wis', insight:'wis', medicine:'wis', perception:'wis', survival:'wis', deception:'cha', intimidation:'cha', performance:'cha', persuasion:'cha' };
-const NAMES = { athletics:'Athletics', acrobatics:'Acrobatics', sleight:'Sleight of Hand', stealth:'Stealth', arcana:'Arcana', history:'History', investigation:'Investigation', nature:'Nature', religion:'Religion', animal:'Animal Handling', insight:'Insight', medicine:'Medicine', perception:'Perception', survival:'Survival', deception:'Deception', intimidation:'Intimidation', performance:'Performance', persuasion:'Persuasion' };
-const ABILITY_NAMES = { str:'Strength', dex:'Dexterity', con:'Constitution', int:'Intelligence', wis:'Wisdom', cha:'Charisma' };
 
-const CONDITIONS = ['blinded','charmed','deafened','frightened','grappled','incapacitated','invisible','paralyzed','petrified','poisoned','prone','restrained','stunned','unconscious'];
 
 // --- SPELL SLOTS ---
 // Full casters by level (index 0 = level 1). Half casters (2024) use the row for ceil(level/2).
@@ -269,6 +268,3 @@ const SUBCLASS_BLURBS = {
   // Wizard
   "Evoker": "The blaster. You sculpt fireballs around your allies and pour more force into every damaging spell.",
 };
-// The blurb for a class or subclass: the list above, else the pack's own desc, else ''.
-function classBlurb(n) { return CLASS_BLURBS[n] || (CLASSES[n] || {}).desc || ''; }
-function subclassBlurb(n) { const sc = window.SRDEngine && SRDEngine.features && SRDEngine.features.SUBCLASSES && SRDEngine.features.SUBCLASSES[n]; return SUBCLASS_BLURBS[n] || (sc && sc.desc) || ''; }

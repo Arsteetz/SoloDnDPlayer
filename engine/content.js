@@ -1,3 +1,5 @@
+// Copied from the desktop app and trimmed to what this site runs. Files named in the comments below that are not in this repo
+// (core.js, js/utils.js, engine/README.md, tools/parse_monsters.py, engine.html...) are the desktop app's.
 // =====================================================================
 // CONTENT PACKS: one data format for feats, subclasses, classes, species,
 // spells, magic items and monsters, so a new source (a book you own, homebrew) is
@@ -711,19 +713,6 @@
   const STORE = 'srd.contentPacks';
   // A broken value (not a list, or holes in it) reads as no packs rather than stopping the page.
   const stored = () => { try { const v = JSON.parse(root.localStorage.getItem(STORE) || '[]'); return Array.isArray(v) ? v.filter(isObj) : []; } catch (e) { return []; } };
-  function importJSON(text) {
-    let pack; try { pack = typeof text === 'string' ? JSON.parse(text) : text; } catch (e) { return { problems: [{ type: 'pack', entry: '', level: 'error', message: `Not valid JSON: ${e.message}` }], counts: {} }; }
-    const r = register(pack, { from: 'imported', keep: true });
-    if (!r.problems.some(p => p.type === 'pack' && p.level === 'error') && root.localStorage) {
-      const list = stored().filter(p => p.id !== pack.id); list.push(pack);
-      try { root.localStorage.setItem(STORE, JSON.stringify(list)); } catch (e) { r.problems.push({ type: 'pack', entry: '', level: 'warning', message: `Loaded, but not saved for next time: ${e.message}` }); }
-    }
-    return r;
-  }
-  function removeImported(id) {
-    if (root.localStorage) root.localStorage.setItem(STORE, JSON.stringify(stored().filter(p => p.id !== id)));
-    unregister(id);
-  }
   // Book packs (modules/private/..., solo/tables-private.js) are off unless switched on in the Rules Browser
   // (localStorage soloDndPacksOn = { all, [path]: true|false }). The SRD start: a browser that never ran the app starts
   // with them off; one that already has saves keeps them on (they hold the PHB subclasses and the campaign it plays).
@@ -745,30 +734,13 @@
     if (root.location && /[?&]packs=all\b/.test(root.location.search || '')) return true;
     const on = packsOn(); return p in on ? !!on[p] : !!on.all;
   }
-  function setEnabled(p, v) {
-    p = clean(p); const on = packsOn(); on[p] = !!v;
-    try { root.localStorage.setItem(ON_KEY, JSON.stringify(on)); } catch (e) {}
-  }
-  const listedFiles = [];
-  // Pack files written as <script> tags while the page loads, in order (the desktop app's own list).
-  function load(paths) {
-    if (typeof document === 'undefined' || document.readyState !== 'loading') return false;
-    [].concat(paths || []).forEach(p => { if (!listedFiles.includes(clean(p))) listedFiles.push(clean(p)); });
-    [].concat(paths || []).filter(enabled).forEach(p => document.write(`<script src="modules/${String(p).replace(/^\/+|^modules\//g, '')}" onerror="this.remove(); SRDEngine.content.missing(${JSON.stringify(String(p)).replace(/"/g, '&quot;')})"><\/script>`));
-    return true;
-  }
-  const missingFiles = [];
 
   Object.assign(C, {
-    VERSION: '1.0.0', FX_TYPES, HOOKS, ITEM_MODS, ITEM_TYPES, RECHARGE, ACTS, FEAT_CATS, TYPES: ORDER.slice(),
-    summoned, emit, note, code, joinCode, dataOf, SITE_EVENTS, register, registerAll, validate, unregister, importJSON, removeImported, load, section,
-    missing: p => missingFiles.push(p),
-    isPrivate, enabled, setEnabled,
-    listed: () => listedFiles.concat(listedFiles.includes('solo/tables-private.js') ? [] : ['solo/tables-private.js']).map(p => ({ path: p, private: isPrivate(p), on: enabled(p) })),
+
+    summoned, emit, note, code, joinCode, register, registerAll, unregister, section,
+    enabled,
     packs: () => packs.map(p => Object.assign({}, p, { data: undefined })),
     problems: id => allProblems.filter(p => !id || p.pack === id),
-    missingFiles: () => missingFiles.slice(),
-    summary: () => packs.map(p => `${p.name}: ${Object.entries(p.counts).map(([k, n]) => `${n} ${k}`).join(', ') || 'nothing loaded'}${p.problems ? ` (${p.problems} problem${p.problems > 1 ? 's' : ''})` : ''}`).join('; ')
   });
 
   // JSON packs you imported before

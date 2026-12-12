@@ -1,3 +1,5 @@
+// Copied from the desktop app and trimmed to what this site runs. Files named in the comments below that are not in this repo
+// (core.js, js/utils.js, engine/README.md, tools/parse_monsters.py, engine.html...) are the desktop app's.
 // =====================================================================
 // FEATURES: feats, class features (levels 1-20), SRD subclasses and
 // species traits, each declaring what it changes. Shared by the
@@ -59,7 +61,6 @@
   const ABILS = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
   const mod = s => Math.floor(((parseInt(s) || 10) - 10) / 2);
   const pbFor = l => 2 + Math.floor((Math.max(1, Math.min(20, l || 1)) - 1) / 4);
-  const clone = o => JSON.parse(JSON.stringify(o));
 
   // ------------------------------------------------------------------
   // NUMBER SPECS
@@ -157,16 +158,6 @@
   };
   // Firearms are optional in most campaigns: offered for Weapon Mastery only when you carry one
   WEAPONS.Musket.firearm = WEAPONS.Pistol.firearm = true;
-  const MASTERY_TEXT = {
-    Cleave: 'On a melee hit, make one more attack (no ability bonus to damage) against a second creature within 5 ft of the first (once per turn).',
-    Graze: 'On a miss, the target still takes damage equal to your ability modifier.',
-    Nick: 'The extra Light-weapon attack is part of the Attack action instead of a Bonus Action (once per turn).',
-    Push: 'On a hit, push a Large or smaller target up to 10 ft away.',
-    Sap: 'On a hit, the target has Disadvantage on its next attack roll before your next turn.',
-    Slow: 'On a hit that deals damage, the target\'s Speed drops by 10 ft until your next turn.',
-    Topple: 'On a hit, the target makes a CON save (DC 8 + ability mod + PB) or falls Prone.',
-    Vex: 'On a hit that deals damage, you have Advantage on your next attack roll against that target before the end of your next turn.'
-  };
   // Finds the SRD weapon for a sheet weapon name ("+1 Longsword", "longbow (silvered)").
   function weaponInfo(name) {
     const n = String(name || '').toLowerCase();
@@ -708,8 +699,6 @@
     if (bf && !out.some(f => f.full === bf || (f.name === baseOf(bf) && (!featDef(bf).repeatable || (f.source === 'tracker' && f.full === f.name))))) add(bf, { source: 'background' });
     return out;
   }
-  // "Feat: X" trackers whose feat isn't in the SRD data (so nothing is automated for them).
-  function unknownFeats(d) { return (d.trackers || []).map(t => (String(t.name || '').match(/^Feat:\s*(.+)$/) || [])[1]).filter(n => n && !featDef(n)).map(baseOf); }
   const baseOf = n => String(n || '').replace(/^Feat:\s*/, '').replace(/\s*\(.*\)$/, '').trim();
   function armorOf(d, unarmoredAC) {
     const a = String(d.armor || '').toLowerCase();
@@ -903,7 +892,6 @@
     if (solo.length === 1 && solo[0].slots) { const lv = Math.min(20, (classes.find(c => c.className === solo[0].cls) || {}).level || 0); const row = lv > 0 ? solo[0].slots[lv - 1] : null; return { casting, slotInfo: { casterLevel: cl, slots: row && row.length ? row.slice() : null, pact } }; }
     return { casting, slotInfo: { casterLevel: cl, slots: cl > 0 ? SLOT_TABLE[cl - 1].slice() : null, pact } };
   }
-  function spellSlotsFor(classes) { return castingOf(classes || []).slotInfo; }
 
   function derive(d = {}) {
     const level = Math.max(1, Math.min(20, parseInt(d.level) || 1));
@@ -1177,7 +1165,6 @@
   const clv = (p, cls) => (p.multi && p.classLevel ? p.classLevel(cls) : p.level);
   const ectx = (p, e) => (e && e.ctx) || p.ctx;
   const turnFlag = (h, k) => { h.st.turn = h.st.turn || {}; if (h.st.turn[k]) return false; h.st.turn[k] = true; return true; };
-  const cap1 = s => s ? s[0].toUpperCase() + s.slice(1) : s;
   const DC = (h, abil) => 8 + h.p.pb + h.p.mods[abil];
   // Spellcasting ability for a class's feature: with several classes, that class's own (Warlock CHA, Wizard INT...);
   // otherwise (and for a class that casts no spells) the sheet's spellcasting ability, as before.
@@ -1639,55 +1626,11 @@
     const parts = Object.keys(n).sort((a, b) => b - a).map(l => `${n[l]} level ${l} slot${n[l] > 1 ? 's' : ''}`);
     return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
   }
-  // Conditions this creature ignores right now (Mindless Rage, auras).
-  function condImmunities(h) {
-    const out = h.p.condImmune.slice();
-    if (h.p.hooks.mindlessRage && h.isOn('Rage')) out.push('charmed', 'frightened');
-    ext(h, 'condImmune', out);
-    return out;
-  }
 
   // ------------------------------------------------------------------
   // ACTIVATED FEATURES (buttons, and Auto mode)
   // ------------------------------------------------------------------
   // The features a character can press, with what they cost. Each: {name, src, act, uses, cost, use, toggle, options}
-  function usable(p) {
-    const out = [];
-    p.list.forEach(e => {
-      const def = e.def, ch = e.choice;
-      const act = (ch && ch.act) || def.act;
-      if (!act && !def.uses && !def.toggle && !def.use && !def.options) return;
-      const u = { name: e.name, label: ch ? `${e.name}: ${ch.name}` : e.name, act: act || 'free', def, choice: ch, toggle: def.toggle || null, use: (ch && ch.use) || def.use || null, options: def.options || null };
-      if (e.ctx) Object.defineProperty(u, 'ctx', { value: e.ctx, enumerable: false });   // its class's level (multiclass)
-      out.push(u);
-    });
-    return out;
-  }
-  // Auto mode: which bonus-action / free features to use at the start of an Auto turn. Returns [{name, option?, target?}]
-  function autoPlan(h, s) {
-    const p = h.p, plan = [];
-    const hpPct = h.hp() / Math.max(1, h.maxHp());
-    const bonus = { used: false };
-    const useBonus = (x) => { if (!bonus.used) { bonus.used = true; plan.push(x); } };
-    if (hpPct < 0.4) {
-      if (left(h, 'Second Wind') > 0) useBonus({ name: 'Second Wind' });
-      else if (p.has('Wholeness of Body') && left(h, 'Wholeness of Body') > 0) useBonus({ name: 'Wholeness of Body' });
-      else if (p.has('Lay on Hands') && left(h, 'Lay on Hands') > 0) useBonus({ name: 'Lay on Hands' });
-    }
-    if (p.has('Rage') && !h.isOn('Rage') && left(h, 'Rage') > 0 && h.armor !== 'heavy') useBonus({ name: 'Rage' });
-    if (p.has('Reckless Attack') && !h.isOn('Reckless Attack') && hpPct > 0.5 && s.strWeapon) plan.push({ name: 'Reckless Attack' });
-    if (p.has('Innate Sorcery') && !h.isOn('Innate Sorcery') && left(h, 'Innate Sorcery') > 0 && s.round === 1) useBonus({ name: 'Innate Sorcery' });
-    if (p.has('Sacred Weapon') && !h.isOn('Sacred Weapon') && left(h, 'Channel Divinity') > 0 && s.round === 1) plan.push({ name: 'Sacred Weapon' });
-    if (p.has('Holy Nimbus') && !h.isOn('Holy Nimbus') && left(h, 'Holy Nimbus') > 0 && s.foes >= 2) useBonus({ name: 'Holy Nimbus' });
-    if (p.has('Favored Enemy') && s.target && String(h.st.mark) !== String(s.target.id)) {
-      if (h.st.mark != null && !s.markAlive) plan.push({ name: "Move Hunter's Mark", target: s.target });
-      else if (h.st.mark == null && left(h, 'Favored Enemy') > 0) useBonus({ name: 'Favored Enemy', target: s.target });
-    }
-    if (p.has('Bardic Inspiration') && left(h, 'Bardic Inspiration') > 0 && s.allyToInspire) useBonus({ name: 'Bardic Inspiration', target: s.allyToInspire });
-    if (p.has('Steady Aim') && !s.hasAdv && !s.allyNear && s.finesseOrRanged) useBonus({ name: 'Steady Aim' });
-    if (p.has('Intimidating Presence') && left(h, 'Intimidating Presence') > 0 && s.foes >= 2) useBonus({ name: 'Intimidating Presence' });
-    return { plan, bonusUsed: bonus.used };
-  }
 
   // ------------------------------------------------------------------
   // PRESSING A FEATURE: the parts the sheet and the engine share
@@ -1743,20 +1686,6 @@
     if (hit && o.dice) { const r = h.roll(dice(o.dice, o.cls ? p.ctxOf(o.cls) : p.ctx), { crit: d === 20 }); h.dmg(t, r.total, o.type || 'force', label); }
     return hit;
   }
-  // Lay on Hands: 5 points from the pool end Poisoned (Restoring Touch, level 14: also Blinded, Charmed, Deafened,
-  // Frightened, Paralyzed, Stunned). Done automatically for every such condition the target has. Returns how many ended.
-  function layOnHandsCure(h, t) {
-    const p = h.p, list = ['poisoned'].concat(p.has('Restoring Touch') ? ['blinded', 'charmed', 'deafened', 'frightened', 'paralyzed', 'stunned'] : []);
-    const mine = !t || t.id === undefined || String(t.id) === String(h.id);
-    let n = 0;
-    list.forEach(k => {
-      const has = mine ? !!(h.hasCond && h.hasCond(k)) : hasCond(t, k);
-      if (!has || left(h, 'Lay on Hands') < 5) return;
-      h.spend('Lay on Hands', 5); h.cond(mine ? h.self : t, k, false); n++;
-      h.log(`Lay on Hands: 5 points end ${cap1(k)}${mine ? '' : ` on ${t.name || 'the target'}`} (${left(h, 'Lay on Hands')} left).`);
-    });
-    return n;
-  }
   // After the cost is paid and the usual parts (heal, save, toggle...) are done. Returns true if it did something.
   function postUse(h, x) {
     const use = x.use || {}, p = h.p, env = x.env || {}, label = x.label || x.u.name, name = (x.opt && x.opt.name) || x.u.name;
@@ -1791,392 +1720,22 @@
     return did;
   }
 
-  // A switch was turned off by its button: pack code hears it as onFeature with x.off (to end what the switch brought).
-  function toggledOff(h, u) { ext(h, 'onFeature', { u, opt: null, use: {}, env: {}, off: true }); }
-
   // ------------------------------------------------------------------
   // EXPORTS
   // ------------------------------------------------------------------
   Object.assign(F, {
-    VERSION: '1.0.0', FEATS, CLASS_STYLES, SPECIES, CLASSES, SUBCLASSES, INVOCATIONS, METAMAGIC, WEAPONS, MASTERY_TEXT, DRAGON_TYPES,
-    scale, dice, diceMax, weaponInfo, classFeatures, subclassFeatures, speciesTraits, featDef, featOptions, featsOf, derive, weaponProfile, addFeats, PACKS, itemDef, itemsOf, weaponItem, ignites,
-    attackMods, defenseMods, onHit, onMiss, onD20, onDamaged, onDropToZero, onInitiative, onTurnStart, onTurnEnd, onRest, condImmunities,
-    usable, autoPlan, spellDCOf, spellAttack, left, turnFlag, part, diceResults, addHooks, removeHooks, HOOK_CODE: CODE, CUNNING, cunningOptions, dcOf, applyRider, riderFits
+    FEATS, CLASS_STYLES, SPECIES, CLASSES, SUBCLASSES, INVOCATIONS, METAMAGIC, WEAPONS,
+    scale, dice, diceMax, weaponInfo, classFeatures, subclassFeatures, speciesTraits, featDef, featOptions, derive, weaponProfile, addFeats, PACKS, itemDef,
+    spellDCOf, spellAttack, left, addHooks, removeHooks, HOOK_CODE: CODE, cunningOptions, dcOf,
   });
 
   // ------------------------------------------------------------------
   // ENGINE ADAPTER (core.js calls these through its E.features hooks)
   // ------------------------------------------------------------------
   const R = () => E.rules;
-  const SRC_KEYS = ['level', 'className', 'subClass', 'classes', 'race', 'bg', 'stats', 'saves', 'skills', 'expertise', 'choices', 'feats', 'ac', 'armor', 'shield', 'speed', 'spellAbility', 'weapons', 'inventory'];
   const cache = new Map();
   clearProfiles = () => cache.clear();
-  function profileOf(c) {
-    if (!c.fxSrc) return null;
-    const key = JSON.stringify([c.fxSrc, Object.keys((c.fx || {}).on || {}).sort()]);
-    let p = cache.get(key);
-    if (!p) { p = derive(Object.assign({}, c.fxSrc, { fxOn: Object.keys((c.fx || {}).on || {}) })); if (cache.size > 200) cache.clear(); cache.set(key, p); }
-    return p;
-  }
-  const isPC = c => c && c.kind === 'pc' && c.fxSrc;
-  const T = c => c ? { id: c.id, name: c.name, hp: c.hp, maxHp: c.maxHp, ac: c.ac, type: c.type || (c.kind === 'pc' ? 'humanoid' : ''), size: c.size || 'Medium', conditions: c.conditions || {}, side: c.side } : {};
 
-  // The weapons a character fights with: those in its two weapon sets (d.equip, js/equipment.js); one in the backpack has to be
-  // put in a set first. An Unarmed Strike row always counts. A save without sets, or with nothing in them: every weapon row.
-  function heldWeapons(d = {}) {
-    const ws = d.weapons || [], e = d.equip;
-    if (!e || !e.sets || typeof e.sets !== 'object') return ws;
-    const ids = new Set();
-    Object.values(e.sets).forEach(s => { if (s) [s.main, s.off].forEach(x => { if (x != null && !String(x).startsWith('i:')) ids.add(String(x)); }); });
-    const out = ws.filter(w => w && (ids.has(String(w.id)) || /\bunarmed\b/i.test(w.name || '')));
-    return out.some(w => !/\bunarmed\b/i.test(w.name || '')) ? out : ws;
-  }
-  // Called at the end of creatureFromCharacter(d).
-  function applyToCreature(c, d = {}) {
-    const src = {}; SRC_KEYS.forEach(k => { if (d[k] !== undefined) src[k] = clone(d[k]); });
-    if (src.weapons) src.weapons = clone(heldWeapons(d));   // Adventure page companions attack only with what they hold
-    src.trackers = (d.trackers || []).filter(t => /^Feat:/.test(t.name || '')).map(t => ({ name: t.name }));
-    if (src.inventory) src.inventory = src.inventory.map(i => { const o = { name: i.name }; ['itemId', 'attuned', 'qty', 'equipped'].forEach(k => { if (i[k] !== undefined) o[k] = i[k]; }); return o; });
-    c.fxSrc = src;
-    c.fx = Object.assign({ on: {}, turn: {}, round: 0, combat: false }, clone(d.fx || {}));
-    c.fx.on = c.fx.on || {};
-    (d.trackers || []).forEach(t => { if (t.isToggledOn) c.fx.on[String(t.name).replace(/\s*\(.*\)$/, '')] = true; });
-    c.fxBase = { resist: (c.resist || []).slice(), immune: (c.immune || []).slice(), conditionImmune: (c.conditionImmune || []).slice(), saveAdv: (c.saveAdv || []).slice(), attacksPerAction: c.attacksPerAction || 1 };
-    // Resources: the sheet's trackers (same names as the features), then any feature uses not tracked there.
-    c.resources = c.resources || {};
-    const p = profileOf(c);
-    (d.trackers || []).forEach(t => { const m = parseInt(t.max) || 0; if (m > 0) c.resources[/^Feat:/.test(t.name) ? t.name.replace(/^Feat:\s*/, '').replace(/\s*\(.*\)$/, '') : t.name] = { max: m, used: Math.min(m, parseInt(t.used) || 0), recharge: typeof t.recharge === 'object' && t.recharge ? scaleRecharge(t.recharge, sourceLevel(p, t.source, c.level)) : (t.recharge || 'long') }; });
-    p.list.forEach(e => {
-      const u = e.def.uses; if (u === undefined || c.resources[e.name]) return;
-      const max = scale(u, ectx(p, e)); if (max > 0) c.resources[e.name] = { max, used: 0, recharge: typeof e.def.recharge === 'object' ? scaleRecharge(e.def.recharge, ectx(p, e).level) : (e.def.recharge || 'long') };
-    });
-    if (p.species === 'Human' && !c.resources['Heroic Inspiration']) c.resources['Heroic Inspiration'] = { max: 1, used: 0, recharge: 'long' };
-    refresh(c);
-    return c;
-  }
-  // The level a sheet tracker scales with: its class's (or its subclass's class's) level when multiclassed, else the character's.
-  function sourceLevel(p, source, fallback) {
-    if (!p || !p.multi || !source) return fallback;
-    if (p.classLevel(source)) return p.classLevel(source);
-    const sc = SUBCLASSES[source]; if (sc && p.classLevel(sc.cls)) return p.classLevel(sc.cls);
-    return fallback;
-  }
-  function scaleRecharge(spec, level) { let v = 'long'; Object.keys(spec).map(Number).sort((a, b) => a - b).forEach(k => { if (level >= k) v = spec[k]; }); return v; }
-
-  // Recomputes everything features change on an engine creature (after a toggle, rest, level change).
-  function refresh(c) {
-    const p = profileOf(c); if (!p) return;
-    const b = c.fxBase || {};
-    // A DM override (updateCreature ac / attacks) differs from what refresh set last time: keep it.
-    const set = c.fxSet = c.fxSet || {};
-    if (set.ac === undefined || c.ac === set.ac) { c.ac = p.ac; set.ac = p.ac; }
-    c.speed = Object.assign({}, c.speed || {}, { walk: p.cantMove ? 0 : p.speed });
-    c.initBonus = p.initBonus;
-    c.saveBonuses = {}; ABILS.forEach(a => { c.saveBonuses[a] = p.saveBonus(a); });
-    c.saveProf = p.saveProf.slice();
-    const sa = new Set(b.saveAdv || []);
-    ABILS.forEach(a => { if (p.advFor(`save_${a}`).length) sa.add(a); });
-    ['charmed', 'frightened', 'poisoned', 'prone', 'unconscious', 'spell'].forEach(k => { if (p.advFor(`save_vs_${k}`).length) sa.add(k); });     // 'spell': Blessing of Magic Resistance (js/gifts.js)
-    c.saveAdv = [...sa];
-    c.resist = [...new Set([].concat(b.resist || [], p.resist))];
-    c.immune = [...new Set([].concat(b.immune || [], p.immune))];
-    c.conditionImmune = [...new Set([].concat(b.conditionImmune || [], condImmunities(engineHostLite(c, p))))];
-    c.attacksPerAction = Math.max(b.attacksPerAction || 1, p.attacks);
-    c.critRange = p.critRange;
-    c.maxHpFeatures = p.hpBonus;
-    // Skill totals with Jack of All Trades and skill buffs
-    const sb = {}; const sk = R() ? R().SKILLS : {};
-    Object.keys(sk).forEach(k => {
-      const prof = (c.skillProf || {})[k] || 0;
-      let v = p.mods[sk[k]] + Math.floor(p.pb * prof);
-      if (!prof && p.jack) v += Math.floor(p.pb / 2);
-      p.of('passiveBuff').forEach(x => { if (x.target === `skill_${k}`) v += Math.max(1, p.mods[x.mod]); });
-      sb[k] = v;
-    });
-    c.skillBonuses = sb;
-    // Permanent effects for kinds the rules read from effects (initiative / death save Advantage)
-    c.effects = (c.effects || []).filter(e => !e.fxFeature);
-    const kinds = [];
-    if (p.advFor('initiative').length) kinds.push(['initiative', p.advFor('initiative')[0]]);
-    if (p.advFor('death').length) kinds.push(['death', p.advFor('death')[0]]);
-    kinds.forEach(([k, n]) => c.effects.push({ name: n, fxFeature: true, mods: { name: n, adv: [k] } }));
-    // Heavy armor: Disadvantage on Stealth (rules.js reads mods.disSkills for checks with a skill)
-    if (p.armor === 'heavy') c.effects.push({ name: 'Heavy armor', fxFeature: true, mods: { name: 'heavy armor', disSkills: ['stealth'] } });
-    // Attacks from the sheet's weapons, with features applied
-    const ws = (c.fxSrc.weapons || []);
-    const atkKey = JSON.stringify((c.attacks || []).filter(a => a.kind !== 'spell'));
-    if (ws.length && (set.attacks === undefined || set.attacks === atkKey)) {
-      const spell = (c.attacks || []).filter(a => a.kind === 'spell');
-      c.attacks = ws.map(w => {
-        const wp = weaponProfile(p, w);
-        const bonus = wp.dmgBonus;
-        return { name: w.name || 'Weapon', prof: w.isProf !== false, toHit: wp.toHit, kind: wp.ranged ? 'ranged' : 'melee', damage: [{ dice: `${wp.dmgDice}${bonus ? (bonus > 0 ? '+' + bonus : bonus) : ''}`, type: String(wp.dmgType).toLowerCase() }], wp };
-      }).concat(spell);
-      set.attacks = JSON.stringify(c.attacks.filter(a => a.kind !== 'spell'));
-    }
-  }
-  // A light host (no api) for things that only read state.
-  // Whether the engine spends Heroic Inspiration for this creature: switched by the feature, else on for Auto mode only.
-  const heroicOn = c => { const st = c.fx || {}; return st.heroicAuto !== undefined ? !!st.heroicAuto : (c.control || (c.kind === 'pc' ? 'player' : 'auto')) === 'auto'; };
-  function engineHostLite(c, p) { return { p, st: c.fx || {}, isOn: n => !!((c.fx || {}).on || {})[n] }; }
-
-  function engineHost(api, c) {
-    const p = profileOf(c); if (!p) return null;
-    const st = c.fx = c.fx || { on: {}, turn: {} }; st.on = st.on || {}; st.turn = st.turn || {};
-    const S = api.state;
-    const cr = t => (t && S.creatures[t.id]) || null;
-    const rs = () => R().restrictions(c);
-    const h = {
-      id: c.id, p, st, self: T(c), auto: (c.control || 'player') === 'auto', armor: p.armor,
-      res: n => c.resources[n] || null,
-      spend: (n, k = 1) => { const r = c.resources[n]; if (!r || r.max - r.used < k) return false; r.used += k; return true; },
-      restore: (n, k) => { const r = c.resources[n]; if (r) r.used = Math.max(0, r.used - k); },
-      isOn: n => !!st.on[n],
-      setOn: (n, v) => { if (v) st.on[n] = true; else delete st.on[n]; refresh(c); },
-      roll: (e, o) => api.roll(e, o), d20: () => api.rng.die(20),
-      log: t => api.emit('feature', `✨ ${c.name}: ${t}`, { actor: c.id }),
-      hp: () => c.hp, maxHp: () => c.maxHp, heal: n => { if (!c.dead) api.heal(c, n); },
-      tempHp: n => { if (n > (c.tempHp || 0)) { c.tempHp = n; api.emit('tempHp', `${c.name} gains ${n} Temporary HP.`, { target: c.id, amount: n }); } },
-      allies: () => api.sideAlive(c.side).filter(x => x.id !== c.id && !R().isIncapacitated(x)).length,
-      save: (t, abil, dc, label) => {
-        const tc = cr(t); if (!tc || tc.dead) return true;
-        const r = api.d20('save', tc, R().saveBonus(tc, abil), { ability: abil, dc });
-        const ok = !r.autoFail && r.total >= dc;
-        api.emit('save', `${tc.name} ${abil.toUpperCase()} save vs DC ${dc} (${label}): ${r.autoFail || api.describeD20(r)}. ${ok ? 'Success.' : 'Failure.'}`, { actor: tc.id, ability: abil, dc, total: r.total, success: ok });
-        return ok;
-      },
-      selfSave: (abil, dc, label) => h.save(T(c), abil, dc, label),
-      cond: (t, n, on, extra = {}) => { const tc = cr(t); if (!tc || tc.dead) return; const x = Object.assign({}, extra); if (x.turns) { x.tick = x.tick || 'end'; x.of = x.of || tc.id; } api.setCondition(tc, n, on, x); },
-      hasCond: n => R().hasCond(c, n),
-      dmg: (t, amount, type, label) => { const tc = cr(t); if (!tc || tc.dead || !amount) return; api.emit('feature', `✨ ${label}: ${amount} ${type} damage to ${tc.name}.`, { actor: c.id, target: tc.id }); api.applyDamage(tc, [{ amount, type }], { source: c.id }); },
-      effect: (t, name, mods, turns) => { const tc = cr(t); if (!tc) return; tc.effects = (tc.effects || []).filter(e => e.name !== name); tc.effects.push({ name, mods: Object.assign({ name }, mods), source: c.id, turns: turns || 1, tick: 'start', of: c.id }); },
-      reactionFree: () => !rs().blocked.reaction && (c.turn ? c.turn.reaction !== false : st.reactionRound !== S.combat.round),
-      useReaction: () => { if (c.turn) c.turn.reaction = false; st.reactionRound = S.combat.round; },
-      bonusFree: () => !rs().blocked.bonus && (!S.combat.active || !c.turn || c.turn.bonus !== false),
-      useBonus: () => { if (S.combat.active && c.turn) c.turn.bonus = false; },
-      other: t => api.sideAlive(t.side || 'enemy').find(x => x.id !== t.id) ? T(api.sideAlive(t.side || 'enemy').find(x => x.id !== t.id)) : null,
-      retaliate: src => { (st.queue = st.queue || []).push({ type: 'retaliate', target: src.id }); },
-      cleave: t => { (st.queue = st.queue || []).push({ type: 'cleave', from: t.id }); },
-      slotsLeft: () => Object.values(c.slots || {}).reduce((s, x) => s + (x.max - x.used), 0),
-      smiteSlot: () => { const lv = Object.keys(c.slots || {}).map(Number).sort((a, b) => a - b).find(l => c.slots[l].max - c.slots[l].used > 0); if (!lv) return 0; c.slots[lv].used += 1; return lv; },
-      spendPactSlot: () => { const lv = Object.keys(c.slots || {}).map(Number).find(l => c.slots[l].max - c.slots[l].used > 0); if (!lv) return 0; c.slots[lv].used += 1; return lv; },
-      recoverSlots: (levels, maxLvl) => { const got = []; let budget = levels; Object.keys(c.slots || {}).map(Number).filter(l => l <= maxLvl).sort((a, b) => b - a).forEach(l => { while (c.slots[l].used > 0 && l <= budget) { c.slots[l].used -= 1; budget -= l; got.push(l); } }); return got; },
-      hasItem: re => (c.fxSrc.inventory || []).some(i => re.test(i.name || '')),
-      foes: () => foesOf(api, c).map(T), inCombat: () => !!S.combat.active, enemyTurns: true,
-      friends: () => api.sideAlive(c.side).filter(x => x.id !== c.id).map(T),
-      healT: (t, n) => { const tc = cr(t); if (tc && !tc.dead && n > 0) api.heal(tc, n); },
-      tempHpT: (t, n) => { const tc = cr(t); if (tc && !tc.dead && n > (tc.tempHp || 0)) { tc.tempHp = n; api.emit('tempHp', `${tc.name} gains ${n} Temporary HP.`, { target: tc.id, amount: n }); } },
-      spendSlot: (min = 1) => { const lv = Object.keys(c.slots || {}).map(Number).sort((a, b) => a - b).find(l => l >= min && c.slots[l].max - c.slots[l].used > 0); if (!lv) return 0; c.slots[lv].used += 1; return lv; },
-      gainSlot: lv => { c.slots = c.slots || {}; const s = c.slots[lv] = c.slots[lv] || { max: 0, used: 0 }; if (s.used > 0) s.used -= 1; else s.max += 1; return true; },
-      strike: o => {
-        const t0 = o.target && S.creatures[o.target.id];
-        const atk = o.unarmed ? ((c.attacks || []).find(x => x.wp && x.wp.unarmed) || unarmedAttack(p)) : (o.attack || (c.attacks || []).filter(x => x.wp && (o.melee ? !x.wp.ranged : true)).sort((x, y) => E.dice.average((y.damage[0] || {}).dice) + y.toHit - E.dice.average((x.damage[0] || {}).dice) - x.toHit)[0] || unarmedAttack(p));
-        for (let i = 0; i < (o.n || 1); i++) { const tt = t0 && !t0.dead && t0.hp > 0 ? t0 : foesOf(api, c)[0]; if (!tt) break; api.H.attack({ actor: c.id, target: tt.id, attack: atk }); }
-      },
-      // 'free' = no Opportunity Attacks; 'extra' = more movement this turn; 'teleport' costs no movement
-      move: (kind, ft) => { if (kind === 'free' && c.turn) c.turn.disengaged = true; if (c.turn && ft && kind !== 'teleport') c.turn.movement += ft; },
-      push: (t, ft) => api.emit('feature', `✨ ${c.name}: ${t.name} is pushed ${ft} ft.`, { actor: c.id, target: t.id }),
-      // Heroic Inspiration: an Auto-mode creature spends it on a failed roll a reroll could save. A Player-mode
-      // character keeps it (the engine can't stop to ask) until you switch it on with the feature "Heroic Inspiration".
-      // Lucky and Tactical Mind: Auto mode spends them. A Player-mode character keeps them until switched on with the feature
-      // ("Lucky", "Tactical Mind"), and the log says once that the roll could have used one.
-      askReroll: (name, x = {}) => {
-        const ra = st.rerollAuto || {}; if (ra[name] !== undefined) return !!ra[name];
-        if (name === 'Tactical Mind' && (x.left || 0) < 2) return false;
-        const on = (c.control || (c.kind === 'pc' ? 'player' : 'auto')) === 'auto';
-        st.rerollHinted = st.rerollHinted || {};
-        if (!on && !st.rerollHinted[name]) { st.rerollHinted[name] = true; api.emit('feature', `🍀 ${c.name} could have used ${name} on that roll. It's kept for you: use the feature "${name}" to let the engine spend it on failed rolls.`, { actor: c.id }); }
-        return on;
-      },
-      askHeroic: () => {
-        const on = heroicOn(c);
-        if (!on && !st.heroicHinted) { st.heroicHinted = true; api.emit('feature', `✨ ${c.name} could reroll that with Heroic Inspiration. It's kept for you: use the feature "Heroic Inspiration" to let the engine spend it on failed rolls.`, { actor: c.id }); }
-        return on;
-      }
-    };
-    if (S.combat.active) st.round = S.combat.round;
-    return h;
-  }
-  const hostFor = (api, c) => isPC(c) ? engineHost(api, c) : null;
-
-  function attackModsEngine(api, att, tgt, atk, a) {
-    const out = { adv: [], dis: [], toHit: 0 };
-    const ha = hostFor(api, att);
-    let ctx = null;
-    // a "Sapped" monster has Disadvantage on its next attack
-    const sap = (att.effects || []).find(e => e.name === 'Sapped');
-    if (sap) { out.dis.push('Sapped'); att.effects = att.effects.filter(e => e !== sap); }
-    if (ha && atk.wp) {
-      ctx = { wp: atk.wp, target: T(tgt), hasDis: false };   // hasDis: checked below, once the defender's side is known
-      const m = attackMods(ha, ctx);
-      out.adv.push(...m.adv); out.dis.push(...m.dis); out.toHit += m.toHit;
-      ha.st.pending = { brutal: !!ctx.brutal };
-    } else if (ha && atk.kind === 'spell') {
-      ha.p.advFor('attack_spell').forEach(s => out.adv.push(s));
-    }
-    const ht = hostFor(api, tgt);
-    const d = ht ? defenseMods(ht, { attackerId: att.id, incapacitated: R().isIncapacitated(tgt) }) : null;
-    if (d) { out.adv.push(...d.adv); out.dis.push(...d.dis); }
-    // Brutal Strike can't be used on a roll with Disadvantage (conditions, range, the defender's features): keep Reckless Attack's Advantage
-    if (ctx && ctx.brutal) {
-      const ranged = (a && a.ranged) ?? (atk.kind === 'ranged');
-      const base = R().d20Modifiers('attack', att, { target: tgt, ranged, within5: (a && a.within5) ?? !ranged, hostileNearby: a && a.hostileNearby, longRange: a && a.longRange });
-      if (base.dis.length || out.dis.length || [].concat((a && a.dis) || []).filter(Boolean).length) { ctx.brutal = false; ha.st.pending = { brutal: false }; out.adv.unshift('Reckless Attack'); }
-    }
-    if (d && d.noAdv) {
-      const base = R().d20Modifiers('attack', att, { target: tgt, ranged: atk.kind === 'ranged', within5: atk.kind !== 'ranged' });
-      if ((base.adv.length || out.adv.length) && !base.dis.length && !out.dis.length) { out.adv.length = 0; out.dis.push(`${d.noAdv} (no Advantage against it)`); }
-    }
-    return out;
-  }
-  function onHitEngine(api, att, tgt, atk, o) {
-    const h = hostFor(api, att); if (!h) return [];
-    const r = o.r || {};
-    const ctx = { target: T(tgt), wp: atk.wp || { ability: 'str', dmgType: (atk.damage[0] || {}).type }, crit: o.crit, adv: r.mode === 'adv', dis: r.mode === 'dis', natural: r.d20, base: (o.parts || [])[0], brutal: (h.st.pending || {}).brutal, flurry: !!h.st.turn.flurry, spell: atk.kind === 'spell' };
-    if (!atk.wp && atk.kind !== 'spell') return [];
-    const parts = onHit(h, ctx);
-    h.st.pending = null;
-    return parts;
-  }
-  function onMissEngine(api, att, tgt, atk) {
-    const h = hostFor(api, att); if (!h || !atk.wp) return [];
-    return onMiss(h, { target: T(tgt), wp: atk.wp });
-  }
-  function onD20Engine(api, c, kind, result, opts = {}) {
-    // Paladin auras: an ally's Aura of Protection adds to this creature's saves
-    let aura = false;
-    if (kind === 'save' && !result.autoFail) { const au = auraFor(api, c); if (au.save) { aura = true; result = Object.assign({}, result, { total: result.total + au.save, extraText: `${result.extraText || ''} [${au.from} +${au.save}]` }); } }
-    const h = hostFor(api, c); if (!h) return aura ? result : null;
-    const prof = kind === 'check' && opts.skill ? !!(c.skillProf || {})[opts.skill] : false;
-    // Concentration: Relentless Hunter (damage can't break Hunter's Mark), Advantage from Eldritch Mind / War Caster
-    if (kind === 'save' && opts.concentration) {
-      if (h.p.has('Relentless Hunter') && c.concentration && /hunter.s mark/i.test(c.concentration.spell || '')) return Object.assign({}, result, { total: Math.max(result.total, opts.dc || 0), extraText: `${result.extraText || ''} [Relentless Hunter: damage can't break Hunter's Mark]` });
-      const why = h.p.advFor('save_vs_concentration')[0];
-      if (why && result.mode !== 'adv' && result.mode !== 'dis' && !result.autoFail) { const n = h.d20(); if (n > result.d20) result = Object.assign({}, result, { total: result.total + n - result.d20, d20: n, extraText: `${result.extraText || ''} [${why}: Advantage, second d20 ${n}]` }); }
-    }
-    const x = onD20(h, kind, result, { dc: opts.dc, ability: opts.ability, against: opts.against, proficient: prof, skill: opts.skill, concentration: !!opts.concentration, spell: !!opts.spell });
-    if (!x) return opts.concentration || aura ? result : null;
-    return Object.assign({}, result, { d20: x.d20, total: x.total, extraText: `${result.extraText || ''} [${x.note}]` }, x.forceHit ? { forceHit: true } : null);
-  }
-  // Auras of the other party members that reach this creature (Aura of Protection / Courage / Devotion).
-  // The engine has no distances here: an ally who is up and not Incapacitated counts as within the aura.
-  function auraFor(api, c) {
-    const out = { save: 0, condImmune: [], resist: [], from: '' };
-    if (!api || !api.sideAlive || !c) return out;
-    api.sideAlive(c.side).forEach(x => {
-      if (x.id === c.id || !isPC(x) || R().isIncapacitated(x)) return;
-      const p = profileOf(x);
-      p.list.forEach(e => { const a = e.def.aura; if (!a) return;
-        if (a.save) { const v = Math.max(1, scale(a.save, ectx(p, e))); if (v > out.save) { out.save = v; out.from = `${x.name}'s ${e.name}`; } }
-        (a.condImmune || []).forEach(k => { if (!out.condImmune.includes(k)) { out.condImmune.push(k); out[k] = `${x.name}'s ${e.name}`; } });
-        (a.resist || []).forEach(k => { if (!out.resist.includes(k)) { out.resist.push(k); out.resistFrom = `${x.name}'s ${e.name}`; } }); });
-    });
-    return out;
-  }
-  // core.js asks this before it puts a condition on a creature: the name of the aura that blocks it, or ''.
-  function auraImmune(api, c, name) { const au = auraFor(api, c); return au.condImmune.includes(name) ? au[name] : ''; }
-  function onDamageEngine(api, c, parts, opts = {}) {
-    const S = api.state;
-    const src = opts.source && S.creatures[opts.source];
-    let out = parts;
-    // Boon of Irresistible Offense: B/P/S damage ignores Resistance
-    const hs = src && hostFor(api, src);
-    if (hs && hs.p.hooks.irresistible) out = out.map(x => BPS.includes(x.type) && (c.resist || []).includes(x.type) ? Object.assign({}, x, { amount: x.amount * 2 }) : x);
-    else if (hs && hs.p.ignoreResist.length) out = out.map(x => hs.p.ignoreResist.includes(x.type) && (c.resist || []).includes(x.type) ? Object.assign({}, x, { amount: x.amount * 2 }) : x);   // ignoreResist fx (Elemental Adept)
-    // an ally's aura that gives Resistance (a pack's Aura of Warding): halved here, unless the creature already resists or ignores that type
-    if (c.side) {
-      const au = auraFor(api, c);
-      if (au.resist.length && out.some(x => au.resist.includes(x.type) && x.amount > 0 && !(c.resist || []).includes(x.type) && !(c.immune || []).includes(x.type))) {
-        out = out.map(x => au.resist.includes(x.type) && !(c.resist || []).includes(x.type) && !(c.immune || []).includes(x.type) ? Object.assign({}, x, { amount: Math.floor(x.amount / 2) }) : x);
-        api.emit('feature', `✨ ${c.name}: Resistance from ${au.resistFrom}.`, { actor: c.id });
-      }
-    }
-    const h = hostFor(api, c);
-    if (h) {
-      const ev = api.pending();
-      const last = ev[ev.length - 1] || {};
-      const attack = last.type === 'attackHit' && last.target === c.id;
-      let melee = false;
-      if (attack && src) { const a = (src.attacks || []).find(x => x.name === last.attack); melee = !a || a.kind !== 'ranged'; }
-      // Evasion: DEX save for half → none on a success, half on a failure
-      if (h.p.evasion && !R().isIncapacitated(c)) {
-        const sv = ev.slice().reverse().find(e => e.type === 'save' && e.actor === c.id);
-        const ma = ev.slice().reverse().find(e => e.type === 'monsterAction');
-        if (sv && sv.ability === 'dex' && ma && last.type !== 'attackHit') {
-          const mc = S.creatures[ma.actor], act = mc && (mc.actions || []).find(x => x.name === ma.action);
-          if (act && act.save && act.save.half) { out = out.map(x => Object.assign({}, x, { amount: sv.success ? 0 : Math.floor(x.amount / 2) })); api.emit('feature', `✨ ${c.name}: Evasion (${sv.success ? 'no damage' : 'half damage'}).`, { actor: c.id }); }
-        }
-      }
-      const res = onDamaged(h, out, { attack, source: src ? T(src) : null, melee });
-      out = res.parts;
-      if (res.notes.length) api.emit('feature', `✨ ${c.name}: ${res.notes.join('; ')}.`, { actor: c.id });
-    }
-    // Dark One's Blessing for the attacker when this blow drops the target
-    if (hs && hs.p.hooks.darkOnesBlessing && c.side !== src.side && c.hp > 0) {
-      const total = out.reduce((s, x) => s + R().adjustDamage(c, x.amount, x.type).amount, 0);
-      if (total >= c.hp + (c.tempHp || 0)) { const n = Math.max(1, hs.p.mods.cha + clv(hs.p, 'Warlock')); hs.log(`Dark One's Blessing: ${n} Temp HP.`); hs.tempHp(n); }
-    }
-    return out;
-  }
-  function onDropToZeroEngine(api, c) {
-    const h = hostFor(api, c); if (!h) return false;
-    const hp = onDropToZero(h, {});
-    if (hp > 0) { c.hp = hp; api.emit('feature', `✨ ${c.name} stays up with ${hp} HP.`, { actor: c.id }); return true; }
-    return false;
-  }
-  function onTurnEngine(api, c, when) {
-    const S = api.state;
-    if (when === 'start') {
-      // First turn of a fight: initiative features for every party member
-      if (S.combat.active) Object.values(S.creatures).forEach(x => { if (isPC(x) && x.fx && !x.fx.combat && !x.dead) { const hx = engineHost(api, x); const lines = onInitiative(hx); if (lines.length) hx.log(lines.join('; ')); } });
-      // Holy Nimbus: enemies starting their turn near a paladin take radiant damage
-      Object.values(S.creatures).forEach(x => { if (isPC(x) && x.side !== c.side && x.hp > 0 && x.fx && x.fx.on && x.fx.on['Holy Nimbus'] && c.hp > 0) { const hx = engineHost(api, x); hx.dmg(T(c), hx.p.mods.cha + hx.p.pb, 'radiant', 'Holy Nimbus'); } });
-      // Aura of Protection: allies get the paladin's save bonus while the paladin stands
-      Object.values(S.creatures).forEach(x => {
-        if (!isPC(x)) return; const px = profileOf(x); if (!px || !px.has('Aura of Protection')) return;
-        const val = scale('chaMod', px.ctx), up = x.hp > 0 && !x.dead && !R().isIncapacitated(x);
-        api.sideAlive(x.side).forEach(al => { if (al.id === x.id) return; al.effects = (al.effects || []).filter(e => e.name !== `Aura of Protection (${x.name})`); if (up) al.effects.push({ name: `Aura of Protection (${x.name})`, mods: { name: `Aura of Protection (${x.name})`, saveBonus: val }, source: x.id }); });
-      });
-    }
-    const h = hostFor(api, c); if (!h) return;
-    if (when === 'start') {
-      const ended = [];
-      Object.keys(h.st.on).forEach(n => { const e = h.p.list.find(x => x.name === n); const ends = e && ((e.def.toggle || {}).endsOn || e.def.endsOn); if (ends === 'nextTurn' || n === 'Steady Aim') { delete h.st.on[n]; ended.push(n); } });
-      if (ended.length) { refresh(c); h.log(`${ended.join(', ')} ended.`); }
-      const lines = onTurnStart(h); if (lines.length) h.log(lines.join('; '));
-    } else {
-      const lines = onTurnEnd(h); if (lines.length) h.log(lines.join('; '));
-    }
-  }
-  function onRestEngine(api, c, kind) {
-    const h = hostFor(api, c); if (!h) return;
-    h.st.on = {}; refresh(c);
-    if (kind === 'long') Object.values(c.resources || {}).forEach(r => { r.used = 0; });
-    const lines = onRest(h, kind); if (lines.length) h.log(lines.join('; '));
-  }
-
-  // --- useFeature: the one engine action for pressing a feature ---
-  function findUsable(p, name, option) {
-    const n = String(name || '').toLowerCase();
-    const all = usable(p);
-    let u = all.find(x => x.name.toLowerCase() === n) || all.find(x => x.label.toLowerCase() === n);   // a feature's own name first: "Starry Form: Archer" is a button, and also Starry Form's label once Archer is picked
-    let opt = null;
-    if (!u) {
-      // an option name ("Flurry of Blows", "Turn Undead", "Dash")
-      all.forEach(x => { const o = optionsOf(p, x).find(o => o.name.toLowerCase() === n); if (o && !u) { u = x; opt = o; } });
-    }
-    if (u && option) opt = optionsOf(p, u).find(o => o.name.toLowerCase() === String(option).toLowerCase()) || null;
-    return u ? { u, opt } : null;
-  }
-  function optionsOf(p, u) {
-    const lv = ectx(p, u).level;   // an option's level is its class's level
-    let out = (u.options || []).filter(o => !o.min || lv >= o.min);
-    // options you pick a few of (maneuvers): only the picked ones, once you have picked
-    const pick = u.def && u.def.pick; const picked = pick ? [].concat((p.choices || {})[pick.key] || []) : [];
-    if (picked.length) out = out.filter(o => o.always || picked.includes(o.name));
-    if (u.name === 'Cunning Strike') p.list.forEach(e => { if (e.def.cunning) out.push({ name: e.def.cunning.name, text: e.def.cunning.text || '', use: { cunning: e.def.cunning.name } }); });
-    return out.concat(extraOptions(p, u.name));
-  }
   // Options other features add to this one: a subclass's Channel Divinity (cdOption; a feature with cd: true or optionOf: 'Channel Divinity'
   // is one, spending that feature's use), and addOption: { to: "Monk's Focus", name, cost, act, use, text }. use.toggle: the switch it turns on.
   function extraOptions(p, name) {
@@ -2195,243 +1754,7 @@
     if (by === 'spellcaster') return d.spellAbility || (d.spells || []).length ? '' : 'a spellcaster';
     const cls = classesOf(d).map(c => c.className); return [].concat(by).some(n => cls.includes(n)) ? '' : [].concat(by).join(' or ');
   }
-  // No option named: heal a hurt ally (or the target if it's an ally), Turn Undead against undead, else harm.
-  function autoOption(api, c, p, u, tgt) {
-    const opts = optionsOf(p, u); if (!opts.length) return null;
-    const ally = tgt ? tgt.side === c.side : false;
-    const hurt = api.sideAlive(c.side).some(x => x.hp < x.maxHp / 2);
-    const heal = opts.find(o => o.use && o.use.heal), harm = opts.find(o => o.use && (o.use.damage || o.use.save));
-    if (heal && (ally || (!tgt && hurt))) return heal;
-    const undead = opts.find(o => /turn undead/i.test(o.name));
-    const foes = api.sideAlive(c.side === 'party' ? 'enemy' : 'party');
-    if (undead && !tgt && foes.filter(f => /undead/i.test(f.type || '')).length >= 2) return undead;
-    return harm || opts[0];
-  }
-  function useFeatureEngine(api, a) {
-    const c = api.get(a.actor);
-    const h = hostFor(api, c);
-    if (!h) throw new Error(`${c.name} has no character features.`);
-    const p = h.p;
-    if (/^heroic inspiration$/i.test(a.feature)) { const st = c.fx = c.fx || { on: {}, turn: {} }; st.heroicAuto = !heroicOn(c); api.emit('feature', `✨ ${c.name}: Heroic Inspiration is ${st.heroicAuto ? 'used automatically on a failed d20 Test that a reroll could save' : 'kept (not used automatically)'}.`, { actor: c.id }); return; }
-    if (/^tactical mind$/i.test(a.feature) || (c.fx && (c.fx.rerollHinted || {})[a.feature])) {   // a reroll the engine asks about: Tactical Mind, or a pack feature that asked through h.askReroll
-      const name = /^tactical mind$/i.test(a.feature) ? 'Tactical Mind' : a.feature; const st = c.fx = c.fx || { on: {}, turn: {} }; st.rerollAuto = st.rerollAuto || {};
-      const auto = (c.control || (c.kind === 'pc' ? 'player' : 'auto')) === 'auto';
-      st.rerollAuto[name] = !(st.rerollAuto[name] !== undefined ? st.rerollAuto[name] : auto);
-      api.emit('feature', `🍀 ${c.name}: ${name} is ${st.rerollAuto[name] ? 'used automatically on a failed d20 Test it could save' : 'kept (not used automatically)'}.`, { actor: c.id }); return;
-    }
-    if (a.feature === 'Divine Smite') { h.setOn('Divine Smite', !h.isOn('Divine Smite')); api.emit('feature', `✨ ${c.name}: Divine Smite ${h.isOn('Divine Smite') ? 'ready for the next melee hit' : 'cancelled'}.`, { actor: c.id }); return; }
-    if (a.feature === "Move Hunter's Mark") { const t = api.get(a.target); h.st.mark = t.id; h.log(`Hunter's Mark moves to ${t.name}.`); return; }
-    const found = findUsable(p, a.feature, a.option);
-    if (!found) throw new Error(`${c.name} has no usable feature "${a.feature}". Usable: ${usable(p).map(x => x.name).join(', ') || '(none)'}`);
-    const { u } = found; let opt = found.opt;
-    // an option that exists but isn't yours yet (its level, or not among your picks) is refused, not swapped for another
-    if (a.option && !opt && (u.options || []).some(o => o.name.toLowerCase() === String(a.option).toLowerCase())) throw new Error(`${c.name} can't use ${u.name}: ${a.option} isn't available to this character yet.`);
-    if (!opt && optionsOf(p, u).length && !(u.toggle && h.isOn(u.name))) {
-      opt = autoOption(api, c, p, u, a.target ? api.get(a.target) : null);
-      if (opt) h.log(`${u.name}: chose ${opt.name}.`);
-    }
-    const use = (opt && opt.use) || u.use || {};
-    const act = (opt && opt.act) || u.act;
-    const rs = R().restrictions(c);
-    const label = opt ? `${u.name}: ${opt.name}` : u.label;   // u.label names the option picked at Sync ("Giant Ancestry: Hill's Tumble")
-    // switching a toggle off is free
-    if (u.toggle && h.isOn(u.name) && !(opt && opt.use)) { h.setOn(u.name, false); h.log(`${u.name} ends.`); toggledOff(h, u); return; }
-    const X = { u, opt, use, label, env: { target: a.target ? T(api.get(a.target)) : null, amount: a.amount } };
-    const pre = preUse(h, X);
-    if (pre && pre.error) throw new Error(`${c.name} can't use ${label}: ${pre.error}.`);
-    if (pre && pre.done) return;
-    if (act === 'bonus' && rs.blocked.bonus) throw new Error(`${c.name} can't use ${label}: ${rs.blocked.bonus}.`);
-    if ((act === 'action' || act === 'magic') && rs.blocked.action) throw new Error(`${c.name} can't use ${label}: ${rs.blocked.action}.`);
-    if (act === 'reaction' && rs.blocked.reaction) throw new Error(`${c.name} can't use ${label}: ${rs.blocked.reaction}.`);
-    // cost
-    const costRes = opt && opt.cost ? (u.name === 'Channel Divinity' || u.def.uses ? u.name : u.name) : (use.cost ? use.cost.res : (u.def.uses !== undefined && !u.def.pool ? u.name : null));
-    const costN = opt && opt.cost ? opt.cost : use.cost ? use.cost.n : 1;
-    const parentUses = opt && !opt.cost && !opt.free && u.def.uses !== undefined && !u.def.pool ? u.name : null;
-    const resName = opt && opt.free ? null : (parentUses || costRes);
-    // a pool (Focus Points, Sorcery Points) is spent by an option's cost or the feature's own cost; a healing pool by the amount
-    const pays = !!resName && (!u.def.pool || !!(opt && opt.cost) || !!use.cost);
-    const cdUse = u.def.cd || u.name === 'Sacred Weapon' || u.name === 'Preserve Life';   // spends a Channel Divinity use
-    if (cdUse) { if (left(h, 'Channel Divinity') < 1) throw new Error('No Channel Divinity uses left.'); }
-    else if (pays && left(h, resName) < costN) {
-      if (u.name === 'Innate Sorcery' && clv(p, 'Sorcerer') >= 7 && left(h, 'Font of Magic') >= 2) { h.spend('Font of Magic', 2); }
-      else if (use.orCost && left(h, use.orCost.res) >= use.orCost.n) { h.spend(use.orCost.res, use.orCost.n); h.log(`${label}: paid with ${use.orCost.n} ${use.orCost.res}.`); }
-      else throw new Error(`${c.name} has no ${resName} left.`);
-    }
-    // action economy
-    const S = api.state;
-    if (S.combat.active && c.turn) {
-      if (act === 'bonus') { if (c.turn.bonus === false) throw new Error(`${c.name} has already used its Bonus Action this turn.`); c.turn.bonus = false; }
-      if (act === 'action' || act === 'magic') { if (c.turn.action === false) throw new Error(`${c.name} has already used its action this turn.`); c.turn.action = false; }
-      if (act === 'reaction') { if (c.turn.reaction === false) throw new Error(`${c.name} has already used its Reaction.`); c.turn.reaction = false; }
-    }
-    if (cdUse) h.spend('Channel Divinity', 1);
-    else if (pays) h.spend(resName, costN);
-    const tgt = a.target ? api.get(a.target) : null;
-    const ctx = ectx(p, u);   // the feature's own class level (multiclass)
-    // toggles
-    if (u.toggle && !(opt && opt.use && !opt.use.toggle)) {
-      h.setOn(u.name, true);
-      if (u.name === 'Rage' && p.hooks.mindlessRage) ['charmed', 'frightened'].forEach(k => { if (c.conditions[k]) api.setCondition(c, k, false); });
-      if (u.name === 'Rage' && c.concentration) c.concentration = null;
-      h.log(`${label}${resName ? ` (${left(h, resName)} left)` : ''}: ${u.def.text.split('.')[0]}.`);
-      postUse(h, X);
-      return;
-    }
-    const pool = u.def.pool;
-    if (use.heal || (u.def.heals && pool)) {
-      const who = tgt || c;
-      let amt;
-      if (pool && u.def.poolDie) {
-        // a pool of dice (Warrior of the Gods, Healing Light): spend dice, roll them, heal the total
-        const sides = parseInt(String(u.def.poolDie).replace(/^d/, '')) || 6, cap = u.def.poolMax !== undefined ? Math.max(1, scale(u.def.poolMax, ctx)) : 99;
-        const want = Math.min(left(h, u.name), cap, a.amount || Math.max(1, Math.ceil((who.maxHp - who.hp) / ((sides + 1) / 2))));
-        if (want <= 0 || who.hp >= who.maxHp) throw new Error(left(h, u.name) <= 0 ? `${c.name} has no ${u.name} dice left.` : `${who.name} is already at full HP.`);
-        h.spend(u.name, want); const r = api.roll(`${want}d${sides}`); amt = r.total; h.log(`${label}: ${r.text} = ${r.total} (${left(h, u.name)} dice left).`);
-      }
-      else if (pool) {
-        const cured = u.name === 'Lay on Hands' ? layOnHandsCure(h, T(who)) : 0;
-        const want = Math.min(left(h, u.name), a.amount || (who.maxHp - who.hp));
-        if (want <= 0 && !cured) throw new Error(left(h, u.name) <= 0 ? `${c.name} has no ${u.name} left.` : `${who.name} is already at full HP.`);
-        if (want > 0) h.spend(u.name, want); amt = Math.max(0, want);
-      }
-      else { const ex = dice(use.heal, ctx); const r = p.of('maxHealing').length && u.name !== 'Second Wind' && !u.def.species ? { total: diceMax(ex), text: ex + ' (max)' } : api.roll(ex); amt = r.total; h.log(`${label}: ${r.text} = ${r.total}.`); }
-      if (use.capHalf) amt = Math.min(amt, Math.max(0, Math.floor(who.maxHp / 2) - who.hp));
-      api.heal(who, Math.max(0, amt));
-    }
-    if (use.tempHp) { const ex = typeof use.tempHp === 'object' ? dice(use.tempHp, ctx).replace('2*MA', `2${(p.martialArts || '1d6').slice(1)}`) : dice(use.tempHp, ctx); if (ex) { const r = api.roll(ex); h.tempHp(r.total); } }
-    const acts = [].concat(use.action || []);
-    if (acts.includes('dodge')) { c.effects = c.effects.filter(e => e.name !== 'Dodge'); c.effects.push({ name: 'Dodge', mods: { name: 'dodging', attackersDis: true, advSaves: ['dex'] }, turns: 1, tick: 'start', of: c.id }); h.log(`${label}: Dodging until the start of its next turn.`); }
-    if (acts.includes('dash')) { if (c.turn) c.turn.movement += R().speedOf(c); h.log(`${label}: Dash.`); }
-    if (acts.includes('disengage')) { if (c.turn) c.turn.disengaged = true; h.log(`${label}: Disengage.`); }
-    if (acts.includes('hide')) api.H.check({ actor: c.id, skill: 'stealth', dc: 15 });
-    // Font of Magic: a.amount is the slot level (default: level 1 to create, the lowest slot you have to convert)
-    if (use.makeSlot || use.burnSlot) {
-      const costs = { 1: 2, 2: 3, 3: 5, 4: 6, 5: 7 };
-      if (use.makeSlot) {
-        const lvl = a.amount || 1;
-        if (!(lvl >= 1 && lvl <= Math.min(5, Math.ceil(clv(p, 'Sorcerer') / 2)))) throw new Error(`${c.name} can't create a level ${lvl} spell slot yet.`);
-        if (!h.spend('Font of Magic', costs[lvl])) throw new Error(`${c.name} needs ${costs[lvl]} Sorcery Points for a level ${lvl} slot.`);
-        h.gainSlot(lvl); h.log(`Font of Magic: a level ${lvl} spell slot for ${costs[lvl]} Sorcery Points.`);
-      } else {
-        const lvl = a.amount ? (c.slots && c.slots[a.amount] && c.slots[a.amount].max - c.slots[a.amount].used > 0 ? (c.slots[a.amount].used += 1, a.amount) : 0) : h.spendSlot(1);
-        if (!lvl) throw new Error(`${c.name} has no spell slot to convert.`);
-        h.restore('Font of Magic', lvl); h.log(`Font of Magic: a level ${lvl} slot becomes ${lvl} Sorcery Points.`);
-      }
-    }
-    if (use.condition) { api.setCondition(c, use.condition, true, { source: c.id, turns: (use.turns || 1) + 1, tick: 'end', of: c.id }); }
-    if (use.mark) { const t = tgt || foesOf(api, c)[0]; if (!t) throw new Error("Hunter's Mark needs a target."); h.st.mark = t.id; c.concentration = { spell: "Hunter's Mark" }; h.log(`Hunter's Mark on ${t.name} (${left(h, u.name)} free casts left).`); }
-    if (use.inspire) { const t = tgt; if (!t || t.id === c.id) throw new Error('Bardic Inspiration needs an ally as target.'); t.fx = t.fx || { on: {}, turn: {} }; t.fx.inspiration = { die: dice(u.def.roll, ctx), from: c.name }; h.log(`gives ${t.name} Bardic Inspiration (${t.fx.inspiration.die}).`); }
-    if (use.extraAction) { if (c.turn) { c.turn.action = true; c.turn.attacksLeft = 0; } h.log('Action Surge: one more action this turn.'); }
-    if (use.pactRecover) { const got = []; Object.keys(c.slots || {}).forEach(l => { const s = c.slots[l]; const n = clv(p, 'Warlock') >= 20 ? s.used : Math.min(s.used, Math.ceil(s.max / 2)); s.used -= n; if (n) got.push(n); }); h.log(`Magical Cunning: ${got.reduce((a, b) => a + b, 0)} Pact slot(s) back.`); }
-    if (use.flurry) {
-      const n = scale(use.flurry, ctx), t = tgt || foesOf(api, c)[0];
-      const unarmed = (c.attacks || []).find(x => x.wp && x.wp.unarmed) || unarmedAttack(p);
-      h.st.turn.flurry = true;
-      for (let i = 0; i < n; i++) { const tt = t && !t.dead && t.hp > 0 ? t : foesOf(api, c)[0]; if (!tt) break; api.H.attack({ actor: c.id, target: tt.id, attack: unarmed }); }
-      h.st.turn.flurry = false;
-    }
-    if (use.save) {
-      const dcv = dcOf(h, use.save.dc, null, u.def && u.def.cls);
-      let targets = a.targets ? a.targets.map(id => api.get(id)) : tgt ? [tgt] : (use.area ? foesOf(api, c) : foesOf(api, c).slice(0, 1));
-      if (use.only) targets = targets.filter(t => isType(t, new RegExp(use.only, 'i')));
-      if (use.maxTargets !== undefined) targets = targets.slice(0, Math.max(1, scale(use.maxTargets, ctx)));
-      if (!targets.length) throw new Error(`${label} needs a target.`);
-      const dmgSpec = use.damage ? dice(use.damage.dice, ctx) : null;
-      const dmgType = use.damage ? (use.damage.type === 'ancestry' ? p.ancestry() || 'fire' : use.damage.type) : null;
-      const roll = dmgSpec ? api.roll(dmgSpec) : null;
-      h.log(`${label}: ${use.save.abil.toUpperCase()} save DC ${dcv}${roll ? `, ${roll.text} = ${roll.total} ${dmgType}` : ''}.`);
-      targets.forEach(t => {
-        const ok = h.save(T(t), use.save.abil, dcv, label);
-        if (roll && (!ok || use.save.half)) api.applyDamage(t, [{ amount: ok ? Math.floor(roll.total / 2) : roll.total, type: dmgType }], { source: c.id });
-        if (!ok && use.conditions) use.conditions.forEach(k => { if (!t.dead) api.setCondition(t, k, true, { source: c.id, turns: use.turns || 10, tick: 'end', of: t.id }); });
-        if (!ok && use.push && !t.dead) h.push(T(t), use.push);
-        if (!ok && use.effect && !t.dead) h.effect(T(t), use.effect.name || label, use.effect.mods || {}, use.effect.turns || 1);
-        if (!ok && use.sear && clv(p, 'Cleric') >= 5 && !t.dead) { const x = api.roll(`${Math.max(1, p.mods.wis)}d8`); api.applyDamage(t, [{ amount: x.total, type: 'radiant' }], { source: c.id }); }
-      });
-    }
-    if (use.note) h.log(`${label}: ${use.note}`);
-    const did = postUse(h, X);
-    if (!did && !use.makeSlot && !use.burnSlot && !use.heal && !use.tempHp && !use.action && !use.save && !use.mark && !use.inspire && !use.extraAction && !use.flurry && !use.pactRecover && !use.note && !use.condition && !(u.def.heals && pool))
-      h.log(`uses ${label}${resName && c.resources[resName] ? ` (${left(h, resName)}/${c.resources[resName].max} left)` : ''}. ${(opt && opt.text) || (u.choice && u.choice.text) || u.def.text}`);
-  }
-  const foesOf = (api, c) => api.sideAlive(c.side === 'party' ? 'enemy' : 'party').filter(x => !R().restrictions(c).cantAttack.includes(x.id)).sort((x, y) => (x.hp / x.maxHp) - (y.hp / y.maxHp));
-  function unarmedAttack(p) { const wp = weaponProfile(p, { name: 'Unarmed Strike', ability: 'str', dmgDice: '1', dmgType: 'Bludgeoning', isProf: true }); return { name: 'Unarmed Strike', toHit: wp.toHit, kind: 'melee', damage: [{ dice: `${wp.dmgDice}${wp.dmgBonus ? (wp.dmgBonus > 0 ? '+' + wp.dmgBonus : wp.dmgBonus) : ''}`, type: 'bludgeoning' }], wp }; }
 
-  // Auto mode for a party member: features first, then the Attack action (with Extra Attack,
-  // Action Surge, Flurry / bonus Unarmed Strike). Returns true if it played the turn.
-  function autoTurnEngine(api, c, foes) {
-    const h = hostFor(api, c); if (!h) return false;
-    const p = h.p, S = api.state;
-    const weapons = (c.attacks || []).filter(x => x.wp && (x.damage || []).length);
-    const avg = x => (x.damage || []).reduce((s, d) => s + E.dice.average(d.dice), 0) + x.toHit;
-    const best = weapons.slice().sort((x, y) => avg(y) - avg(x))[0];
-    const tryUse = act => { try { useFeatureEngine(api, Object.assign({ actor: c.id }, act)); return true; } catch (e) { return false; } };
-    const alive = () => foesOf(api, c);
-    let target = alive()[0];
-    if (!target) return false;
-    const allies = api.sideAlive(c.side).filter(x => x.id !== c.id);
-    // bonus actions / free toggles
-    const s = { round: S.combat.round, foes: alive().length, target: T(target), markAlive: h.st.mark != null && !!alive().find(x => x.id === h.st.mark), strWeapon: !!best && best.wp.ability === 'str' && !best.wp.ranged,
-      allyToInspire: (allies.filter(x => x.fx && !x.fx.inspiration && x.hp > 0)[0] ? T(allies.filter(x => x.fx && !x.fx.inspiration && x.hp > 0)[0]) : null),
-      hasAdv: false, allyNear: allies.some(x => x.hp > 0), finesseOrRanged: !!best && (best.wp.finesse || best.wp.ranged) };
-    const { plan } = autoPlan(h, s);
-    plan.forEach(x => tryUse({ feature: x.name, target: x.target ? x.target.id : undefined }));
-    // heal a badly hurt ally with Lay on Hands / Divine Spark instead of attacking
-    const hurt = allies.filter(x => x.hp > 0 && x.hp < x.maxHp * 0.3)[0] || allies.filter(x => x.hp === 0 && !x.dead)[0];
-    if (hurt && p.has('Lay on Hands') && left(h, 'Lay on Hands') >= 5 && (!c.turn || c.turn.bonus !== false)) tryUse({ feature: 'Lay on Hands', target: hurt.id, amount: Math.min(left(h, 'Lay on Hands'), hurt.maxHp - hurt.hp) });
-    if (!best) {
-      if (hurt && p.has('Channel Divinity') && left(h, 'Channel Divinity') > 0 && p.classLevel('Cleric') > 0) { tryUse({ feature: 'Channel Divinity', option: 'Divine Spark (heal)', target: hurt.id }); return true; }
-      return false;
-    }
-    // Breath Weapon replaces one attack when it can catch two foes
-    let attacks = c.attacksPerAction || 1;
-    if (p.has('Breath Weapon') && left(h, 'Breath Weapon') > 0 && alive().length >= 2) { tryUse({ feature: 'Breath Weapon', targets: alive().slice(0, 2).map(x => x.id) }); attacks -= 1; if (c.turn) c.turn.attacksLeft = 0; }
-    const attackRound = (n) => {
-      for (let i = 0; i < n; i++) {
-        target = alive()[0]; if (!target || c.hp <= 0 || c.dead) break;
-        api.H.attack({ actor: c.id, target: target.id, attack: best.name, as: 'action' });
-        flushQueue(api, c);
-      }
-    };
-    if (attacks > 0) attackRound(attacks);
-    // Action Surge: another Attack action when foes are still up
-    if (p.has('Action Surge') && left(h, 'Action Surge') > 0 && alive().length && (S.combat.round === 1 || alive().reduce((t, x) => t + x.hp, 0) > 20)) { if (tryUse({ feature: 'Action Surge' })) attackRound(c.attacksPerAction || 1); }
-    // Bonus Action attacks: Flurry of Blows or the Martial Arts strike
-    if (p.has('Martial Arts') && alive().length && c.turn && c.turn.bonus !== false && !R().restrictions(c).blocked.bonus) {
-      if (clv(p, 'Monk') >= 2 && left(h, "Monk's Focus") >= 2) tryUse({ feature: 'Flurry of Blows', target: alive()[0].id });
-      else if (!p.martialArtsOff) { c.turn.bonus = false; api.H.attack({ actor: c.id, target: alive()[0].id, attack: unarmedAttack(p) }); }
-    }
-    // Horde Breaker: one more attack against a different foe
-    if (p.hooks.hordeBreaker && alive().length >= 2 && turnFlag(h, 'horde')) { const t2 = alive()[1]; api.H.attack({ actor: c.id, target: t2.id, attack: best }); }
-    flushQueue(api, c);
-    return true;
-  }
-  // Reactions queued during damage (Retaliation) and Cleave attacks.
-  function flushQueue(api, c) {
-    const q = (c.fx && c.fx.queue) || []; if (!q.length) return;
-    c.fx.queue = [];
-    q.forEach(x => {
-      const S = api.state;
-      if (x.type === 'retaliate') { const t = S.creatures[x.target]; const best = (c.attacks || []).filter(a => a.wp && !a.wp.ranged)[0]; if (t && !t.dead && best && c.hp > 0) { api.emit('feature', `✨ ${c.name}: Retaliation!`, { actor: c.id }); api.H.attack({ actor: c.id, target: t.id, attack: best }); } }
-      if (x.type === 'cleave') { const t2 = foesOf(api, c).find(f => f.id !== x.from); const best = (c.attacks || []).find(a => a.wp && a.wp.mastery === 'Cleave'); if (t2 && best) { api.emit('feature', `✨ ${c.name}: Cleave.`, { actor: c.id }); api.H.attack({ actor: c.id, target: t2.id, attack: Object.assign({}, best, { damage: [{ dice: best.wp.dmgDice, type: best.damage[0].type }] }) }); } }
-    });
-  }
-
-  // For a spell cast handler: extra healing (Disciple of Life) and cantrip damage (Agonizing Blast,
-  // Potent Spellcasting, Empowered Evocation). Both return a number (0 when nothing applies).
-  // o: {spell, level (spell level, 0 = cantrip), slotLevel}
-  const HEAL_SPELLS = /^(cure wounds|healing word|mass cure wounds|mass healing word|prayer of healing|heal|mass heal|regenerate|aura of vitality|goodberry)$/i;
-  function healBonusFor(p, o = {}) {
-    if (!p) return 0;
-    const slot = o.slotLevel || o.level || 0;
-    if (p.hooks.discipleOfLife && slot > 0 && (!o.spell || HEAL_SPELLS.test(String(o.spell.name || o.spell)))) return 2 + slot;
-    return 0;
-  }
-  // Supreme Healing: healing dice of a spell use their maximum. o.dice = what was rolled, o.rolled = its total.
-  function maxHealTopUp(p, o = {}) {
-    if (!p || !p.of('maxHealing').length || !o.dice || o.rolled === undefined || !/d/.test(String(o.dice))) return 0;
-    return Math.max(0, diceMax(o.dice) - o.rolled);
-  }
   // What the rules know about a spell: its school and damage types (from the spell itself, else the spell list by name).
   // the spell list's own key (apostrophes dropped, Player's Handbook names matched to their SRD spell) when engine/spells.js is loaded
   const spellSlug = n => (E.spellSlug ? E.spellSlug(n) : String(n || '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''));
@@ -2460,56 +1783,15 @@
     return out;
   }
   function spellDamageBonusFor(p, o = {}) { return spellDamageParts(p, o).reduce((s, x) => s + x.amount, 0); }
-  function healBonus(api, caster, target, o = {}) {
-    if (!isPC(caster)) return 0;
-    const p = profileOf(caster), slot = o.slotLevel || o.level || 0;
-    if (p.has('Blessed Healer') && slot > 0 && target && target.id !== caster.id && caster.hp > 0 && caster.hp < caster.maxHp && (!o.spell || HEAL_SPELLS.test(String(o.spell.name || o.spell)))) {
-      // once per cast, even when the spell heals several creatures
-      const key = api.state ? (api.state.history || []).length + (api.state.historyTrimmed || 0) : null, st = caster.fx = caster.fx || { on: {}, turn: {} };
-      if (key === null || st.blessedAt !== key) { st.blessedAt = key; api.emit('feature', `✨ ${caster.name}: Blessed Healer restores ${2 + slot} HP.`, { actor: caster.id }); api.heal(caster, 2 + slot); }
-    }
-    return healBonusFor(p, o) + maxHealTopUp(p, o);
-  }
-  function spellDamageBonus(api, caster, o) { return isPC(caster) ? spellDamageBonusFor(profileOf(caster), o) : 0; }
-
-  // Register useFeature (+ an after-hook for combat end and queued reactions) with the engine.
-  if (E.ACTIONS && !E.ACTIONS.useFeature) {
-    E.ACTIONS.useFeature = { desc: "Use a character feature, feat or trait (Rage, Second Wind, Action Surge, Flurry of Blows, Channel Divinity: Turn Undead, Bardic Inspiration, Divine Smite...). Toggles switch on/off.", fields: { actor: ['string', true, 'Creature id'], feature: ['string', true, 'Feature or option name'], option: ['string', false, 'Option, e.g. "Turn Undead" for Channel Divinity'], target: ['string', false, 'Target creature id'], targets: ['array', false, 'Target ids for area features'], amount: ['integer', false, 'Points to spend from a pool (Lay on Hands)'] } };
-  }
-  E.extensions = E.extensions || [];
-  if (!E.extensions.some(x => x.fxFeatures)) {
-    const ext = api => ({
-      handlers: { useFeature: a => { useFeatureEngine(api, a); flushQueue(api, api.get(a.actor)); } },
-      after: action => {
-        const S = api.state;
-        Object.values(S.creatures).forEach(c => { if (isPC(c)) flushQueue(api, c); });
-        if (action.type === 'endCombat') Object.values(S.creatures).forEach(c => {
-          if (!isPC(c) || !c.fx) return;
-          const p = profileOf(c); const ended = [];
-          Object.keys(c.fx.on || {}).forEach(n => { const e = p.list.find(x => x.name === n); const ends = e && ((e.def.toggle || {}).endsOn || e.def.endsOn); if (ends === 'combat' || ends === 'nextTurn' || n === 'Divine Smite') { delete c.fx.on[n]; ended.push(n); } });
-          c.fx.combat = false; c.fx.turn = {}; c.fx.mark = null; c.fx.studied = {}; c.fx.vex = {};
-          if (ended.length) { refresh(c); api.emit('feature', `✨ ${c.name}: ${ended.join(', ')} ended with the fight.`, { actor: c.id }); }
-        });
-        if (action.type === 'startCombat') Object.values(S.creatures).forEach(c => { if (isPC(c) && c.fx && !c.fx.combat) { c.fx.combat = false; } });
-      }
-    });
-    ext.fxFeatures = true;
-    E.extensions.push(ext);
-  }
 
   // Mark creatures as "in combat" after their initiative features ran.
   const _onInit = onInitiative;
   function onInitiativeWrapped(h) { const out = _onInit(h); h.st.combat = true; return out; }
 
   Object.assign(F, {
-    profileOf, applyToCreature, heldWeapons, refresh, auraFor, auraImmune, useFeature: useFeatureEngine, findUsable, optionsOf, extraOptions, canAttune, unarmedAttack, autoOption,
-    healBonus, spellDamageBonus, healBonusFor, maxHealTopUp, spellDamageBonusFor, spellDamageParts, spellInfo, HEAL_SPELLS, bgFeat, BG_FEATS, unknownFeats,
-    // multiclassing
-    classesOf, casterOf, spellSlotsFor, spellAbilityOf, sourceLevel, classLevelOf: clv, ctxOfEntry: ectx, SLOT_TABLE, PACT_TABLE,
-    // core.js hook names
-    attackMods: attackModsEngine, onHit: onHitEngine, onMiss: onMissEngine, onD20: onD20Engine,
-    onDamage: onDamageEngine, onDropToZero: onDropToZeroEngine, onTurn: onTurnEngine, onRest: onRestEngine, autoTurn: autoTurnEngine,
-    // pure versions for the sheet
-    rules: { attackMods, defenseMods, onHit, onMiss, onD20, onDamaged, onDropToZero, onInitiative: onInitiativeWrapped, onTurnStart, onTurnEnd, onRest, onCast, condImmunities, autoPlan, usable, layOnHandsCure, preUse, postUse, toggledOff }
+    extraOptions, canAttune,
+    spellDamageBonusFor, spellDamageParts, BG_FEATS,
+    casterOf, classLevelOf: clv,
+    rules: { attackMods, defenseMods, onHit, onMiss, onD20, onDamaged, onDropToZero, onInitiative: onInitiativeWrapped, onTurnStart, onTurnEnd, onRest, onCast, preUse, postUse }
   });
 })(typeof window !== 'undefined' ? window : globalThis);

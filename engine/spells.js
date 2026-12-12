@@ -1,3 +1,5 @@
+// Copied from the desktop app and trimmed to what this site runs. Files named in the comments below that are not in this repo
+// (core.js, js/utils.js, engine/README.md, tools/parse_monsters.py, engine.html...) are the desktop app's.
 // SRD 5.2.1 spells (CC-BY-4.0, Wizards of the Coast), parsed from the SRD by engine/dev (see engine/README.md).
 // SRDEngine.SPELLS[slug] = { name, level, school, classes, castTime: action|bonus|reaction|..., range, duration, concentration,
 //   ritual, attack: melee|ranged, save: str|dex|..., saveHalf, damage: [{dice, type}], heal: {dice, addMod}, cantripScale,
