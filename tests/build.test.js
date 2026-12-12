@@ -50,16 +50,22 @@ assert.ok(!B.multiOf(mk('Warlock', 1)).find(m => m.key === 'Eldritch Invocations
 assert.equal(B.pointBuyCost({ str: 15, dex: 15, con: 15, int: 8, wis: 8, cha: 8 }), 27);
 assert.equal(B.derive({ species: 'Human', cls: 'Monk', level: 1, bg: 'Sage', base: B.suggestScores('Monk'), kit: 0 }).ac, '14', 'Unarmored Defense: 10 + DEX 2 + WIS 2');
 
-// Sidekicks: CR 1/2 or lower, attacks keep the stat block's numbers.
+// Sidekicks: the rules come with a pack's classes (who can join: maxCR, speaks). Without one there are none. Attacks keep the stat block's numbers.
+vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'engine/content.js'), 'utf8'), { filename: 'engine/content.js' });
+assert.deepEqual(B.sidekickClasses(), [], 'no pack: no sidekick classes');
+{ const sk = (rule) => ({ sidekick: rule, hitDie: 8, saves: [], caster: null, features: [] });
+  const r = globalThis.SRDEngine.content.register({ id: 'test-rule', name: 'Test rule', version: 1, classes: { 'Warrior Sidekick': sk({ maxCR: '1/2' }), 'Expert Sidekick': sk({ maxCR: '1/2', speaks: true, text: 'It must speak.' }), 'Anyone': sk(true), 'Bad': sk({ maxCR: 'big' }) } });
+  assert.ok(r.problems.some(x => x.entry === 'Bad' && x.level === 'error'));
+  assert.ok(B.sidekick('ogre', { cls: 'Anyone', level: 1 }), 'sidekick: true has no limit'); assert.equal(B.sidekickRule('Expert Sidekick').text, 'It must speak.'); }
 assert.equal(B.sidekick('ogre', { cls: 'Warrior Sidekick', level: 1 }), null);
 assert.ok(B.sidekickCreatures('Expert Sidekick').every(m => m.languages) && B.sidekickCreatures('Warrior Sidekick').some(m => m.key === 'wolf'));
 const g = B.sidekick('guard', { cls: 'Warrior Sidekick', level: 3 });
 assert.equal(g.maxHp, '23'); assert.equal(T.attackBonus(g, g.weapons[0]), 3); assert.equal(T.damageParts(g, g.weapons[0], [])[0].dice, '1d6+1'); assert.ok(g.skills.perception);
 B.sidekickLevel(g, 4); assert.equal(g.maxHp, '29');
+globalThis.SRDEngine.content.unregister('test-rule');
 console.log('build tests passed');
 
 // A content pack (engine/content.js) feeds the same tables the creator reads: a sidekick class brings features and slots.
-vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'engine/content.js'), 'utf8'));
 globalThis.SRDEngine.content.register({ id: 'test', name: 'Test pack', version: 1,
   feats: { 'Hardy': { cat: 'origin', text: 'More Hit Points.', fx: [{ type: 'hp', value: '2*level' }] } },
   backgrounds: { 'Tester': { abilities: ['str', 'dex', 'con'], skills: ['athletics', 'stealth'], feat: 'Hardy', tool: 'Dice' } },

@@ -47,6 +47,7 @@
 //   toHit {target, value}   dmgBonus {target, value}   spellDC {value}
 //   passiveBuff {target:'skill_x', mod}   jack   reliable   evasion   gwf   attackersAdv   noAdvAgainst
 //   abil {target, value, max}  (items and effects: applied here; class features and feats: the creator puts them in the scores)
+//   keepConcentration    taking damage never breaks your Concentration
 //   spellAtk {value}     ignoreResist {value:[damage types]}: your damage of these types ignores Resistance
 //   optionOf: 'Channel Divinity' (cd: true is the same): this feature is an option of that one's button and spends its use.
 //   alsoOn: 'Second Wind' (or a list): when that feature is used, this one is offered too.

@@ -95,7 +95,7 @@
   function concentrationSave(c, damage) {
     if (!c.concentrating) return;
     if (+c.hp === 0) return endConcentration(c, '0 HP');
-    if (P(c).has('Focused Casting')) return log(`${esc(c.name || 'Hero')} keeps Concentration (Focused Casting).`);
+    const keep = P(c).of('keepConcentration')[0]; if (keep) return log(`${esc(c.name || 'Hero')} keeps Concentration (${esc(keep.src || 'a feature')}).`);
     const p = P(c), dc = E.rules.concentrationDC(damage), bonus = saveOf(c, p, 'con'), why = adv(p, 'save_vs_concentration', 'save_con');
     if (!auto()) return toast(`<b>Concentration (${esc(c.concentrating)})</b>: roll a CON save, <b>${why.length ? '2d20, keep higher,' : 'd20'} ${T.sign(bonus)}</b> against DC ${dc}. If it fails, tap ✕ next to the spell.`);
     const r0 = T.rollD20(bonus, why.length ? 'adv' : 'normal'), r = HS.onD20(c, p, env(), 'save', r0, { ability: 'con', dc, against: 'concentration' }), fx = fxDice(p.d20Dice('save')); r.total += fx.total; const ok = r.total >= dc;
@@ -334,7 +334,7 @@
     $('tab-sheet').innerHTML = `
       <section class="card hero"><div class="row"><div><h1>${esc(c.name || 'New hero')}</h1><p class="muted">${esc(sub)}</p></div><div class="row gap" style="margin:0"><button class="ghost small" data-act="levelUp">Level up</button><button class="ghost small" data-act="edit">Edit</button></div></div></section>
       <section class="card"><h2>Party</h2><div class="chips">${S.roster.map((h, i) => `<button class="chip ${i === S.active ? 'on' : ''}" data-act="hero" data-i="${i}" aria-pressed="${i === S.active}">${esc(h.char.name || 'New hero')}${h.char.sidekick ? ' (sidekick)' : ''}</button>`).join('')}</div>
-        <div class="row gap wrap"><button class="primary" data-act="newChar">New hero</button><button data-act="sidekick">Add sidekick</button><button data-act="companion">Add companion</button>
+        <div class="row gap wrap"><button class="primary" data-act="newChar">New hero</button>${window.Build.sidekickClasses().length ? '<button data-act="sidekick">Add sidekick</button>' : ''}<button data-act="companion">Add companion</button>
         <button class="ghost" data-act="export">Export</button><label class="button ghost">Import<input type="file" id="importFile" accept=".json" hidden></label>
         <button class="ghost" data-act="packs">Content packs (${window.Packs.count()})</button>
         <button class="ghost danger" data-act="removeHero">Remove ${esc(c.name || 'this hero')}</button></div></section>

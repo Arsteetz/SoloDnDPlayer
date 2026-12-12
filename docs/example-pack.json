@@ -1,0 +1,50 @@
+{
+  "id": "my-homebrew",
+  "name": "My Homebrew",
+  "version": 1,
+  "mechanics": {
+    "emberBrand": {
+      "onHit": [
+        { "if": { "melee": true }, "cost": { "res": "Ember Brand", "once": "turn" },
+          "do": [
+            { "damage": "1d6+PB", "type": "fire" },
+            { "add": "embers", "max": 3 },
+            { "save": "con", "dc": "con", "fail": [{ "condition": "frightened" }] }
+          ] }
+      ],
+      "onDamaged": [
+        { "if": { "damageType": "cold", "flag": { "embers": 1 } }, "do": [{ "reduce": "$embers" }, { "set": "embers", "to": 0 }] }
+      ],
+      "onRest": [{ "set": "embers", "to": 0 }]
+    },
+    "stubborn": {
+      "onFail": [
+        { "if": { "kind": "save", "ability": ["wis", "cha"], "missBy": 4 }, "cost": { "res": "Stubborn" }, "do": [{ "bonus": "1d4" }] }
+      ],
+      "onDropToZero": [
+        { "if": { "on": "Last Embers" }, "do": [{ "stayAt": 1 }, { "switch": "Last Embers", "on": false }] }
+      ]
+    }
+  },
+  "feats": {
+    "Ember Brand": {
+      "cat": "origin",
+      "text": "Once per turn when you hit with a melee attack, spend a use: +1d6 + Proficiency Bonus Fire damage, and the target makes a CON save or is Frightened. Each brand also takes 1 off the next Cold damage you take (up to 3).",
+      "uses": "pb", "recharge": "long", "hook": "emberBrand"
+    },
+    "Stubborn": {
+      "cat": "general",
+      "text": "When you fail a WIS or CHA save by 4 or less, spend a use to add 1d4. While Last Embers is on, you drop to 1 HP instead of 0, once.",
+      "uses": 2, "recharge": "short", "hook": "stubborn"
+    }
+  },
+  "species": {
+    "Cinderkin": {
+      "speed": 30, "size": "Medium", "senses": "Darkvision 60ft",
+      "traits": [
+        { "name": "Warm Blooded", "text": "Resistance to Cold damage.", "fx": [{ "type": "resist", "value": ["cold"] }] },
+        { "name": "Last Embers", "text": "Bonus Action, once per Long Rest: switch it on. The next time you would drop to 0 HP you drop to 1 instead.", "uses": 1, "recharge": "long", "act": "bonus", "toggle": { "endsOn": "rest", "fx": [] } }
+      ]
+    }
+  }
+}

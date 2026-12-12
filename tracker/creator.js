@@ -254,7 +254,7 @@
   function sidekickRender() {
     const q = (sk.q || '').toLowerCase(), xs = B.sidekickCreatures(sk.cls).filter(M => !q || M.name.toLowerCase().includes(q) || M.type.toLowerCase().includes(q));
     $('dlgBody').innerHTML = `<div data-sidekick><h2>Add a sidekick</h2>
-      <p class="muted small">A creature of Challenge Rating 1/2 or lower joins you and takes levels in a sidekick class. An Expert or Spellcaster must speak a language.</p>
+      <p class="muted small">A creature joins you and takes levels in a sidekick class. ${esc(B.sidekickRule(sk.cls).text || '')}</p>
       <label>Class<select data-ch="skCls">${B.sidekickClasses().map(c => `<option ${sk.cls === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
       <div class="grid2"><label>Level<input type="number" min="1" max="20" value="${sk.level}" data-in="skLevel"></label><label>Name<input value="${esc(sk.name)}" placeholder="(the creature's)" data-in="skName"></label></div>
       <input placeholder="Search creatures" value="${esc(sk.q || '')}" data-in="skQ" id="skQ" aria-label="Search creatures">
