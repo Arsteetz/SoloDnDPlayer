@@ -88,7 +88,7 @@
     { name: "Hunter's Mark", appliesTo: 'any', limit: 'none', ask: 'Is the target marked?',
       options: [{ label: '+1d6 Force damage', dice: '1d6' }] },
     { name: 'Divine Smite', appliesTo: 'melee', limit: 'turn', ask: "Spend a spell slot to smite (a Bonus Action)? The slot is marked for you, or your free Paladin's Smite cast is used first. +1d8 against a Fiend or Undead.",
-      options: [1, 2, 3, 4, 5].map(n => ({ label: `Level ${n} slot: +${n + 1}d8`, dice: `${n + 1}d8`, slot: n })) },
+      options: [1, 2, 3, 4, 5].map(n => ({ label: `Level ${n} slot: +${n + 1}d8`, dice: `${n + 1}d8`, slot: n, type: 'radiant' })) },
   ];
 
   // On-hit features the desktop engine resolves in its own combat code (found by their hook name on the sheet's profile).
@@ -109,7 +109,7 @@
   // Riders that can trigger on a hit with this weapon right now.
   // w: a sheet weapon, or { spell: true } for a spell's damage.
   const ridersFor = (riders, w) => { const kind = w.spell ? 'spell' : weaponKind(w);
-    return (riders || []).filter(r => !r.used && !(r.pool && (r.spent || 0) >= r.pool) && (r.appliesTo === 'all' || r.appliesTo === kind || (r.appliesTo === 'any' && kind !== 'spell'))); };
+    return (riders || []).filter(r => !r.used && !(r.pool && (r.spent || 0) >= r.pool) && (r.appliesTo === 'all' || r.appliesTo === kind || (r.appliesTo === 'any' && kind !== 'spell')) && (!r.weapon || r.weapon === w.name)); };
 
   // Spend the chosen riders: anything limited is marked used until its reset.
   function spendRiders(riders, picks) {
@@ -127,8 +127,8 @@
   function damageParts(c, w, picks, wp) {
     const m = wp ? wp.dmgBonus + (Number(w.dmgBonus) || 0) : damageMod(c, w);
     const parts = [{ label: w.name, dice: resolveDice((wp && wp.dmgDice) || w.dmgDice || '1d4', c) + (m ? sign(m) : '') }];
-    for (const x of (wp && wp.extraDamage) || []) parts.push({ label: x.from || 'extra', dice: resolveDice(x.dice, c) });
-    for (const p of picks) if (p.dice) parts.push({ label: p.name, dice: resolveDice(p.dice, c) });
+    for (const x of (wp && wp.extraDamage) || []) parts.push({ label: x.from || 'extra', dice: resolveDice(x.dice, c), type: x.type });
+    for (const p of picks) if (p.dice) parts.push({ label: p.name, dice: resolveDice(p.dice, c), type: p.type });
     return parts;
   }
 
@@ -175,7 +175,65 @@
     return { id: uid, key: mon.key, name: name || mon.name, hp: mon.hp, maxHp: mon.hp, ac: mon.ac, notes: '' };
   }
 
+  // Damage after Resistance, Immunity and Vulnerability, part by part. def: { resist, immune, vuln } lists of damage types.
+  // Resistance and Vulnerability to the same type cancel out.
+  function adjustDamage(def, parts) {
+    const has = (k, t) => [].concat(def[k] || []).some(x => { x = String(x).toLowerCase(); return x === t || x === 'all'; }), notes = [];
+    const out = parts.map(x => {
+      const t = String(x.type || '').toLowerCase(); let a = Math.max(0, Math.floor(+x.amount || 0)); const was = a;
+      if (t && a) {
+        const r = has('resist', t), v = has('vuln', t);
+        if (has('immune', t)) { a = 0; notes.push(`immune to ${t} (${was} → 0)`); }
+        else if (r && !v) { a = Math.floor(a / 2); notes.push(`resists ${t} (${was} → ${a})`); }
+        else if (v && !r) { a *= 2; notes.push(`vulnerable to ${t} (${was} → ${a})`); }
+      }
+      return Object.assign({}, x, { type: t, amount: a });
+    });
+    return { parts: out, total: out.reduce((n, x) => n + x.amount, 0), notes };
+  }
+  // Does this creature resist, ignore or fear any of these damage types? (then the total is asked per type)
+  const caresAbout = (def, types) => types.some(t => ['resist', 'immune', 'vuln'].some(k => [].concat(def[k] || []).some(x => String(x).toLowerCase() === String(t).toLowerCase() || x === 'all')));
+
+  // ---------- monsters ----------
+  // The damage a stat-block action deals: the parts without a condition, plus the conditional ones you ticked (o.extra: indexes);
+  // o.alt swaps the first plain part for the alternative ("or 4d6 + 4 if it had Advantage", "2d4, or 1d4 if Bloodied").
+  function foeDamage(a, o = {}) {
+    const dm = (a.damage || []).map((d, i) => Object.assign({ i }, d)), base = dm.filter(d => !d.if), alt = dm.filter(d => d.if && d.alt);
+    let out = base.slice();
+    if (o.alt && alt.length) out = alt.concat(base.slice(1));
+    return out.concat(dm.filter(d => d.if && !d.alt && (o.extra || []).includes(d.i)));
+  }
+  const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+  // A Multiattack as a list of action indexes, in order ("one Claws attack and one Tail attack" -> [Claws, Tail]); -1 = any attack.
+  // Only the first option counts ("..., or it makes two Hurl Flame attacks" is offered as a swap in the dialog).
+  function multiattack(m) {
+    const acts = m.actions || [], ma = acts.find(a => a.name === 'Multiattack'); if (!ma) return [];
+    const main = String(ma.text).split(/,? or (?:it|the \w+) (?:makes|uses)\b/i)[0];
+    const plan = [], names = acts.map((a, i) => [a.name, i]).filter(([n]) => n !== 'Multiattack').sort((x, y) => y[0].length - x[0].length);
+    let rest = main;
+    for (const [n, i] of names) {
+      const re = new RegExp(`\\b(one|two|three|four|five|six|\\d+|uses(?: either)?)\\s+(?:(?:of its|\\w+ )\\s*)?${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi');
+      rest = rest.replace(re, (all, k, at) => { const c = NUM[k.toLowerCase()] || +k || 1; for (let j = 0; j < c; j++) plan.push([at, i]); return ' '.repeat(all.length); });
+    }
+    plan.sort((x, y) => x[0] - y[0]).splice(0, plan.length, ...plan.map(x => x[1]));
+    if (!plan.length) { const k = (/(one|two|three|four|five|six|\d+) attacks/i.exec(main) || [])[1]; const c = (k && (NUM[k.toLowerCase()] || +k)) || ma.count || 0; for (let j = 0; j < c; j++) plan.push(-1); }
+    return plan;
+  }
+  // How many uses a limited entry has, and when they come back: { n, per: 'day'|'rest'|'recharge', min }.
+  function foeLimit(a) {
+    if (a.recharge != null && !/rest/i.test(a.tag || '')) return { n: 1, per: 'recharge', min: +a.recharge };
+    if (/Recharge after a Short or Long Rest/i.test(a.tag || '')) return { n: 1, per: 'rest' };
+    const d = a.perDay || +((/(\d+)\/Day/i.exec(a.tag || '') || [])[1]); return d ? { n: d, per: 'day' } : null;
+  }
+  const legendaryCost = a => +((/Costs (\d+) Actions/i.exec(`${a.name} ${a.text}`) || [])[1]) || 1;
+  // "1/Day Each: Fireball, Fly" groups in a Spellcasting text: [{ label, n, spells }].
+  function castGroups(text) {
+    const out = []; String(text || '').replace(/(At Will|(\d+)\/Day(?: Each)?):\s*([^]*?)(?=\s*(?:At Will|\d+\/Day)|$)/gi, (m, label, n, list) => { out.push({ label, n: +n || 0, spells: list.replace(/\.$/, '').split(/,\s*/).filter(Boolean) }); return m; });
+    return out;
+  }
+
   root.Tracker = { ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
-    resetRiders, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy };
+    resetRiders, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
+    adjustDamage, caresAbout, foeDamage, multiattack, foeLimit, legendaryCost, castGroups };
 })(typeof window !== 'undefined' ? window : globalThis);

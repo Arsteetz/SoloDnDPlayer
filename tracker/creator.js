@@ -262,15 +262,45 @@
       <div class="row end"><button class="ghost" data-c="cancel">Cancel</button></div></div>`;
   }
 
+  // What a sidekick is asked when it joins or levels up: new choices, Ability Score Improvements (+1 and +1, or the same twice for +2),
+  // skills (at creation) and Expertise. sk.ans holds the answers; have: the skills it already has.
+  function asksHtml(a, have, stats) {
+    const ans = sk.ans, chk = (k, list, n) => `<fieldset><legend>${k === 'skills' ? 'Skills' : 'Expertise'}: pick ${n} (${ans[k].length} picked)</legend><div class="chips">${list.map(s => `<button class="chip ${ans[k].includes(s) ? 'on' : ''}" data-c="skAns" data-k="${k}" data-v="${s}" ${!ans[k].includes(s) && ans[k].length >= n ? 'disabled' : ''}>${esc(T.SKILL_NAMES[s] || s)}</button>`).join('')}</div></fieldset>`;
+    return a.choices.map(f => `<label>${esc(f.name)}<select data-ch="skChoice" data-f="${esc(f.name)}">${f.choices.map(o => `<option ${sk.picks[f.name] === o.name ? 'selected' : ''} title="${esc(o.text || '')}">${esc(o.name)}</option>`).join('')}</select></label>`).join('')
+      + Array.from({ length: a.asi }, (_, i) => `<fieldset><legend>Ability Score Improvement${a.asi > 1 ? ` ${i + 1}` : ''}: +1 and +1 (the same one twice for +2)</legend><div class="row gap">${[0, 1].map(j => `<select data-ch="skAsi" data-i="${i * 2 + j}"><option value="">—</option>${T.ABILS.map(x => `<option value="${x}" ${ans.asi[i * 2 + j] === x ? 'selected' : ''}>${x.toUpperCase()} ${stats ? stats[x] : ''}</option>`).join('')}</select>`).join('')}</div></fieldset>`).join('')
+      + (a.skills ? chk('skills', a.skillOptions.filter(s => !have[s]), a.skills) : '')
+      + (a.expertise ? chk('expertise', Object.keys(Object.assign({}, have, Object.fromEntries(ans.skills.map(s => [s, 1])))).filter(s => !(sk.exp || {})[s]), a.expertise) : '');
+  }
+  const answers = () => ({ picks: sk.picks, skills: sk.ans.skills, expertise: sk.ans.expertise, asi: sk.ans.asi.filter(Boolean).reduce((o, x) => Object.assign(o, { [x]: (o[x] || 0) + 1 }), {}) });
+  // After the creature is picked: its asks (if any), then the sheet.
+  function sidekickFinish() {
+    const M = E.MONSTERS[sk.key], a = B.sidekickAsks(sk.cls, 0, +sk.level || 1), probe = B.sidekick(sk.key, Object.assign({}, sk, { picks: {} }));
+    if (!a.choices.length && !a.asi && !a.skills && !a.expertise) return done();
+    $('dlgBody').innerHTML = `<div data-sidekick><h2>${esc(sk.name || M.name)}: ${esc(sk.cls)} ${esc(sk.level)}</h2>${asksHtml(a, probe.skills, probe.stats)}
+      <div class="row end gap"><button class="ghost" data-c="skBack">Back</button><button class="primary" data-c="skDone">Add sidekick</button></div></div>`;
+    function done() { const sheet = B.sidekick(sk.key, Object.assign({}, sk, answers())); $('dlg').close(); sk.onDone(sheet, sheet.sidekick.riders || []); }
+    sk.done = done;
+  }
+  function sidekickLevelRender() {
+    const c = sk.c, a = B.sidekickAsks(c.className, +c.level, +c.level + 1);
+    if (!a.choices.length && !a.asi && !a.expertise) return sk.finish();
+    $('dlgBody').innerHTML = `<div data-sidekick><h2>${esc(c.name)}: level ${+c.level + 1}</h2>${asksHtml(a, c.skills || {}, c.stats)}
+      <div class="row end gap"><button class="ghost" data-c="cancel">Cancel</button><button class="primary" data-c="skLevel">Level up</button></div></div>`;
+  }
+
   document.addEventListener('click', ev => {
     const el = ev.target.closest('[data-c]'); if (!el || el.disabled) return;
     if (el.closest('[data-creator]')) return click(el);
     if (el.closest('[data-sidekick]')) {
       if (el.dataset.c === 'cancel') return $('dlg').close();
-      if (el.dataset.c === 'skPick') { B.sidekickChoices(sk.cls, sk.level).forEach(f => { sk.picks[f.name] = sk.picks[f.name] || f.choices[0].name; }); const sheet = B.sidekick(el.dataset.v, sk); $('dlg').close(); sk.onDone(sheet, []); }
+      if (el.dataset.c === 'skPick') { sk.key = el.dataset.v; B.sidekickChoices(sk.cls, sk.level).forEach(f => { sk.picks[f.name] = sk.picks[f.name] || f.choices[0].name; }); return sidekickFinish(); }
+      if (el.dataset.c === 'skBack') return sidekickRender();
+      if (el.dataset.c === 'skDone') return sk.done();
+      if (el.dataset.c === 'skAns') { const k = el.dataset.k, v = el.dataset.v; sk.ans[k] = sk.ans[k].includes(v) ? sk.ans[k].filter(x => x !== v) : sk.ans[k].concat(v); return sk.c ? sidekickLevelRender() : sidekickFinish(); }
+      if (el.dataset.c === 'skLevel') { B.sidekickLevel(sk.c, +sk.c.level + 1, answers()); $('dlg').close(); return sk.onDone(); }
     }
   });
-  document.addEventListener('change', ev => { if (ev.target.closest('[data-creator]')) change(ev.target); else if (ev.target.dataset.ch === 'skCls') { sk.cls = ev.target.value; sk.picks = {}; sidekickRender(); } else if (ev.target.dataset.ch === 'skChoice') sk.picks[ev.target.dataset.f] = ev.target.value; });
+  document.addEventListener('change', ev => { if (ev.target.closest('[data-creator]')) change(ev.target); else if (ev.target.dataset.ch === 'skCls') { sk.cls = ev.target.value; sk.picks = {}; sidekickRender(); } else if (ev.target.dataset.ch === 'skChoice') sk.picks[ev.target.dataset.f] = ev.target.value; else if (ev.target.dataset.ch === 'skAsi') sk.ans.asi[+ev.target.dataset.i] = ev.target.value; });
   document.addEventListener('input', ev => {
     const k = ev.target.dataset.in; if (!k) return;
     if (k === 'name') b().name = ev.target.value;
@@ -289,6 +319,13 @@
     levelUp: (c, onDone) => { const nb = again(c); nb.level = Math.min(20, +c.level + 1); start({ b: nb, prev: c, title: 'Level up', done: 'Level up', onDone }); },
     // Change the cantrips and prepared spells only.
     spells: (c, onDone) => start({ b: c.sidekick ? Object.assign(fresh(), { cls: c.className, level: +c.level }, c.picked || {}) : again(c), prev: c, only: ['spells'], title: 'Spells', done: 'Save spells', onDone }),
-    sidekick: (level, onDone) => { sk = { cls: B.sidekickClasses()[0], level: level || 1, name: '', q: '', picks: {}, onDone }; sidekickRender(); $('dlg').showModal(); $('dlg').scrollTop = 0; },
+    sidekick: (level, onDone) => { sk = { cls: B.sidekickClasses()[0], level: level || 1, name: '', q: '', picks: {}, ans: { asi: [], skills: [], expertise: [] }, onDone }; sidekickRender(); $('dlg').showModal(); $('dlg').scrollTop = 0; },
+    // A sidekick's next level: its new choices, ASI and Expertise (nothing to ask: it levels up at once).
+    sidekickLevelUp: (c, onDone) => {
+      sk = { c, picks: {}, exp: c.expertise || {}, ans: { asi: [], skills: [], expertise: [] }, onDone, finish: () => { B.sidekickLevel(c, +c.level + 1, answers()); onDone(); } };
+      const a = B.sidekickAsks(c.className, +c.level, +c.level + 1); a.choices.forEach(f => { sk.picks[f.name] = f.choices[0].name; });
+      if (!a.choices.length && !a.asi && !a.expertise) return sk.finish();
+      sidekickLevelRender(); $('dlg').showModal(); $('dlg').scrollTop = 0;
+    },
   };
 })();

@@ -80,11 +80,13 @@
   // Damage coming in: reactions and reductions, then what keeps you up at 0 HP. parts: [{ amount, type }].
   // Returns { total, notes } and applies it (temp HP first).
   function takeDamage(c, p, env, parts, ctx = {}) {
-    const h = host(c, p, env), r = F.rules.onDamaged(h, parts.map(x => ({ amount: +x.amount || 0, type: String(x.type || '').toLowerCase() })), ctx);
+    // Resistance, Immunity and Vulnerability first (the profile's and the sheet's own, e.g. a sidekick's stat block), then reactions
+    const adj = T.adjustDamage({ resist: [].concat(p.resist || [], c.resist || []), immune: [].concat(p.immune || [], c.immune || []), vuln: c.vuln || [] }, parts);
+    const h = host(c, p, env), r = F.rules.onDamaged(h, adj.parts, ctx);
     const total = r.parts.reduce((s, x) => s + x.amount, 0), was = +c.hp;
     T.applyDamage(c, total);
     if (was > 0 && +c.hp === 0) { const keep = F.rules.onDropToZero(h, { killed: ctx.killed }); if (keep > 0) { c.hp = keep; h.notes.push(`Still up with ${keep} HP.`); } }
-    return { total, notes: r.notes.concat(h.notes) };
+    return { total, notes: adj.notes.map(n => `${c.name || 'Hero'} ${n}`).concat(r.notes, h.notes) };
   }
   const run = (fn, c, p, env, ...a) => { const h = host(c, p, env), out = fn(h, ...a) || []; return h.notes.concat(out); };
   root.TrackerHost = { host, targetOf, onHit, onD20, takeDamage, RIDER_HOOKS,

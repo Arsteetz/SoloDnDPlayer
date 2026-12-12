@@ -137,3 +137,21 @@ console.log('class audit tests passed');
   assert.equal(B.derive({ ...el, species: 'Dragonborn', picks: { 'Draconic Ancestry': 'Red' } }).trackers.find(t => t.name === 'Breath Weapon').max, 3);
 }
 console.log('species and feat audit tests passed');
+
+// Monsters and sidekicks audit: conditional damage as a rider, stat block defenses on the sheet, and what a sidekick class asks.
+{
+  const M = globalThis.SRDEngine.MONSTERS, key = n => Object.keys(M).find(k => M[k].name === n);
+  const gw = B.sidekick(key('Goblin Warrior'), { any: true, cls: 'Companion', level: 1 });
+  assert.equal(gw.weapons[0].dmgDice, '1d6'); assert.equal(gw.sidekick.riders[0].weapon, 'Scimitar'); assert.equal(gw.sidekick.riders[0].options[0].dice, '1d4');
+  assert.equal(T.ridersFor(gw.sidekick.riders, gw.weapons[1]).length, 1, 'the Shortbow rider only'); assert.equal(T.ridersFor(gw.sidekick.riders, gw.weapons[1])[0].weapon, 'Shortbow');
+  const sk = B.sidekick(key('Skeleton'), { any: true, cls: 'Companion', level: 1 });
+  assert.deepEqual([sk.immune, sk.vuln, sk.condImmune], [['poison'], ['bludgeoning'], ['exhaustion', 'poisoned']]);
+  globalThis.SRDEngine.content.register({ id: 'test3', name: 'Test 3', version: 1, classes: { 'Helper Two': { sidekick: true, hitDie: 8, saves: [], asi: [4, 8], skillChoices: { count: 2, options: ['stealth', 'insight'] },
+    features: [{ name: 'Expertise', level: 3, expertise: { 3: 2, 15: 4 }, text: 'Two skills.' }, { name: 'Sharp', level: 6, text: 'Pick.', choices: [{ name: 'Wisdom', fx: [{ type: 'saveProf', target: ['wis'] }] }] }] } } });
+  const a0 = B.sidekickAsks('Helper Two', 0, 5); assert.deepEqual([a0.asi, a0.skills, a0.expertise, a0.choices.length], [1, 2, 2, 0]);
+  const a6 = B.sidekickAsks('Helper Two', 5, 6); assert.deepEqual([a6.asi, a6.skills, a6.expertise, a6.choices.map(f => f.name)], [0, 0, 0, ['Sharp']]);
+  const hp = B.sidekick(key('Guard'), { cls: 'Helper Two', level: 5, asi: { dex: 2 }, skills: ['stealth'], expertise: ['stealth'] });
+  assert.equal(hp.stats.dex, M[key('Guard')].abilities.dex + 2); assert.ok(hp.skills.stealth && hp.expertise.stealth);
+  B.sidekickLevel(hp, 6, { picks: { Sharp: 'Wisdom' } }); assert.equal(hp.level, '6'); assert.ok(F.derive(hp).saveProf.includes('wis'));
+}
+console.log('monster and sidekick audit tests passed');

@@ -361,35 +361,55 @@
     const skills = {}, expertise = {};
     Object.entries(M.skills || {}).forEach(([k, v]) => { const s = k === 'sleight of hand' ? 'sleight' : k === 'animal handling' ? 'animal' : k; if (!T.SKILLS[s]) return; skills[s] = true; if (v >= md(T.SKILLS[s]) + 2 * pb0) expertise[s] = true; });
     // which ability an attack uses: its bonus less the creature's Proficiency Bonus
+    // a part that only counts sometimes ("plus 1d4 if it had Advantage", "or 1d4 if Bloodied") is a rider, not part of every hit
+    const riders = [];
     const weapons = (M.actions || []).filter(a => a.toHit != null && a.damage && a.damage.length).map(a => {
       const want = a.toHit - pb0, order = a.kind === 'ranged' ? ['dex', 'str'] : ['str', 'dex'];
       const ability = order.concat(T.ABILS).find(k => md(k) === want) || order[0];
-      const [d0, ...rest] = a.damage, m = /^([^+-]+)([+-]\d+)?$/.exec(d0.dice.replace(/\s+/g, '')) || [0, d0.dice, 0];
+      a.damage.filter(d => d.if && !d.alt).forEach(d => riders.push({ name: a.name, weapon: a.name, appliesTo: 'all', limit: 'none', ask: `Only if ${d.if}.`, options: [{ label: `+${d.dice} ${d.type}`, dice: d.dice.replace(/\s+/g, ''), type: d.type }] }));
+      const [d0, ...rest] = a.damage.filter(d => !d.if), m = /^([^+-]+)([+-]\d+)?$/.exec(d0.dice.replace(/\s+/g, '')) || [0, d0.dice, 0];
       return { id: uid(), name: a.name, ability, isProf: true, atkBonus: want - md(ability), dmgBonus: (+m[2] || 0) - md(ability),
         dmgDice: [m[1]].concat(rest.map(x => x.dice.replace(/\s+/g, ''))).join('+'), dmgType: d0.type + (rest.length ? ` + ${rest.map(x => x.type).join(', ')}` : ''), range: a.kind === 'ranged' ? 'ranged' : 'melee' };
     });
     const line = (xs, label) => (xs || []).length ? `${label}: ${xs.map(x => `${x.name}. ${x.text || ''}`.trim()).join(' ')}` : '';
-    const feature = x => ({ id: uid(), name: x.name, max: 0, used: 0, recharge: null, desc: x.text || '', source: M.name });
+    // N/Day and "Recharge after a Short or Long Rest" entries get uses; Recharge 5-6 gets one use you tick back on a d6
+    const feature = x => { const l = T.foeLimit ? T.foeLimit(x) : null;
+      return { id: uid(), name: x.name, max: l ? l.n : 0, used: 0, recharge: !l ? null : l.per === 'day' ? 'long' : l.per === 'rest' ? 'short' : null, desc: (l && l.per === 'recharge' ? `Recharge ${l.min}–6: roll a d6 at the start of its turn. ` : '') + (x.text || ''), source: M.name }; };
+    const caster = !o.any && (CLASSES[o.cls] || {}).caster, ma = (M.actions || []).find(a => a.name === 'Multiattack');
     const hp = M.hp + (L - 1) * Math.max(1, hd[2] / 2 + 1 + md('con'));
     const sheet = {
-      version: 3, sidekick: { key, creature: M.name }, name: o.name || M.name, className: o.cls, subClass: '', race: M.name, bg: '', level: String(L),
+      version: 3, sidekick: { key, creature: M.name, riders, multi: ma ? (T.multiattack ? T.multiattack(M).length : 0) || ma.count || 0 : 0 }, name: o.name || M.name, className: o.cls, subClass: '', race: M.name, bg: '', level: String(L),
       stats: ab, saves: Object.fromEntries(Object.keys(M.saves || {}).map(a => [a, true])), skills, expertise,
       ac: String(M.ac), speed: Object.entries(M.speed || {}).map(([k, v]) => k === 'walk' ? `${v}ft` : `${k} ${v}ft`).join(', '), senses: M.senses || '', hitDice: `d${hd[2]}`,
       hp: String(hp), maxHp: String(hp), tempHp: '0', weapons, spells: [], inventory: [], currency: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 },
-      trackers: [].concat(M.traits || [], (M.actions || []).filter(a => a.toHit == null), M.bonusActions || [], M.reactions || []).map(feature),
+      trackers: [].concat(M.traits || [], (M.actions || []).filter(a => a.toHit == null), M.bonusActions || [], M.reactions || []).filter(x => !(caster && /^Spellcasting/.test(x.name))).map(feature),
+      resist: (M.resist || []).slice(), immune: (M.immune || []).slice(), vuln: (M.vuln || []).slice(), condImmune: (M.conditionImmune || []).map(x => String(x).toLowerCase()),
       spellSlots: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => [n, { max: 0, used: 0 }])), spellAbility: '',
       notes: [o.any ? `${o.cls}: the ${M.name} stat block (${M.size} ${M.type}, CR ${M.cr}).` : `Sidekick: ${o.cls}, built on the ${M.name} stat block (${M.size} ${M.type}, CR ${M.cr}).`, M.languages && `Languages: ${M.languages}.`, M.gear && `Gear: ${M.gear}.`,
-        line([].concat(M.resist || []).map(x => ({ name: 'Resist', text: x })), ''), !o.any && !(CLASSES[o.cls] || {}).sidekick && 'Add the sidekick class features for its level under Edit (Uses) or here.'].filter(Boolean).join('\n'),
+        !o.any && !(CLASSES[o.cls] || {}).sidekick && 'Add the sidekick class features for its level under Edit (Uses) or here.'].filter(Boolean).join('\n'),
       deathSaves: { successes: 0, failures: 0 }, conditions: {}, choices: Object.assign({}, o.picks),
     };
-    sidekickClassBits(sheet); return sheet;
+    sidekickClassBits(sheet); sidekickApply(sheet, o); return sheet;
   }
-  // A sidekick's level-up: more Hit Points only (its class features are typed in by hand).
-  function sidekickLevel(c, L) {
+  // What a sidekick asks between two levels (from 0: at creation): new choices, Ability Score Improvements, skills, Expertise.
+  function sidekickAsks(cls, from, to) {
+    const K = CLASSES[cls] || {}, fs = K.sidekick ? F.classFeatures(cls) : [], inR = l => l > from && l <= to, ex = fs.find(f => f.expertise);
+    return { choices: fs.filter(f => f.choices && inR(f.level || 1)), asi: (K.asi || []).filter(inR).length, skills: from ? 0 : ((K.skillChoices || {}).count || 0),
+      skillOptions: (K.skillChoices || {}).options || [], expertise: ex ? Math.max(0, (byLevel(ex.expertise, to) || 0) - (from ? byLevel(ex.expertise, from) || 0 : 0)) : 0 };
+  }
+  // The answers: o.picks (feature -> option), o.asi (ability -> +n, max 20), o.skills and o.expertise (skill keys).
+  function sidekickApply(c, o = {}) {
+    c.choices = Object.assign(c.choices || {}, o.picks);
+    Object.entries(o.asi || {}).forEach(([a, n]) => { c.stats[a] = Math.min(20, (+c.stats[a] || 10) + (+n || 0)); });
+    (o.skills || []).forEach(k => { c.skills[k] = true; }); (o.expertise || []).forEach(k => { c.expertise[k] = true; });
+    sidekickClassBits(c);
+  }
+  // A sidekick's level-up: Hit Points and its class features (o: the answers to sidekickAsks).
+  function sidekickLevel(c, L, o) {
     const d = clampL(L) - clampL(c.level), per = Math.max(1, (parseInt(String(c.hitDice).slice(1), 10) || 8) / 2 + 1 + T.mod(c.stats.con));
-    c.maxHp = String(Math.max(1, +c.maxHp + d * per)); c.hp = String(Math.max(0, Math.min(+c.maxHp, +c.hp + d * per))); c.level = String(clampL(L)); sidekickClassBits(c);
+    c.maxHp = String(Math.max(1, +c.maxHp + d * per)); c.hp = String(Math.max(0, Math.min(+c.maxHp, +c.hp + d * per))); c.level = String(clampL(L)); sidekickApply(c, o);
   }
 
   root.Build = { wildShape, wildShapeCR, crNum, SCHOOLS, schoolList, ARRAY, PB_COST, PB_BUDGET, PRIORITY, kitsOf, STAPLES, sidekickClasses, spellRows, asiCount, casterOf, maxSpellLevel, cantripCount, preparedCount, spellList, multiOf,
-    alwaysPrepared, featuresOf, choicesOf, pointBuyCost, suggestScores, finalScores, derive, ridersFor, sidekickCreatures, sidekickChoices, sidekick, sidekickLevel };
+    alwaysPrepared, featuresOf, choicesOf, pointBuyCost, suggestScores, finalScores, derive, ridersFor, sidekickCreatures, sidekickChoices, sidekick, sidekickLevel, sidekickAsks, sidekickApply };
 })(typeof window !== 'undefined' ? window : globalThis);

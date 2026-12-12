@@ -1465,7 +1465,7 @@
     if (!fails()) return out();
     // Fixed rerolls first (they don't use up dice from others)
     if (kind === 'save' && p.hooks.indomitable && left(h, 'Indomitable') > 0) {
-      h.spend('Indomitable', 1); const n = h.d20(); const fl = clv(p, 'Fighter'), nt = total - d20 + n + fl; notes.push(`Indomitable: rerolled ${n} + ${fl}`); d20 = n; total = nt;
+      h.spend('Indomitable', 1); const n = h.d20(); const fl = p.classLevel ? p.classLevel('Fighter') : clv(p, 'Fighter'), nt = total - d20 + n + fl; notes.push(`Indomitable: rerolled ${n} + ${fl}`); d20 = n; total = nt;
     }
     if (fails() && kind === 'save' && p.hooks.disciplinedSurvivor && left(h, "Monk's Focus") > 0) { h.spend("Monk's Focus", 1); const n = h.d20(); total += n - d20; d20 = n; notes.push(`Disciplined Survivor (1 Focus): rerolled ${n}`); }
     if (fails() && kind === 'save' && p.hooks.countercharm && ['charmed', 'frightened'].includes(o.against) && h.reactionFree()) { h.useReaction(); const n = Math.max(h.d20(), h.d20()); total += n - d20; d20 = n; notes.push(`Countercharm: rerolled with Advantage → ${n}`); }
