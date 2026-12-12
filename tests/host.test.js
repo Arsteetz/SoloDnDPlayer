@@ -6,6 +6,17 @@ for (const f of ['js/data.js', 'engine/monsters.js', 'engine/spells.js', 'engine
 const B = globalThis.Build, F = globalThis.SRDEngine.features, H = globalThis.TrackerHost;
 const make = (o) => B.derive(Object.assign({ bg: 'Soldier', base: B.suggestScores(o.cls), kit: 0, name: 'T' }, o));
 
+// Spell damage bonuses keep to their spells: Agonizing Blast to Eldritch Blast, Potent Spellcasting to Cleric cantrips, Empowered Evocation to Evocation.
+{
+  const S = globalThis.SRDEngine.findSpell, bonus = (s, sp) => F.spellDamageBonusFor(F.derive(s), { spell: S(sp), level: S(sp).level });
+  const wl = make({ species: 'Human', cls: 'Warlock', level: 5, sub: 'Fiend Patron', picks: { 'Eldritch Invocations': ['Agonizing Blast', 'Pact of the Tome'] } });
+  assert.ok(bonus(wl, 'Eldritch Blast') > 0); assert.equal(bonus(wl, 'Fire Bolt'), 0, 'a Magic Initiate cantrip gets no CHA');
+  const cl = make({ species: 'Human', cls: 'Cleric', level: 7, sub: 'Life Domain', picks: { 'Blessed Strikes': 'Potent Spellcasting' } });
+  assert.ok(bonus(cl, 'Sacred Flame') > 0); assert.equal(bonus(cl, 'Fire Bolt'), 0);
+  const wz = make({ species: 'Human', cls: 'Wizard', level: 10, sub: 'Evoker' });
+  assert.ok(bonus(wz, 'Fireball') > 0); assert.equal(bonus(wz, 'Fire Bolt') > 0, true); assert.equal(bonus(wz, 'Chill Touch'), 0, 'Necromancy');
+}
+
 // Halfling Luck rerolls a natural 1 on a check.
 const hal = make({ species: 'Halfling', cls: 'Rogue', level: 1, skillsClass: ['stealth', 'acrobatics', 'perception', 'insight'] });
 let r = H.onD20(hal, F.derive(hal), { rollD20: () => ({ nat: 15, total: 15 }) }, 'check', { nat: 1, total: 4 }, { ability: 'dex' });
@@ -44,3 +55,78 @@ const dw = make({ species: 'Dwarf', cls: 'Fighter', level: 1, picks: { 'Fighting
 d = H.takeDamage(dw, F.derive(dw), { round: 1 }, [{ amount: 9, type: 'poison' }, { amount: 4, type: 'slashing' }], {}); assert.equal(d.total, 8); assert.ok(d.notes.some(n => /resists poison/.test(n)));
 dw.vuln = ['fire']; d = H.takeDamage(dw, F.derive(dw), { round: 1 }, [{ amount: 3, type: 'fire' }], {}); assert.equal(d.total, 6);
 console.log('host tests passed');
+
+// ---------- features and items fixer ----------
+const E = globalThis.SRDEngine;
+// Channel Divinity: a subclass's cdOption, cd and optionOf features are options of its button; a toggle option names its switch.
+F.SUBCLASSES['Test Domain'] = { cls: 'Cleric', features: [
+  { name: 'Test Weapon', level: 3, text: 'x', cdOption: { name: 'Test Weapon', use: { toggle: true } }, toggle: { fx: [] } },
+  { name: 'Test Blessing', level: 6, act: 'free', cd: true, text: 'x', use: { note: 'y' } },
+  { name: 'Test Wrath', level: 3, act: 'magic', optionOf: 'Channel Divinity', text: 'x', use: { save: { abil: 'str', dc: 'spell' } } },
+  { name: 'Test Rage', level: 3, text: 'x', choices: [{ name: 'Eagle', act: 'bonus', use: { action: ['dash'] }, fx: [{ type: 'speed', value: 10 }, { type: 'init', value: 2 }, { type: 'sense', value: 'Tremorsense 10ft' }], training: 'heavy' }] },
+  { name: 'Test Also', level: 3, alsoOn: 'Channel Divinity', text: 'x', addOption: { to: 'Channel Divinity', name: 'Added', use: { note: 'z' } } }] };
+const cl = make({ species: 'Human', cls: 'Cleric', level: 6 }); cl.subClass = 'Test Domain'; cl.choices = Object.assign({}, cl.choices, { 'Test Rage': 'Eagle' });
+let q = F.derive(cl);
+const cdo = F.extraOptions(q, 'Channel Divinity').map(o => o.name);
+['Test Weapon', 'Test Blessing', 'Test Wrath', 'Added'].forEach(n => assert.ok(cdo.includes(n), n));
+assert.equal(F.extraOptions(q, 'Channel Divinity').find(o => o.name === 'Test Weapon').use.toggle, 'Test Weapon');
+// a picked option's act/use is the feature's button; its fx of every type and its training reach the profile
+const rage = q.list.find(e => e.name === 'Test Rage');
+assert.equal(rage.def.act, 'bonus'); assert.deepEqual(rage.def.use.action, ['dash']);
+const q0 = F.derive(Object.assign({}, cl, { choices: Object.assign({}, cl.choices, { 'Test Rage': '' }) }));
+assert.equal(q.speed - q0.speed, 10); assert.equal(q.initBonus - q0.initBonus, 2); assert.ok(q.senses.includes('Tremorsense 10ft')); assert.ok(q.training.heavy);
+delete F.SUBCLASSES['Test Domain'];
+
+// Feats that grant a style or an invocation under their own key; the ability raised with a feat fills its "$choice" DC.
+F.addFeats({ 'Test Initiate': { style: true, text: 'x' }, 'Test Adept': { invocations: 1, text: 'x' }, 'Test Gift': { text: 'x', use: { save: { abil: 'dex', dc: '$choice' } } } }, { source: 'test' });
+const inv = Object.keys(F.INVOCATIONS)[0];
+const ft = make({ species: 'Human', cls: 'Wizard', level: 4 });
+ft.feats = [{ name: 'Test Initiate' }, { name: 'Test Adept' }, { name: 'Test Gift', choice: 'cha' }]; ft.choices = Object.assign({}, ft.choices, { 'Test Initiate': 'Archery', 'Test Adept': [inv] });
+q = F.derive(ft);
+assert.ok(q.of('toHit').some(x => x.src === 'Archery'), 'Archery from the feat');
+assert.ok(q.list.some(e => e.source === 'invocation' && e.name === inv));
+assert.equal(q.list.find(e => e.name === 'Test Gift').def.use.save.dc, 'cha');
+
+// Items: abil (+2 up to a max) and Max HP from items and effects; a class feature's abil is left to the creator
+E.ITEMS = Object.assign(E.ITEMS || {}, {
+  'test-belt': { name: 'Test Belt', type: 'wondrous', text: 'x', fx: [{ type: 'abil', target: 'con', value: 2, max: 20 }, { type: 'hp', value: 3 }], training: 'martialBow' },
+  'test-stone': { name: 'Test Stone', type: 'wondrous', text: 'x', choices: [{ name: 'Fire', mods: { resist: ['fire'] } }], attuneBy: ['Wizard'], attune: true },
+  'test-pipes': { name: 'Test Pipes', type: 'wondrous', text: 'x', options: [{ name: 'Tune', cost: 0, use: { note: 'n' } }, { name: 'Song', uses: 1, recharge: 'dawn', cast: 'Sleep' }] },
+  'test-guard': { name: 'Test Guard', type: 'shield', text: 'x', mods: { acBonus: 2 } },
+  'test-blade': { name: 'Test Blade', type: 'weapon', text: 'x', weapon: { base: 'Longsword', bonus: 1 } },
+  'test-vicious': { name: 'Test Weapon', type: 'weapon', text: 'x', weapon: { extraDamage: [{ dice: '1d6', type: 'weapon' }] } } });
+const it = make({ species: 'Human', cls: 'Fighter', level: 4, picks: { 'Fighting Style': 'Defense' } });
+it.stats = Object.assign({}, it.stats, { con: 14 }); it.inventory = [{ id: 1, name: 'Test Belt', qty: 1 }];
+q = F.derive(it);
+assert.equal(q.scores.con, 16); assert.equal(q.hpItems, 3 + 4); assert.ok(q.training.martialBow, 'item training');
+assert.equal(H.maxHp(it, q), +it.maxHp + 7);
+it.hp = +it.maxHp; H.heal(it, q, 100); assert.equal(it.hp, +it.maxHp + 7);
+it.spellFx = [{ name: 'Aid', mods: { maxHp: 5 } }, { name: 'Wings', mods: { flySpeed: 30 } }]; q = F.derive(it); assert.equal(q.hpItems, 12); assert.ok(q.senses.includes('Fly Speed 30 ft')); it.spellFx = [];
+const bar = make({ species: 'Human', cls: 'Barbarian', level: 20 }); assert.equal(F.derive(bar).scores.str, +bar.stats.str, 'Primal Champion is in the creator scores, not added again');
+// an item's choice, attuneBy, options without charges, a shield's own bonus only with a Shield, weapon.base and a generic weapon's stem
+it.inventory = [{ id: 2, name: 'Test Stone', attuned: true, choice: 'Fire' }, { id: 3, name: 'Test Pipes' }, { id: 4, name: 'Test Guard' }];
+q = F.derive(it);
+assert.ok(q.resist.includes('fire')); assert.equal(F.canAttune(it, E.ITEMS['test-stone']), 'Wizard'); assert.equal(F.canAttune(ft, E.ITEMS['test-stone']), '');
+const pipes = q.list.find(e => e.name === 'Test Pipes').def.options; assert.ok(pipes[0].free); assert.equal(pipes[1].uses, 1); assert.equal(pipes[1].use.cast, 'Sleep');
+assert.ok(!q.acWhy.some(w => /Test Guard/.test(w)), 'no Shield held'); it.shield = true; assert.ok(F.derive(it).acWhy.some(w => /Test Guard/.test(w)));
+it.inventory = [{ id: 5, name: 'Test Blade' }];
+let wp = F.weaponProfile(F.derive(it), { name: 'Test Blade', isProf: true }); assert.equal(wp.info.name, 'Longsword'); assert.equal(wp.magic, 1);
+wp = F.weaponProfile(F.derive(it), { name: 'Test Longsword', ability: 'str', dmgDice: '1d8', isProf: true }); assert.equal(wp.extraDamage.length, 1, 'generic "Test Weapon" matches "Test Longsword"');
+// a use's effect on you, uses back, a slot back
+const wz = make({ species: 'Human', cls: 'Wizard', level: 5 }); wz.spellSlots[3].used = 1; wz.spellSlots[1].used = 1;
+wz.trackers.push({ id: 9, name: 'Test Pool', max: 3, used: 3 });
+const notes = H.useExtras(wz, { self: { name: 'Flying', mods: { flySpeed: 30 }, rounds: 600 }, restore: { res: 'Test Pool', n: 2 }, slotBack: 3 }, { round: 4 });
+assert.equal(wz.spellFx[0].until, 604); assert.equal(wz.trackers.find(t => t.name === 'Test Pool').used, 1); assert.equal(wz.spellSlots[3].used, 0); assert.equal(notes.length, 3);
+// ignoreResist
+F.addFeats({ 'Test Adept2': { text: 'x', fx: [{ type: 'ignoreResist', value: ['Fire'] }] } }, { source: 'test' }); wz.feats = [{ name: 'Test Adept2' }];
+assert.deepEqual(F.derive(wz).ignoreResist, ['fire']);
+console.log('features and items tests passed');
+
+// ---- Monsters and companions fixes: hook damage goes through the enemy's defenses (env.damageFoe), your own rolls (env.roll) ----
+{
+  const c = make({ species: 'Human', cls: 'Fighter', level: 1, picks: { 'Fighting Style': 'Defense' } }), foe = { id: 7, name: 'Ogre', hp: 30, maxHp: 30 }, seen = [];
+  const h = H.host(c, F.derive(c), { enemies: [foe], damageFoe: (e, parts) => { seen.push(parts[0]); e.hp -= 2; return { total: 2, notes: ['resists fire'] }; }, roll: () => ({ total: 9, text: '9' }) });
+  h.dmg({ id: 7 }, 5, 'Fire', 'Test'); assert.deepEqual(seen, [{ amount: 5, type: 'fire' }]); assert.equal(foe.hp, 28); assert.ok(/resists fire/.test(h.notes[0]));
+  assert.equal(h.roll('1d8').total, 9);
+}
+console.log('monster and companion fix tests passed');

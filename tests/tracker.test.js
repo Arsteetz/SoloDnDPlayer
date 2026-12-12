@@ -2,6 +2,7 @@
 const assert = require('assert');
 require('../tracker/logic.js');
 require('../engine/monsters.js');
+require('../engine/spells.js');
 const T = globalThis.Tracker;
 const c = { level: '5', stats: { str: 17, dex: 10, con: 14, int: 8, wis: 12, cha: 15 }, saves: { str: true }, skills: { athletics: true }, expertise: {} };
 const sword = { name: 'Longsword', ability: 'str', dmgDice: '1d8', isProf: true, range: 'melee' };
@@ -21,8 +22,10 @@ const charger = riders[0];
 assert.ok(T.ridersFor(riders, sword).includes(charger)); assert.ok(!T.ridersFor(riders, bow).includes(charger));
 assert.deepEqual(T.damageParts(c, sword, [{ id: 1, name: 'Charger', ...charger.options[0] }]).map(p => p.dice), ['1d8+3', '1d8']);
 assert.equal(T.damageParts(c, sword, [{ id: 1, name: 'Charger', ...charger.options[1] }]).length, 1);
-T.spendRiders(riders, [{ id: 1 }, { id: 4 }]);
-assert.ok(charger.used); assert.ok(!riders[3].used, "Hunter's Mark has no limit");
+const always = { id: 99, limit: 'none', used: false }; riders.push(always);
+T.spendRiders(riders, [{ id: 1 }, { id: 99 }]);
+assert.ok(charger.used); assert.ok(!always.used, 'a rider with no limit stays');
+assert.ok(!T.RIDER_PRESETS.some(r => r.name === "Hunter's Mark"), "Hunter's Mark comes from casting the spell");
 assert.ok(!T.ridersFor(riders, sword).includes(charger));
 T.resetRiders(riders, 'turn'); assert.ok(!charger.used);
 const perRest = { id: 9, limit: 'long', used: true }; T.resetRiders([perRest], 'short'); assert.ok(perRest.used); T.resetRiders([perRest], 'long'); assert.ok(!perRest.used);
@@ -66,4 +69,45 @@ assert.ok(!T.ridersFor([surge], { spell: true }).length, 'pool empty'); T.resetR
   assert.equal(T.legendaryCost({ name: 'Wing', text: '(Costs 2 Actions) The dragon beats its wings.' }), 2);
   assert.deepEqual(T.castGroups(red.actions.find(a => a.name === 'Spellcasting').text).map(g => [g.label, g.n, g.spells.length]), [['At Will', 0, 3], ['1/Day', 1, 1]]);
 }
+// A spell as cast: the option picked fills '$choice', an "A/B" damage type is a choice, effect values keyed by slot, the summon count.
+{
+  const S = globalThis.SRDEngine.findSpell;
+  assert.deepEqual(T.choiceOf(S('Chromatic Orb')).options.slice(0, 2), ['Acid', 'Cold']);
+  assert.equal(T.castDef(S('Chromatic Orb'), 'Fire', 1).damage[0].type, 'Fire');
+  assert.equal(T.castDef(S('Spirit Guardians'), 'Necrotic', 3).damage[0].type, 'Necrotic');
+  assert.equal(T.castDef(S('Sorcerous Burst'), '', 0).damage[0].type, 'Acid/Cold/Fire/Lightning/Poison/Psychic/Thunder', 'no pick: the options');
+  assert.deepEqual(T.castDef(S('Protection from Energy'), 'Fire', 3).effect.mods.resist, ['Fire']);
+  assert.deepEqual(T.castDef(S('Enhance Ability'), 'dex', 2).effect.mods.advChecks, ['dex']);
+  const mw = s => T.castDef(S('Magic Weapon'), '', s).effect.mods.attackBonus; assert.deepEqual([mw(2), mw(4), mw(6), mw(9)], [1, 2, 3, 3]);
+  assert.equal(T.castDef(S('Aid'), '', 4).effect.mods.maxHp, 15);
+  assert.equal(T.castDef(S('Heroism'), '', 1, 3).effect.mods.tempHpEachTurn, 3, 'mod: the caster\'s');
+  const hex = T.castDef(S('Hex'), 'wis', 1); assert.equal(hex.effect.mods.checkDis, 'wis'); assert.equal(hex.onHit.dice, '1d6'); assert.equal(hex.damage.length, 0, 'no damage on the cast');
+  assert.equal(S("Hunter's Mark").onHit.diceIf['Foe Slayer'], '1d10');
+  assert.equal(T.castDef(S('Animate Dead'), '', 5).summon.count, 5); assert.equal(T.castDef(S('Find Familiar'), '', 1).summon.count, 1);
+  assert.ok(!S('Find Steed').heal, 'Find Steed heals no one'); assert.equal(S('Polymorph').shape.type, 'Beast');
+  assert.equal(T.castDef(S('Fireball'), '', 5), S('Fireball'), 'nothing to fill: the same entry');
+}
 console.log('tracker tests passed');
+
+// ---- Monsters and companions fixes: Multiattack counts, spell lists, references, extra damage, Parry, monster spell DC ----
+{
+  const M = globalThis.SRDEngine.MONSTERS, named = n => Object.values(M).find(m => m.name === n);
+  const tq = named('Tarrasque'); assert.deepEqual(T.multiattack(tq).map(i => i < 0 ? '*' : tq.actions[i].name), ['Bite', '*', '*', '*']);
+  const fake = { actions: [{ name: 'Multiattack', text: 'Makes two attacks, using Slam or Bolt in any combination, and uses Howl.' }, { name: 'Slam', toHit: 4 }, { name: 'Bolt', toHit: 4 }, { name: 'Howl', save: { abil: 'wis', dc: 12 } }] };
+  assert.deepEqual(T.multiattack(fake), [-1, -1, 3]);
+  const gold = named('Adult Gold Dragon'), gs = T.castGroups(gold.actions.find(a => a.name === 'Spellcasting').text);
+  assert.ok(gold.actions.some(a => a.name === 'Weakening Breath')); assert.deepEqual(gs[1].spells, ['Flame Strike', 'Zone of Truth']); assert.equal(gs[0].spells.length, 3);
+  assert.deepEqual(T.castGroups('At Will: Light; 1/Day Each: Spirit Guardians. (2014 spell slots converted to 1/Day each.)').map(g => g.spells), [['Light'], ['Spirit Guardians']]);
+  assert.equal(M.goat.actions[0].damage[0].dice, '1');
+  const drg = named('Adult Brass Dragon'), leg = n => drg.legendaryActions.find(a => a.name === n);
+  assert.equal(drg.actions[T.foeRef(drg, leg('Pounce')).i].name, 'Rend'); assert.equal(T.foeRef(drg, leg('Blazing Light')).spell, 'Scorching Ray');
+  assert.deepEqual(T.foeRef({ actions: [{ name: 'Club', toHit: 3 }] }, { text: 'It makes one weapon attack.' }), { i: -1 });
+  assert.equal(T.castLevel('Shatter (level 3 version)'), 3); assert.equal(T.castLevel('Fire Bolt'), 0);
+  const viper = { traits: [{ name: 'Sneak Attack', text: 'Once per turn, it deals an extra 7 (2d6) damage when it hits with Advantage.' }] };
+  assert.deepEqual(T.foeExtras(viper, { toHit: 5, damage: [{ type: 'piercing' }] }), [{ i: 0, name: 'Sneak Attack', dice: '2d6', type: 'piercing', once: true }]);
+  assert.deepEqual(T.foeParry(named('Knight')), { name: 'Parry', n: 2, melee: true });
+  // no DC in the text: 8 + PB + the ability it names; to hit: DC - 8
+  assert.deepEqual(T.foeCasting({ cr: '5', abilities: { wis: 16 } }, { text: 'It casts one of the following spells, using Wisdom as the spellcasting ability: At Will: Sacred Flame' }), { dc: 14, hit: 6 });
+  assert.equal(T.foePB({ cr: '10' }), 4);
+}
+console.log('monster and companion fix tests passed');

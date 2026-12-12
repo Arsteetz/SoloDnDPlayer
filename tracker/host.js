@@ -16,6 +16,21 @@
   // A creature's save: a monster's stat block bonus, or a sheet's (env.saveOf).
   const monSave = (m, a) => (m && (m.saves || {})[a] != null ? +m.saves[a] : T.mod(m && m.abilities ? m.abilities[a] : 10));
 
+  // Max HP with what items and effects add (Amulet of Health's CON, Aid, p.hpItems): the sheet's Max HP holds the rest.
+  const maxHp = (c, p) => Math.max(1, (+c.maxHp || 0) + ((p && p.hpItems) || 0));
+  const heal = (c, p, n) => { c.hp = Math.min(maxHp(c, p), (+c.hp || 0) + Math.max(0, Math.floor(+n || 0))); };
+  // What a feature's or item's use does to you besides heal and Temp HP: an effect for a while (use.self: Winged Boots' Fly Speed,
+  // a potion), resource uses back (use.restore: {res, n | dice}), a spent spell slot back (use.slotBack: its highest level). Returns notes.
+  function useExtras(c, use, o = {}) {
+    const out = [], x = use.self, r = use.restore, sb = use.slotBack;
+    if (x) { const f = { name: x.name || o.label || 'Effect', mods: x.mods || {}, text: x.text || '', turns: x.rounds || 10, until: (o.round || 1) + (x.rounds || 10) };
+      c.spellFx = (c.spellFx || []).filter(g => g.name !== f.name).concat(f); out.push(`${f.name} works on you${x.rounds ? ` for ${x.rounds >= 10 ? `${x.rounds / 10} minute${x.rounds === 10 ? '' : 's'}` : `${x.rounds} round${x.rounds === 1 ? '' : 's'}`}` : ''}.`); }
+    if (r) { const t = (c.trackers || []).find(y => +y.max > 0 && (y.name === r.res || y.name.startsWith(r.res + ':') || y.name === 'Feat: ' + r.res));
+      if (!t) out.push(`No ${r.res} to restore.`); else { const n = r.dice ? T.roll(String(r.dice)).total : +r.n || 1, was = +t.used || 0; t.used = Math.max(0, was - n); out.push(`${t.name}: ${was - t.used} back.`); } }
+    if (sb) { const ss = c.spellSlots || {}, lv = Object.keys(ss).map(Number).filter(l => l <= sb && +ss[l].used > 0).sort((a, b) => b - a)[0];
+      if (lv) { ss[lv].used = +ss[lv].used - 1; out.push(`A level ${lv} spell slot comes back.`); } else out.push(`No spent spell slot of level ${sb} or lower.`); }
+    return out;
+  }
   // c: the sheet. p: F.derive(c). env: { enemies, roster (sheets), round, monsters, log(text), saveOf(sheet, ab), rollD20(bonus, adv) }
   function host(c, p, env = {}) {
     const st = c.hook = c.hook || {}; st.turn = st.turn || {};
@@ -31,9 +46,9 @@
       restore: (n, k) => { const r = res(n); if (r) r.used = Math.max(0, r.used - k); },
       isOn: n => (c.fxOn || []).includes(n),
       setOn: (n, v) => { c.fxOn = (c.fxOn || []).filter(x => x !== n); if (v) c.fxOn.push(n); },
-      roll: (e, o) => T.roll(String(e), o), d20: () => d20(0, 'normal').nat,
-      log: say, hp: () => +c.hp, maxHp: () => +c.maxHp,
-      heal: n => { T.applyHeal(c, n); }, tempHp: n => { if (n > (+c.tempHp || 0)) c.tempHp = n; },
+      roll: (e, o) => (env.roll || T.roll)(String(e), o), d20: () => d20(0, 'normal').nat,
+      log: say, hp: () => +c.hp, maxHp: () => maxHp(c, p),
+      heal: n => { heal(c, p, n); }, tempHp: n => { if (n > (+c.tempHp || 0)) c.tempHp = n; },
       allies: () => (env.roster || []).filter(x => x !== c && +x.hp > 0).length,
       save: (t, abil, dc, label) => {
         const e = enemy(t), who = e || ally(t); if (!who) return true;
@@ -43,7 +58,9 @@
       selfSave: (abil, dc, label) => h.save({ id: 'self' }, abil, dc, label),
       cond: (t, n, on) => { const x = enemy(t) || ally(t); if (!x) return; x.conditions = x.conditions || {}; x.conditions[n] = !!on; say(`${x.name || 'Target'}: ${on ? '' : 'no longer '}${n}.`); },
       hasCond: n => !!(c.conditions || {})[n],
-      dmg: (t, amount, type, label) => { const e = enemy(t); if (!e || !amount) return; T.applyDamage(e, amount); say(`${label}: ${amount} ${type} damage to ${e.name} → ${e.hp}/${e.maxHp} HP.`); },
+      // through the enemy's defenses (resistance, absorption, Undead Fortitude: env.damageFoe, the app's own) when the app gives it
+      dmg: (t, amount, type, label) => { const e = enemy(t); if (!e || !amount) return; const d = env.damageFoe ? env.damageFoe(e, [{ amount, type: String(type || '').toLowerCase() }]) : (T.applyDamage(e, amount), { total: amount, notes: [] });
+        say(`${label}: ${d.total} ${type} damage to ${e.name} → ${e.hp}/${e.maxHp} HP.${d.notes.length ? ` ${d.notes.join('; ')}.` : ''}`); },
       effect: (t, name, mods) => { const x = enemy(t) || ally(t); say(`${(x || {}).name || 'Target'}: ${name}${mods && mods.note ? ` (${mods.note})` : ''}.`); },
       reactionFree: () => st.reactionRound !== env.round, useReaction: () => { st.reactionRound = env.round; },
       bonusFree: () => true, useBonus: () => {}, move: (k, ft, label) => say(`${label}: move ${ft} ft.`),
@@ -89,7 +106,7 @@
     return { total, notes: adj.notes.map(n => `${c.name || 'Hero'} ${n}`).concat(r.notes, h.notes) };
   }
   const run = (fn, c, p, env, ...a) => { const h = host(c, p, env), out = fn(h, ...a) || []; return h.notes.concat(out); };
-  root.TrackerHost = { host, targetOf, onHit, onD20, takeDamage, RIDER_HOOKS,
+  root.TrackerHost = { host, targetOf, onHit, onD20, takeDamage, RIDER_HOOKS, maxHp, heal, useExtras,
     onMiss: (c, p, env, o) => { const h = host(c, p, env); return Object.assign(F.rules.onMiss(h, { target: targetOf(o.target, env.monsters), wp: o.wp }) || [], { notes: h.notes }); },
     attackMods: (c, p, env, o) => F.rules.attackMods(host(c, p, env), { wp: o.wp, target: targetOf(o.target, env.monsters), spell: !!o.spell }),
     onInitiative: (c, p, env) => run(F.rules.onInitiative, c, p, env),

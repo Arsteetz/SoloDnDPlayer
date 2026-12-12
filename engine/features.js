@@ -46,6 +46,11 @@
 //   hp {value}           extra Max HP (spec, e.g. 'level')
 //   toHit {target, value}   dmgBonus {target, value}   spellDC {value}
 //   passiveBuff {target:'skill_x', mod}   jack   reliable   evasion   gwf   attackersAdv   noAdvAgainst
+//   abil {target, value, max}  (items and effects: applied here; class features and feats: the creator puts them in the scores)
+//   spellAtk {value}     ignoreResist {value:[damage types]}: your damage of these types ignores Resistance
+//   optionOf: 'Channel Divinity' (cd: true is the same): this feature is an option of that one's button and spends its use.
+//   alsoOn: 'Second Wind' (or a list): when that feature is used, this one is offered too.
+//   A chosen option's act/use/uses/recharge/training/fx count as the feature's.
 // =====================================================================
 (function (root) {
   const E = root.SRDEngine = root.SRDEngine || {};
@@ -179,7 +184,7 @@
   const FEATS = {
     // Origin
     'Alert': { cat: 'origin', text: 'Add your Proficiency Bonus to Initiative. After rolling Initiative you can swap Initiative with a willing ally.', fx: [{ type: 'init', value: 'pb' }] },
-    'Magic Initiate': { cat: 'origin', repeatable: true, text: 'Learn two cantrips and one level 1 spell from the Cleric, Druid or Wizard list. Cast the spell once per Long Rest without a slot.', choose: { list: ['Cleric', 'Druid', 'Wizard'] }, uses: 1, recharge: 'long', act: 'magic' },
+    'Magic Initiate': { cat: 'origin', repeatable: true, text: 'Learn two cantrips and one level 1 spell from the Cleric, Druid or Wizard list. Cast the spell once per Long Rest without a slot.', choose: { list: ['Cleric', 'Druid', 'Wizard'] }, spellsCard: true, uses: 1, recharge: 'long', act: 'magic' },
     'Savage Attacker': { cat: 'origin', text: 'Once per turn when you hit with a weapon, roll its damage dice twice and use the higher roll. Applied automatically.', hook: 'savageAttacker' },
     'Skilled': { cat: 'origin', repeatable: true, text: 'Gain proficiency in any three skills or tools.', choose: { skills: 3 } },
     // General
@@ -201,8 +206,8 @@
   };
   // Class-only Fighting Style options (not feats).
   const CLASS_STYLES = {
-    'Blessed Warrior': { cls: 'Paladin', text: 'Learn two Cleric cantrips (CHA is your spellcasting ability for them).' },
-    'Druidic Warrior': { cls: 'Ranger', text: 'Learn two Druid cantrips (WIS is your spellcasting ability for them).' }
+    'Blessed Warrior': { cls: 'Paladin', text: 'Learn two Cleric cantrips (CHA is your spellcasting ability for them).', spellPick: [{ count: 2, level: 0, lists: ['Cleric'] }], spellAbility: 'cha' },
+    'Druidic Warrior': { cls: 'Ranger', text: 'Learn two Druid cantrips (WIS is your spellcasting ability for them).', spellPick: [{ count: 2, level: 0, lists: ['Druid'] }], spellAbility: 'wis' }
   };
 
   // ------------------------------------------------------------------
@@ -229,7 +234,7 @@
     ],
     Gnome: [
       { name: 'Gnomish Cunning', text: 'Advantage on INT, WIS and CHA saves. Applied automatically.', fx: [{ type: 'adv', target: 'save_int' }, { type: 'adv', target: 'save_wis' }, { type: 'adv', target: 'save_cha' }] },
-      { name: 'Gnomish Lineage', text: 'Forest Gnome (Minor Illusion, Speak with Animals) or Rock Gnome (Mending, Prestidigitation, clockwork devices).', choices: [{ name: 'Forest Gnome', text: 'Minor Illusion; Speak with Animals PB times per Long Rest.' }, { name: 'Rock Gnome', text: 'Mending and Prestidigitation; tiny clockwork devices.' }] }
+      { name: 'Gnomish Lineage', text: 'Forest Gnome (Minor Illusion, Speak with Animals) or Rock Gnome (Mending, Prestidigitation, clockwork devices).', choices: [{ name: 'Forest Gnome', text: 'Minor Illusion; Speak with Animals PB times per Long Rest.', uses: 'pb', recharge: 'long' }, { name: 'Rock Gnome', text: 'Mending and Prestidigitation; tiny clockwork devices.' }] }
     ],
     Goliath: [
       { name: 'Giant Ancestry', uses: 'pb', recharge: 'long', text: 'Your giant boon, PB times per Long Rest.', choices: [
@@ -304,14 +309,14 @@
       { name: 'Jack of All Trades', level: 2, text: 'Add half your PB to checks you aren\'t proficient in. Applied automatically.', fx: [{ type: 'jack' }] },
       { name: 'Font of Inspiration', level: 5, act: 'free', text: 'Bardic Inspiration recharges on a Short Rest. Press to spend a spell slot (no action) and regain one use.', use: { slotToRes: 'Bardic Inspiration' } },
       { name: 'Countercharm', level: 7, act: 'reaction', text: 'Reaction: you or an ally within 30 ft rerolls a failed save against Charmed or Frightened with Advantage. Used automatically for you.', hook: 'countercharm' },
-      { name: 'Magical Secrets', level: 10, text: 'Prepare spells from the Bard, Cleric, Druid and Wizard lists.' },
+      { name: 'Magical Secrets', level: 10, text: 'Prepare spells from the Bard, Cleric, Druid and Wizard lists.', spellLists: ['Cleric', 'Druid', 'Wizard'] },
       { name: 'Superior Inspiration', level: 18, text: 'When you roll Initiative, regain Bardic Inspiration up to 2 uses. Applied automatically.', hook: 'superiorInspiration' },
       { name: 'Words of Creation', level: 20, text: 'Power Word Heal and Power Word Kill always prepared; can target a second creature.', spells: { 20: ['Power Word Heal', 'Power Word Kill'] }, spellsFree: false }
     ],
     Cleric: [
       { name: 'Divine Order', level: 1, text: 'Choose a sacred role.', choices: [
         { name: 'Protector', text: 'Martial weapons and Heavy armor training.', note: 'Proficiencies: Martial Weapons, Heavy Armor' },
-        { name: 'Thaumaturge', text: 'One extra cantrip. Add WIS (min +1) to Arcana and Religion checks.', note: 'Extra Cleric Cantrip', fx: [{ type: 'passiveBuff', target: 'skill_arcana', mod: 'wis' }, { type: 'passiveBuff', target: 'skill_religion', mod: 'wis' }] }] },
+        { name: 'Thaumaturge', text: 'One extra cantrip. Add WIS (min +1) to Arcana and Religion checks.', note: 'Extra Cleric Cantrip', cantrips: 1, fx: [{ type: 'passiveBuff', target: 'skill_arcana', mod: 'wis' }, { type: 'passiveBuff', target: 'skill_religion', mod: 'wis' }] }] },
       { name: 'Channel Divinity', level: 2, uses: { 2: 2, 6: 3, 18: 4 }, recharge: 'shortOne', act: 'magic', text: 'Divine Spark (heal or deal Necrotic/Radiant, CON save for half) or Turn Undead (Undead make a WIS save or are Frightened and Incapacitated for 1 minute).',
         options: [
           { name: 'Divine Spark (heal)', use: { heal: { 2: '1d8+WIS', 7: '2d8+WIS', 13: '3d8+WIS', 18: '4d8+WIS' }, ally: true } },
@@ -320,15 +325,15 @@
       { name: 'Sear Undead', level: 5, text: 'Turn Undead also deals WIS-mod d8 Radiant damage to Undead that fail. Applied automatically.' },
       { name: 'Blessed Strikes', level: 7, text: 'Choose Divine Strike or Potent Spellcasting.', choices: [
         { name: 'Divine Strike', text: 'Once per turn, a weapon hit deals +1d8 Necrotic or Radiant (2d8 at 14). Applied automatically.', hook: 'divineStrike' },
-        { name: 'Potent Spellcasting', text: 'Add WIS to Cleric cantrip damage (and at 14, cantrips grant Temp HP = 2x WIS). Applied automatically.', fx: [{ type: 'dmgBonus', target: 'cantrip', value: 'wisRaw' }] }] },
+        { name: 'Potent Spellcasting', text: 'Add WIS to Cleric cantrip damage (and at 14, cantrips grant Temp HP = 2x WIS). Applied automatically.', fx: [{ type: 'dmgBonus', target: 'cantrip', cls: 'Cleric', value: 'wisRaw' }] }] },
       { name: 'Divine Intervention', level: 10, uses: 1, recharge: 'long', act: 'magic', text: 'Cast any Cleric spell of level 5 or lower without a slot or Material components.' },
       { name: 'Improved Blessed Strikes', level: 14, text: 'Divine Strike becomes 2d8, or Potent Spellcasting cantrips also give Temp HP. Applied automatically.' },
       { name: 'Greater Divine Intervention', level: 20, text: 'Divine Intervention can cast Wish (then 2d4 Long Rests before using it again).' }
     ],
     Druid: [
-      { name: 'Druidic', level: 1, text: 'Secret language; Speak with Animals always prepared.' },
+      { name: 'Druidic', level: 1, text: 'Secret language; Speak with Animals always prepared.', spells: { 1: ['Speak with Animals'] } },
       { name: 'Primal Order', level: 1, text: 'Choose a sacred role.', choices: [
-        { name: 'Magician', text: 'One extra cantrip. Add WIS (min +1) to Arcana and Nature checks.', note: 'Extra Druid Cantrip', fx: [{ type: 'passiveBuff', target: 'skill_arcana', mod: 'wis' }, { type: 'passiveBuff', target: 'skill_nature', mod: 'wis' }] },
+        { name: 'Magician', text: 'One extra cantrip. Add WIS (min +1) to Arcana and Nature checks.', note: 'Extra Druid Cantrip', cantrips: 1, fx: [{ type: 'passiveBuff', target: 'skill_arcana', mod: 'wis' }, { type: 'passiveBuff', target: 'skill_nature', mod: 'wis' }] },
         { name: 'Warden', text: 'Martial weapons and Medium armor training.', note: 'Proficiencies: Martial Weapons, Medium Armor' }] },
       { name: 'Wild Shape', level: 2, uses: { 2: 2, 6: 3, 17: 4 }, recharge: 'shortOne', act: 'bonus', text: 'Bonus Action: take a Beast form you know for half your level in hours; gain Temp HP equal to your Druid level. You know 4 forms of CR 1/4 or lower without a Fly Speed (6 forms up to CR 1/2 at level 4; 8 forms up to CR 1, Fly Speed allowed, at level 8). You keep your HP, Hit Dice, INT, WIS, CHA, class features and proficiencies; you can\'t cast spells in the form.', use: { tempHp: 'LEVEL' } },
       { name: 'Wild Companion', level: 2, text: 'Spend a slot or a Wild Shape use to cast Find Familiar.', spells: { 2: ['Find Familiar'] }, spellsFree: false },
@@ -336,7 +341,7 @@
         options: [{ name: 'Spell slot to Wild Shape use', free: true, text: 'Needs no Wild Shape uses left. Once per turn.', use: { slotToRes: 'Wild Shape', whenEmpty: true, once: 'turn' } },
           { name: 'Wild Shape use to a level 1 slot', text: 'Once per Long Rest.', use: { resToSlot: { res: 'Wild Shape', level: 1 } } }] },
       { name: 'Elemental Fury', level: 7, text: 'Choose Potent Spellcasting or Primal Strike.', choices: [
-        { name: 'Potent Spellcasting', text: 'Add WIS to Druid cantrip damage. Applied automatically.', fx: [{ type: 'dmgBonus', target: 'cantrip', value: 'wisRaw' }] },
+        { name: 'Potent Spellcasting', text: 'Add WIS to Druid cantrip damage. Applied automatically.', fx: [{ type: 'dmgBonus', target: 'cantrip', cls: 'Druid', value: 'wisRaw' }] },
         { name: 'Primal Strike', text: 'Once per turn, a weapon or Beast-form hit deals +1d8 Cold, Fire, Lightning or Thunder (2d8 at 15). Applied automatically.', hook: 'primalStrike' }] },
       { name: 'Improved Elemental Fury', level: 15, text: 'Primal Strike becomes 2d8, or Potent Spellcasting cantrips reach 300 ft farther.' },
       { name: 'Beast Spells', level: 18, text: 'Cast spells in Beast form.' },
@@ -387,10 +392,10 @@
       { name: 'Lay on Hands', level: 1, uses: '5*level', recharge: 'long', pool: true, heals: true, act: 'bonus', text: 'Bonus Action: restore HP from this pool. 5 points also end Poisoned (done automatically when the creature you touch is Poisoned).', auto: 'lowHp' },
       { name: 'Weapon Mastery', level: 1, text: 'Use the mastery properties of 2 kinds of weapons. Applied automatically.', fx: [{ type: 'mastery', value: 2 }] },
       { name: 'Fighting Style', level: 2, text: 'Gain a Fighting Style feat or Blessed Warrior.', style: true },
-      { name: "Paladin's Smite", level: 2, uses: 1, recharge: 'long', text: 'Divine Smite always prepared; cast it once per Long Rest without a slot. Divine Smite: after a melee hit, +2d8 Radiant (+1d8 per slot level above 1, +1d8 vs Fiends and Undead).', hook: 'divineSmite', armable: 'Divine Smite' },
+      { name: "Paladin's Smite", level: 2, uses: 1, recharge: 'long', text: 'Divine Smite always prepared; cast it once per Long Rest without a slot. Divine Smite: after a melee hit, +2d8 Radiant (+1d8 per slot level above 1, +1d8 vs Fiends and Undead).', spells: { 2: ['Divine Smite'] }, spellsCard: true, hook: 'divineSmite', armable: 'Divine Smite' },
       { name: 'Channel Divinity', level: 3, uses: { 3: 2, 11: 3 }, recharge: 'shortOne', act: 'magic', text: 'Divine Sense, or your Oath\'s option.', options: [{ name: 'Divine Sense', act: 'bonus', use: { sense: 'Celestial|Fiend|Undead', range: 60, note: 'For 10 minutes (or until Incapacitated) you know where Celestials, Fiends and Undead within 60 ft are, and their type; you also sense consecrated or desecrated places and objects.' } }] },
       { name: 'Extra Attack', level: 5, text: 'Attack twice with the Attack action.', fx: [{ type: 'attacks', value: 2 }] },
-      { name: 'Faithful Steed', level: 5, uses: 1, recharge: 'long', text: 'Find Steed always prepared; cast it once per Long Rest without a slot. Press the card to cast it.', use: { cast: 'Find Steed' } },
+      { name: 'Faithful Steed', level: 5, uses: 1, recharge: 'long', text: 'Find Steed always prepared; cast it once per Long Rest without a slot. Press the card to cast it.', spells: { 5: ['Find Steed'] }, spellsCard: true, use: { cast: 'Find Steed' } },
       { name: 'Aura of Protection', level: 6, text: 'You and allies within 10 ft (30 ft at 18) add your CHA (min +1) to saving throws. Applied automatically.', fx: [{ type: 'save', target: 'all', value: 'chaMod' }], aura: { save: 'chaMod' } },
       { name: 'Abjure Foes', level: 9, text: 'Channel Divinity (Magic action): up to CHA-mod creatures (minimum 1) within 60 ft make a WIS save or are Frightened for 1 minute or until they take damage; while Frightened this way they can only move, or take an action, or take a Bonus Action on their turns.',
         cdOption: { name: 'Abjure Foes', use: { save: { abil: 'wis', dc: 'spell' }, conditions: ['frightened'], turns: 10, area: true, maxTargets: 'chaMod' } } },
@@ -400,7 +405,7 @@
       { name: 'Aura Expansion', level: 18, text: 'Your Aura of Protection reaches 30 ft.' }
     ],
     Ranger: [
-      { name: 'Favored Enemy', level: 1, uses: { 1: 2, 5: 3, 9: 4, 13: 5, 17: 6 }, recharge: 'long', act: 'bonus', text: "Hunter's Mark always prepared; cast it without a slot. Hunter's Mark: mark a creature; your weapon hits deal +1d6 Force to it (1d10 at 20).", use: { mark: true }, hook: 'huntersMark', auto: 'mark' },
+      { name: 'Favored Enemy', level: 1, uses: { 1: 2, 5: 3, 9: 4, 13: 5, 17: 6 }, recharge: 'long', act: 'bonus', text: "Hunter's Mark always prepared; cast it without a slot. Hunter's Mark: mark a creature; your weapon hits deal +1d6 Force to it (1d10 at 20).", spells: { 1: ["Hunter's Mark"] }, spellsCard: true, use: { mark: true }, hook: 'huntersMark', auto: 'mark' },
       { name: 'Weapon Mastery', level: 1, text: 'Use the mastery properties of 2 kinds of weapons. Applied automatically.', fx: [{ type: 'mastery', value: 2 }] },
       { name: 'Deft Explorer', level: 2, text: 'Expertise in one skill you are proficient in; two languages. You choose the skill when you gain this feature (or tick the E box).', expertise: { 2: 1 } },
       { name: 'Fighting Style', level: 2, text: 'Gain a Fighting Style feat or Druidic Warrior.', style: true },
@@ -447,7 +452,8 @@
       { name: 'Pact Magic', level: 1, text: 'Your spell slots are all the same level and come back on a Short Rest.' },
       { name: 'Magical Cunning', level: 2, uses: 1, recharge: 'long', act: 'free', text: '1-minute rite: regain up to half your Pact slots, rounded up (all of them at level 20).', use: { pactRecover: true } },
       { name: 'Contact Patron', level: 9, uses: 1, recharge: 'long', text: 'Cast Contact Other Plane without a slot to reach your patron; you succeed on its save. Press the card to cast it.', spells: { 9: ['Contact Other Plane'] }, spellsCard: true, use: { cast: 'Contact Other Plane' } },
-      { name: 'Mystic Arcanum', level: 11, text: 'One spell each of level 6 (11), 7 (13), 8 (15) and 9 (17), each castable once per Long Rest without a slot.' },
+      { name: 'Mystic Arcanum', level: 11, text: 'One spell each of level 6 (11), 7 (13), 8 (15) and 9 (17), each castable once per Long Rest without a slot.', spellsFree: true,
+        spellPick: [[6, 11], [7, 13], [8, 15], [9, 17]].map(([level, from]) => ({ count: 1, level, lists: ['Warlock'], from })) },
       { name: 'Eldritch Master', level: 20, text: 'Magical Cunning restores all your Pact slots.' }
     ],
     Wizard: [
@@ -455,8 +461,8 @@
       { name: 'Arcane Recovery', level: 1, uses: 1, recharge: 'long', text: 'On a Short Rest, recover spell slots totaling up to half your level (rounded up), none above level 5. Applied automatically.', hook: 'arcaneRecovery' },
       { name: 'Scholar', level: 2, text: 'Expertise in one of Arcana, History, Investigation, Medicine, Nature or Religion that you are proficient in. You choose it when you gain this feature (or tick the E box).', expertise: { 2: 1 }, expertiseFrom: ['arcana', 'history', 'investigation', 'medicine', 'nature', 'religion'] },
       { name: 'Memorize Spell', level: 5, text: 'On a Short Rest, swap one prepared spell for another in your spellbook.' },
-      { name: 'Spell Mastery', level: 18, text: 'Pick a level 1 and a level 2 spell: cast them at will at their lowest level.' },
-      { name: 'Signature Spells', level: 20, uses: 2, recharge: 'short', text: 'Two level 3 spells always prepared; cast each once per Short Rest without a slot.' }
+      { name: 'Spell Mastery', level: 18, text: 'Pick a level 1 and a level 2 spell: cast them at will at their lowest level.', spellsAtWill: true, spellPick: [{ count: 1, level: 1, lists: ['Wizard'] }, { count: 1, level: 2, lists: ['Wizard'] }] },
+      { name: 'Signature Spells', level: 20, uses: 2, recharge: 'short', text: 'Two level 3 spells always prepared; cast each once per Short Rest without a slot.', spellPick: [{ count: 2, level: 3, lists: ['Wizard'] }], spellsCard: true }
     ]
   };
 
@@ -540,39 +546,39 @@
       { name: 'Evocation Savant', level: 3, text: 'Add two Evocation spells to your spellbook for free (one more each time you gain a spell level).' },
       { name: 'Potent Cantrip', level: 3, text: 'Your damaging cantrips deal half damage on a miss or a successful save.' },
       { name: 'Sculpt Spells', level: 6, text: 'Protect 1 + spell level creatures from your Evocation spells: they succeed on the save and take no damage.' },
-      { name: 'Empowered Evocation', level: 10, text: 'Add INT to one damage roll of your Wizard Evocation spells. Applied automatically to Evocation spells that deal damage.', fx: [{ type: 'dmgBonus', target: 'spell', school: 'Evocation', value: 'intRaw' }] },
+      { name: 'Empowered Evocation', level: 10, text: 'Add INT to one damage roll of your Wizard Evocation spells. Applied automatically to Evocation spells that deal damage.', fx: [{ type: 'dmgBonus', target: 'spell', school: 'Evocation', cls: 'Wizard', value: 'intRaw' }] },
       { name: 'Overchannel', level: 14, text: 'A level 1-5 damage spell deals maximum damage; repeated use before a Long Rest costs 2d12 Necrotic per slot level (rising).' }] }
   };
 
   // Warlock Eldritch Invocations (SRD). minLevel and needs (another invocation/pact).
   const INVOCATIONS = {
-    'Agonizing Blast': { min: 2, text: 'Add CHA to the damage of a Warlock damage cantrip.', fx: [{ type: 'dmgBonus', target: 'cantrip', value: 'chaRaw' }] },
-    'Armor of Shadows': { min: 1, text: 'Cast Mage Armor on yourself at will (AC 13 + DEX without armor).', fx: [{ type: 'acBase', add: ['dex'], base: 13, shield: true }] },
-    'Ascendant Step': { min: 5, text: 'Cast Levitate on yourself at will.' },
+    'Agonizing Blast': { min: 2, text: 'Add CHA to the damage of Eldritch Blast (your chosen Warlock cantrip).', fx: [{ type: 'dmgBonus', target: 'cantrip', spells: ['Eldritch Blast'], value: 'chaRaw' }] },
+    'Armor of Shadows': { min: 1, spells: { 1: ['Mage Armor'] }, spellsAtWill: true, text: 'Cast Mage Armor on yourself at will (AC 13 + DEX without armor).', fx: [{ type: 'acBase', add: ['dex'], base: 13, shield: true }] },
+    'Ascendant Step': { min: 5, spells: { 5: ['Levitate'] }, spellsAtWill: true, text: 'Cast Levitate on yourself at will.' },
     "Devil's Sight": { min: 2, text: 'See normally in magical and nonmagical Darkness within 120 ft.', fx: [{ type: 'sense', value: "Devil's Sight 120ft" }] },
     'Devouring Blade': { min: 12, needs: 'Thirsting Blade', text: 'Extra Attack from Thirsting Blade gives two extra attacks.', fx: [{ type: 'attacks', value: 3 }] },
     'Eldritch Mind': { min: 1, text: 'Advantage on CON saves to keep Concentration.', fx: [{ type: 'adv', target: 'save_vs_concentration' }] },
     'Eldritch Smite': { min: 5, needs: 'Pact of the Blade', act: 'free', text: 'Once per turn on a pact-weapon hit, spend a Pact slot: +1d8 Force + 1d8 per slot level, and knock a Huge or smaller target Prone. Press to arm it for your next hit; it is also used automatically on a critical hit.', hook: 'eldritchSmite', use: { arm: true } },
     'Eldritch Spear': { min: 2, text: 'A damage cantrip\'s range becomes 30 ft x Warlock level.' },
-    'Fiendish Vigor': { min: 2, text: 'Cast False Life on yourself at will; you get the highest number on its dice (12 Temp HP).', act: 'magic', use: { tempHp: '12' } },
+    'Fiendish Vigor': { min: 2, spells: { 2: ['False Life'] }, spellsAtWill: true, text: 'Cast False Life on yourself at will; you get the highest number on its dice (12 Temp HP).', act: 'magic', use: { tempHp: '12' } },
     'Gaze of Two Minds': { min: 5, text: 'Perceive through a willing creature\'s senses.' },
-    'Gift of the Depths': { min: 5, text: 'Breathe underwater, Swim Speed; Water Breathing once per Long Rest.' },
+    'Gift of the Depths': { min: 5, spells: { 5: ['Water Breathing'] }, spellsFree: true, text: 'Breathe underwater, Swim Speed; Water Breathing once per Long Rest.' },
     'Gift of the Protectors': { min: 9, needs: 'Pact of the Tome', text: 'Creatures named in your Book of Shadows drop to 1 HP instead of 0 (once each per Long Rest).' },
     'Investment of the Chain Master': { min: 5, needs: 'Pact of the Chain', text: 'Your familiar gains a fly or swim speed, uses your save DC, and can attack as a Bonus Action.' },
     'Lessons of the First Ones': { min: 2, repeatable: true, text: 'Gain an Origin feat.' },
     'Lifedrinker': { min: 9, needs: 'Pact of the Blade', text: 'Once per turn on a pact-weapon hit, +1d6 Necrotic, Psychic or Radiant damage, and you can spend a Hit Die to heal.', hook: 'lifedrinker' },
-    'Mask of Many Faces': { min: 2, text: 'Cast Disguise Self at will.' },
-    'Master of Myriad Forms': { min: 5, text: 'Cast Alter Self at will.' },
-    'Misty Visions': { min: 2, text: 'Cast Silent Image at will.' },
-    'One with Shadows': { min: 5, text: 'In Dim Light or Darkness, cast Invisibility on yourself without a slot.' },
-    'Otherworldly Leap': { min: 2, text: 'Cast Jump on yourself at will.' },
+    'Mask of Many Faces': { min: 2, spells: { 2: ['Disguise Self'] }, spellsAtWill: true, text: 'Cast Disguise Self at will.' },
+    'Master of Myriad Forms': { min: 5, spells: { 5: ['Alter Self'] }, spellsAtWill: true, text: 'Cast Alter Self at will.' },
+    'Misty Visions': { min: 2, spells: { 2: ['Silent Image'] }, spellsAtWill: true, text: 'Cast Silent Image at will.' },
+    'One with Shadows': { min: 5, spells: { 5: ['Invisibility'] }, spellsAtWill: true, text: 'In Dim Light or Darkness, cast Invisibility on yourself without a slot.' },
+    'Otherworldly Leap': { min: 2, spells: { 2: ['Jump'] }, spellsAtWill: true, text: 'Cast Jump on yourself at will.' },
     'Pact of the Blade': { min: 1, text: 'Conjure a pact weapon; use CHA for its attack and damage rolls; it can deal Necrotic, Psychic or Radiant damage.', fx: [{ type: 'pactWeapon' }] },
-    'Pact of the Chain': { min: 1, text: 'Find Familiar with special forms; the familiar can attack with its Reaction.' },
+    'Pact of the Chain': { min: 1, spells: { 1: ['Find Familiar'] }, spellsAtWill: true, text: 'Find Familiar with special forms; the familiar can attack with its Reaction.' },
     'Pact of the Tome': { min: 1, text: 'Book of Shadows: three cantrips and two level 1 rituals.' },
     'Repelling Blast': { min: 2, text: 'A Warlock cantrip hit can push a Large or smaller creature 10 ft.' },
     'Thirsting Blade': { min: 5, needs: 'Pact of the Blade', text: 'Attack twice with your pact weapon with the Attack action.', fx: [{ type: 'attacks', value: 2 }] },
-    'Visions of Distant Realms': { min: 9, text: 'Cast Arcane Eye at will.' },
-    'Whispers of the Grave': { min: 7, text: 'Cast Speak with Dead at will.' },
+    'Visions of Distant Realms': { min: 9, spells: { 9: ['Arcane Eye'] }, spellsAtWill: true, text: 'Cast Arcane Eye at will.' },
+    'Whispers of the Grave': { min: 7, spells: { 7: ['Speak with Dead'] }, spellsAtWill: true, text: 'Cast Speak with Dead at will.' },
     'Witch Sight': { min: 15, text: 'Truesight 30 ft.', fx: [{ type: 'sense', value: 'Truesight 30ft' }] }
   };
   const METAMAGIC = {
@@ -687,7 +693,7 @@
     const seen = new Set();
     const add = (name, extra) => {
       const def = featDef(name); if (!def) return;
-      const key = def.repeatable ? name + '|' + (extra.level || '') : def.name;
+      const key = def.repeatable ? name + '|' + (extra.level || '') + '|' + (extra.n || '') : def.name;
       if (seen.has(key) || (!def.repeatable && out.some(f => f.name === def.name))) return;
       seen.add(key); out.push(Object.assign({ name: def.name, full: name, def }, extra));
     };
@@ -733,7 +739,9 @@
   let weaponItems = null, weaponKey = -1;
   function weaponItemList() {
     const I = E.ITEMS || {}, k = Object.keys(I).length;
-    if (!weaponItems || k !== weaponKey) { weaponItems = Object.values(I).filter(x => x.type === 'weapon').map(x => [normName(x.name), x]).sort((a, b) => b[0].length - a[0].length); weaponKey = k; }
+    // a generic one ("Vicious Weapon", "Weapon of Warning") matches by the rest of its name ("Vicious Longsword", "Dagger of Warning")
+    if (!weaponItems || k !== weaponKey) { weaponItems = Object.values(I).filter(x => x.type === 'weapon' || x.weapon || x.type === 'staff' || (x.type === 'rod' && x.bonus))
+      .flatMap(x => { const n = normName(x.name), stem = n.replace(/\bweapon\b/, '').replace(/\s+/g, ' ').trim(); return stem !== n && stem.length >= 4 ? [[n, x], [stem, x]] : [[n, x]]; }).sort((a, b) => b[0].length - a[0].length); weaponKey = k; }
     return weaponItems;
   }
   const itemActive = (entry, def) => (entry.qty === undefined || entry.qty > 0) && entry.equipped !== false && entry.worn !== false && (!def || !def.attune || !!entry.attuned);
@@ -750,7 +758,7 @@
   // Item mods (the engine's effect format) as profile effects
   function itemFx(def) {
     const out = [].concat(def.fx || []).map(x => Object.assign({}, x)), m = def.mods || {};
-    if (m.acBonus) out.push({ type: 'ac', value: m.acBonus });
+    if (m.acBonus) out.push(Object.assign({ type: 'ac', value: m.acBonus }, def.type === 'shield' ? { when: 'shield' } : {}));   // a shield's own bonus only while you hold a Shield (Shield of the Cavalier)
     if (m.saveBonus) out.push({ type: 'save', target: 'all', value: m.saveBonus });
     if (m.attackBonus) out.push({ type: 'toHit', target: 'any', value: m.attackBonus });
     if (m.damageBonus) out.push({ type: 'dmgBonus', target: 'weapon', value: m.damageBonus });
@@ -759,6 +767,7 @@
     if (m.immune) out.push({ type: 'immune', value: [].concat(m.immune) });
     [].concat(m.advSaves || []).forEach(a => out.push({ type: 'adv', target: `save_${a}` }));
     [].concat(m.advSkills || []).forEach(k => out.push({ type: 'adv', target: `skill_${k}` }));
+    [].concat(m.advChecks || []).forEach(a => out.push({ type: 'adv', target: `check_${a}` }));   // Enhance Ability
     // "+N to spell attack rolls" (Rod of the Pact Keeper, Wand of the War Mage): the item's DC bonus, its +N name, or its text
     if (/spell attack rolls/i.test(def.text || '')) { const v = (out.find(x => x.type === 'spellDC') || {}).value || +((/\+(\d)\b/.exec(def.name || '') || [])[1]) || +((/\+(\d) bonus to spell attack/i.exec(def.text) || [])[1]) || 0; if (v && !out.some(x => x.type === 'spellAtk')) out.push({ type: 'spellAtk', value: v }); }
     if (def.type === 'armor' && def.bonus) out.push({ type: 'ac', value: def.bonus, when: 'armor' });
@@ -777,6 +786,10 @@
     if (m.maxHp) out.push({ type: 'hp', value: m.maxHp });
     [['attackBonusDice', 'attack'], ['saveBonusDice', 'save'], ['checkBonusDice', 'check']].forEach(([k, t]) => { if (m[k]) out.push({ type: 'd20Dice', target: t, value: m[k] }); });
     if (m.attackersAdv) out.push({ type: 'attackers', value: 'adv' }); if (m.attackersDis) out.push({ type: 'attackers', value: 'dis' });
+    // a potion's or an item's effect on you: an ability score (Giant Strength), a Fly/Swim/Climb Speed ('speed': your Speed), a sense
+    Object.entries(m.abilSet || {}).forEach(([a, v]) => out.push({ type: 'abilSet', target: a, value: v }));
+    [['flySpeed', 'Fly'], ['swimSpeed', 'Swim'], ['climbSpeed', 'Climb']].forEach(([k, n]) => { if (m[k]) out.push({ type: 'sense', value: m[k] === 'speed' ? `${n} Speed equal to your Speed` : `${n} Speed ${m[k]} ft` }); });
+    [].concat(m.sense || []).forEach(v => out.push({ type: 'sense', value: v }));
     return out;
   }
   const ARMOR_WORDS = /\b(armor|armour|mail|plate|leather|hide|breastplate|splint|scale|padded)\b/;
@@ -909,6 +922,8 @@
       Object.keys(classLv).forEach(cn => { const lv = classLv[cn], cx = lv === level ? ctx : { level: lv, pb, mods }; if (cx !== ctx) ctxs.push(cx); ctxByClass[cn] = cx; });
     }
     const hide = (o, k, v) => { Object.defineProperty(o, k, { value: v, enumerable: false, configurable: true, writable: true }); return o; };
+    // a chosen option with its own resource (a species trait choice: the feature tracks it) or its own button (Rage of the Wilds: Eagle)
+    const withOpt = (f, o) => o.uses === undefined && !o.use && !o.act ? f : Object.assign({}, f, o.uses !== undefined ? { uses: o.uses, recharge: o.recharge } : {}, o.use ? { use: o.use } : {}, o.act ? { act: o.act } : {});
     const pick = (f, cx = ctx) => {
       if ((f.level || 1) > cx.level) return;
       const entry = { name: f.name, source: f.source, def: f, choice: null };
@@ -916,8 +931,7 @@
         const ch = choices[f.name];
         const opt = f.choices.find(c => c.name === ch);
         if (opt) entry.choice = opt;
-        // a chosen option with its own resource (a species trait choice): the feature tracks it
-        if (opt && opt.uses !== undefined) entry.def = Object.assign({}, f, { uses: opt.uses, recharge: opt.recharge });
+        if (opt) entry.def = withOpt(f, opt);
       }
       list.push(cx === ctx ? entry : hide(entry, 'ctx', cx));   // only another class's level is kept (no cost for one class)
     };
@@ -930,36 +944,43 @@
     speciesTraits(d.race).forEach(f => pick(f));
     const feats = featsOf(d);
     feats.forEach(f => {
-      const e = { name: f.name, source: 'feat', def: f.def, choice: null, feat: f };
-      if (f.def.choices) e.choice = f.def.choices.find(c => c.name === choices[f.name]) || null;   // picked at Sync
+      // "the ability you raised with this feat" ($choice in a DC, $choiceMod in uses): the ability picked with it
+      const def = ABILS.includes(f.choice) && /"\$choice(Mod)?"/.test(JSON.stringify(f.def)) ? JSON.parse(JSON.stringify(f.def).replace(/"\$choice"/g, `"${f.choice}"`).replace(/"\$choiceMod"/g, `"${f.choice}Mod"`)) : f.def;
+      const e = { name: f.name, source: 'feat', def, choice: null, feat: f };
+      if (def.choices) e.choice = def.choices.find(c => c.name === choices[f.n > 1 ? `${f.name} #${f.n}` : f.name]) || null;   // picked at Sync (a second copy: "Name #2")
+      if (e.choice) e.def = withOpt(def, e.choice);
       list.push(e);
     });
-    // Fighting Style picks are feats too (stored as choices).
-    ['Fighting Style', 'Additional Fighting Style'].forEach(k => { const v = choices[k]; if (v && FEATS[v] && !feats.some(f => f.name === v)) list.push({ name: v, source: 'feat', def: Object.assign({ name: v, feat: true }, FEATS[v]), choice: null }); });
-    const invs = [].concat(choices['Eldritch Invocations'] || []);
+    // Fighting Style picks are feats too (stored as choices), also the style a feat grants (Fighting Initiate: choices['Fighting Initiate']).
+    ['Fighting Style', 'Additional Fighting Style'].concat(feats.filter(f => f.def.style).map(f => f.name)).forEach(k => { const v = choices[k]; if (v && FEATS[v] && !list.some(f => f.name === v)) list.push({ name: v, source: 'feat', def: Object.assign({ name: v, feat: true }, FEATS[v]), choice: null }); });
+    // invocations: a Warlock's, and the ones a feat grants under its own name (Eldritch Adept: choices['Eldritch Adept'])
+    const invs = [...new Set([].concat(choices['Eldritch Invocations'] || [], ...feats.filter(f => f.def.invocations).map(f => choices[f.name] || [])))];
     invs.forEach(n => { const iv = INVOCATIONS[n]; if (iv) list.push({ name: n, source: 'invocation', def: Object.assign({ name: n }, iv), choice: null }); });
     // Magic items you carry (and are attuned to, when they need it)
     const items = itemsOf(d);
     items.forEach(it => {
       const def = it.def, use = def.use || {};
-      const fd = { name: it.name, text: def.text || '', fx: itemFx(def), item: true };
+      const fd = { name: it.name, text: def.text || '', fx: itemFx(def), item: true, training: def.training };
       // Charges come back on a Long Rest (the app's dawn): all of them, or def.recharge dice of them ('1d6+1'); 'never': they don't.
       if (def.charges) { const rc = def.recharge; fd.uses = def.charges; fd.recharge = rc === 'short' || rc === 'never' ? rc : 'long'; if (rc && !['dawn', 'long', 'short', 'never'].includes(rc)) fd.regain = String(rc); }
-      if (use.heal || use.tempHp) { fd.act = use.act || (def.type === 'potion' ? 'bonus' : 'magic'); fd.use = Object.assign({}, use.heal ? { heal: use.heal } : {}, use.tempHp ? { tempHp: use.tempHp } : {}); }
+      if (use.heal || use.tempHp || use.self) { fd.act = use.act || (def.type === 'potion' ? 'bonus' : 'magic'); fd.use = Object.assign({}, use.heal ? { heal: use.heal } : {}, use.tempHp ? { tempHp: use.tempHp } : {}, use.self ? { self: use.self } : {}); }
       // What its charges do (def.options, modules/PACKS.md): each a button on the item's card. A spell (cast) pays its own
       // casting time when it is cast (js/features-ui.js castFromItem), so it is free here; one option alone needs no window.
       // use.apply: what a one-use item does when it is used (a feature use block: a save with damage, an effect on yourself...)
       else if (use.apply) { fd.act = use.act || (def.type === 'potion' ? 'bonus' : 'magic'); fd.use = Object.assign({}, use.apply); }
-      else if (def.charges && Array.isArray(def.options) && def.options.length) {
-        // cost 0: at will (free: no charge is spent). lvl: the spell is cast at that level (Staff of Power's Fireball).
-        const opts = def.options.map(o => Object.assign({ name: o.name, text: o.text || '', cost: o.cost === 0 ? 0 : o.cost || 1, act: o.cast ? 'free' : (o.act || def.act || 'magic'),
-          use: o.cast ? { cast: o.cast, dc: o.dc, atk: o.atk, up: o.up || 0, lvl: o.lvl } : Object.assign({}, o.use || {}) }, o.cost === 0 ? { free: true } : {}));
-        if (opts.length > 1) { fd.act = opts.every(o => o.act === opts[0].act) ? opts[0].act : 'free'; fd.options = opts; }
-        else { const o = opts[0]; fd.act = o.act; fd.use = Object.assign(o.text && !Object.keys(o.use).length ? { note: o.text } : {}, o.use, o.cost > 1 ? { cost: { res: it.name, n: o.cost } } : {}); }   // shortcut: one option alone can't be cost 0 (that is an item without charges), upgrade if a pack needs it
+      else if (Array.isArray(def.options) && def.options.length) {
+        // cost 0: at will (free: no charge is spent). lvl: the spell is cast at that level (Staff of Power's Fireball). up: up to that many
+        // extra charges, a slot level each. An item without charges: each option is at will (cost 0) or has its own uses (recharge 'dawn').
+        const opts = def.options.map(o => Object.assign({ name: o.name, text: o.text || '', cost: o.cost === 0 || (!def.charges && o.uses === undefined) ? 0 : o.cost || 1, act: o.cast ? 'free' : (o.act || def.act || 'magic'),
+          use: o.cast ? Object.assign({ cast: o.cast, dc: o.dc, atk: o.atk, up: o.up || 0, lvl: o.lvl }, o.use || {}) : Object.assign({}, o.use || {}) }, o.cost === 0 || (!def.charges && o.uses === undefined) ? { free: true } : {}, o.uses !== undefined ? { uses: o.uses, recharge: o.recharge || 'dawn' } : {}));
+        if (opts.length > 1 || !def.charges) { fd.act = opts.every(o => o.act === opts[0].act) ? opts[0].act : 'free'; fd.options = opts; }
+        else { const o = opts[0]; fd.act = o.act; fd.use = Object.assign(o.text && !Object.keys(o.use).length ? { note: o.text } : {}, o.use, o.cost > 1 ? { cost: { res: it.name, n: o.cost } } : {}); }
       }
       // a one-use item with only rules text (an oil, a dust, a Spell Scroll): a Use button that spends it and shows the text
       if (!fd.use && !fd.options && use.consumable) { fd.act = use.act || (def.type === 'potion' ? 'bonus' : 'magic'); fd.use = { note: use.text || '' }; }
-      list.push({ name: it.name, source: 'item', def: fd, choice: null, item: it.entry, itemDef: def });
+      // an item that asks a choice (Ioun Stone kind, Armor of Resistance type): the pick on its inventory line
+      const c0 = Array.isArray(def.choices) ? def.choices.find(c => c.name === it.entry.choice) : null, ch = c0 ? Object.assign({}, c0, { fx: itemFx({ fx: c0.fx, mods: c0.mods }) }) : null;
+      list.push({ name: it.name, source: 'item', def: ch ? withOpt(fd, ch) : fd, choice: ch, item: it.entry, itemDef: def });
     });
 
     // Spells and potions working on you now (d.spellFx [{ name, mods }], the mobile tracker's active effects): their mods as effects
@@ -969,7 +990,10 @@
     const live = x => !x.whenOn || [].concat(x.whenOn).some(n => on.has(n));
     // an effect of a class feature remembers its class's ctx (hidden, so the profile reads as before), for p.val
     const own = multi ? (e, x) => (e.ctx && e.ctx !== ctx ? hide(x, '_ctx', e.ctx) : x) : (e, x) => x;
+    // effects of items and active effects are marked (hidden): their abil and Max HP aren't in the sheet's numbers yet
+    const own0 = own, wornSrc = new Set(['item', 'spell']);
     list.forEach(e => {
+      const own = wornSrc.has(e.source) ? (e2, x) => hide(own0(e2, x), '_worn', true) : own0;
       const src = e.choice ? `${e.name} (${e.choice.name})` : e.name;
       // a feat's "$choice" target is the ability picked with it (Resilient: the save you gain)
       (e.def.fx || []).forEach(x => { if (live(x)) fx.push(own(e, Object.assign({ src }, x, x.target === '$choice' ? { target: e.feat && e.feat.choice } : {}))); });
@@ -999,6 +1023,9 @@
     const cast = castingOf(classes);
     p.casting = cast.casting; p.slotInfo = cast.slotInfo;
     // Items that set an ability score while you're attuned (Gauntlets of Ogre Power: STR 19), when that's higher
+    // +N to an ability up to a max (Belt of Dwarvenkind, Ioun Stone; abil): from items and effects only, the creator already put class and feat ones in the scores
+    const con0 = mods.con;
+    fx.forEach(x => { if (x.type !== 'abil' || !ABILS.includes(x.target) || !x._worn) return; const mx = x.max || 20; if (scores[x.target] < mx) { scores[x.target] = Math.min(mx, scores[x.target] + scale(x.value, ctx)); mods[x.target] = mod(scores[x.target]); } });
     p.abilSet = {};
     fx.filter(x => x.type === 'abilSet' && ABILS.includes(x.target)).forEach(x => { const v = scale(x.value, ctx); if (!p.abilSet[x.target] || v > p.abilSet[x.target].value) p.abilSet[x.target] = { value: v, src: x.src }; });
     Object.entries(p.abilSet).forEach(([a, x]) => { if (scores[a] < x.value) { scores[a] = x.value; mods[a] = mod(x.value); } });
@@ -1051,6 +1078,9 @@
     p.attacks = Math.max(1, ...p.of('attacks').map(x => p.val(x)));
     p.critRange = Math.min(20, ...p.of('critRange').map(x => p.val(x)));
     p.hpBonus = p.of('hp').reduce((s, x) => s + p.val(x), 0);
+    // Max HP the sheet doesn't hold yet: items' and effects' (Aid, Amulet of Health's CON): add it to the sheet's Max HP
+    p.hpItems = p.of('hp').filter(x => x._worn).reduce((s, x) => s + p.val(x), 0) + level * (mods.con - con0);
+    p.ignoreResist = [...new Set([].concat(...p.of('ignoreResist').map(x => x.value)).map(t => String(t).toLowerCase()))];   // Elemental Adept, Spellfire Adept: their type ignores Resistance
     p.jack = p.of('jack').length > 0;
     p.reliable = p.of('reliable').length > 0;
     p.evasion = p.of('evasion').length > 0;
@@ -1074,7 +1104,8 @@
 
   // How a sheet weapon attacks with this profile: ability, to-hit, damage dice and bonus, properties.
   function weaponProfile(p, w = {}) {
-    const wi = weaponInfo(w.name) || (w.range === 'ranged' ? { name: w.name, props: [], range: 'ranged', cat: 'unknown' } : { name: w.name, props: [], range: 'melee', cat: 'unknown' });
+    const mi = weaponItem(p.d || {}, w), base = mi && mi.def.weapon && mi.def.weapon.base;   // a magic weapon's kind (weapon.base, a staff is a Quarterstaff)
+    const wi = weaponInfo(w.name) || (base && weaponInfo(base)) || (mi && (mi.def.type === 'staff') && weaponInfo('Quarterstaff')) || (w.range === 'ranged' ? { name: w.name, props: [], range: 'ranged', cat: 'unknown' } : { name: w.name, props: [], range: 'melee', cat: 'unknown' });
     const ranged = w.range ? w.range === 'ranged' : wi.range === 'ranged';
     // Improvised: an object ("Improvised ..."), or a melee weapon without the Thrown property thrown (1d4, 20/60)
     const thrownOdd = ranged && wi.range === 'melee' && wi.cat !== 'unknown' && wi.cat !== 'unarmed' && wi.cat !== 'improvised' && !hasProp(wi, 'T');
@@ -1111,7 +1142,6 @@
       if (ok) { const v = p.val(x); dmgBonus += v; dmgWhy.push(`${x.src} +${v}`); }
     });
     // Magic weapons: a pack item ("Giant Slayer Longsword") or "+N" in the name
-    const mi = weaponItem(p.d || {}, w);
     const plus = (mi && mi.active && (mi.def.bonus || (mi.def.weapon && mi.def.weapon.bonus))) || (+(String(w.name || '').match(/\+([1-3])\b/) || [])[1] || 0);
     if (plus) { toHit += plus; dmgBonus += plus; why.push(`magic +${plus}`); dmgWhy.push(`magic +${plus}`); }
     // a blade that has to be lit first (Flame Tongue: a Bonus Action lights it, another puts it out; js/itemfx.js): no extra damage while unlit
@@ -2080,6 +2110,7 @@
     // Boon of Irresistible Offense: B/P/S damage ignores Resistance
     const hs = src && hostFor(api, src);
     if (hs && hs.p.hooks.irresistible) out = out.map(x => BPS.includes(x.type) && (c.resist || []).includes(x.type) ? Object.assign({}, x, { amount: x.amount * 2 }) : x);
+    else if (hs && hs.p.ignoreResist.length) out = out.map(x => hs.p.ignoreResist.includes(x.type) && (c.resist || []).includes(x.type) ? Object.assign({}, x, { amount: x.amount * 2 }) : x);   // ignoreResist fx (Elemental Adept)
     // an ally's aura that gives Resistance (a pack's Aura of Warding): halved here, unless the creature already resists or ignores that type
     if (c.side) {
       const au = auraFor(api, c);
@@ -2171,11 +2202,26 @@
     // options you pick a few of (maneuvers): only the picked ones, once you have picked
     const pick = u.def && u.def.pick; const picked = pick ? [].concat((p.choices || {})[pick.key] || []) : [];
     if (picked.length) out = out.filter(o => o.always || picked.includes(o.name));
-    if (u.name === 'Channel Divinity') p.list.forEach(e => { if (e.def.cdOption) out.push(e.def.cdOption); });
     if (u.name === 'Cunning Strike') p.list.forEach(e => { if (e.def.cunning) out.push({ name: e.def.cunning.name, text: e.def.cunning.text || '', use: { cunning: e.def.cunning.name } }); });
-    // a feature elsewhere can add an option to this one: addOption: { to: "Monk's Focus", name, cost, act, use, text }
-    p.list.forEach(e => { [].concat(e.def.addOption || []).forEach(o => { if (o.to === u.name) out.push(o); }); });
+    return out.concat(extraOptions(p, u.name));
+  }
+  // Options other features add to this one: a subclass's Channel Divinity (cdOption; a feature with cd: true or optionOf: 'Channel Divinity'
+  // is one, spending that feature's use), and addOption: { to: "Monk's Focus", name, cost, act, use, text }. use.toggle: the switch it turns on.
+  function extraOptions(p, name) {
+    const out = [], sw = (o, n) => (o.use && o.use.toggle === true ? Object.assign({}, o, { use: Object.assign({}, o.use, { toggle: n }) }) : o);
+    p.list.forEach(e => {
+      const d = e.def;
+      if (name === 'Channel Divinity' && d.cdOption) out.push(sw(d.cdOption, e.name));
+      else if (d.optionOf === name || (d.cd && name === 'Channel Divinity')) out.push(Object.assign({ name: e.name, text: d.text || '', act: d.act, use: d.toggle ? Object.assign({}, d.use, { toggle: e.name }) : d.use || { note: '' } }, d.use && d.use.cost ? { cost: d.use.cost } : {}));
+      [].concat(d.addOption || []).forEach(o => { if (o.to === name) out.push(o); });
+    });
     return out;
+  }
+  // Who may attune to an item (attuneBy: ['Wizard'] or 'spellcaster'): '' when this character may, else who may.
+  function canAttune(d, def) {
+    const by = def && def.attuneBy; if (!by) return '';
+    if (by === 'spellcaster') return d.spellAbility || (d.spells || []).length ? '' : 'a spellcaster';
+    const cls = classesOf(d).map(c => c.className); return [].concat(by).some(n => cls.includes(n)) ? '' : [].concat(by).join(' or ');
   }
   // No option named: heal a hurt ally (or the target if it's an ally), Turn Undead against undead, else harm.
   function autoOption(api, c, p, u, tgt) {
@@ -2420,17 +2466,20 @@
   function spellInfo(sp) {
     const o = sp && typeof sp === 'object' ? sp : {}, lib = (E.SPELLS || {})[spellSlug(o.name || sp)] || {};
     const dmg = Array.isArray(o.damage) ? o.damage : (lib.damage || []);
-    return { school: String(o.school || lib.school || '').toLowerCase(), types: [].concat(dmg).map(d => String((d && d.type) || '').toLowerCase()).filter(Boolean) };
+    return { name: o.name || lib.name || String(sp || ''), school: String(o.school || lib.school || '').toLowerCase(), types: [].concat(dmg).map(d => String((d && d.type) || '').toLowerCase()).filter(Boolean), classes: o.classes || lib.classes || [] };
   }
   // Extra damage on a spell: [{src, amount}]. dmgBonus effects with target 'cantrip' (damage cantrips), or target
-  // 'spell' limited by school (Empowered Evocation) and/or dmgType (Elemental Affinity), for spells of any level.
+  // 'spell' limited by school (Empowered Evocation) and/or dmgType (Elemental Affinity), for spells of any level. Either kind can be
+  // limited to a class's spell list (cls: Potent Spellcasting) or to named spells (spells: Agonizing Blast's Eldritch Blast).
   function spellDamageParts(p, o = {}) {
     if (!p) return [];
     const out = []; let info = null;
     p.of('dmgBonus').forEach(x => {
-      if (x.target === 'cantrip') { if (!(o.level > 0)) out.push({ src: x.src, amount: p.val(x) }); return; }
-      if (x.target !== 'spell') return;
+      if (x.target !== 'cantrip' && x.target !== 'spell') return;
       info = info || spellInfo(o.spell);
+      if (x.cls && !info.classes.includes(x.cls)) return;
+      if (x.spells && !x.spells.some(n => spellSlug(n) === spellSlug(info.name))) return;
+      if (x.target === 'cantrip') { if (!(o.level > 0)) out.push({ src: x.src, amount: p.val(x) }); return; }
       if (!info.types.length) return;
       if (x.school && info.school !== String(x.school).toLowerCase()) return;
       if (x.dmgType && !info.types.includes(String(x.dmgType).toLowerCase())) return;
@@ -2481,7 +2530,7 @@
   function onInitiativeWrapped(h) { const out = _onInit(h); h.st.combat = true; return out; }
 
   Object.assign(F, {
-    profileOf, applyToCreature, heldWeapons, refresh, auraFor, auraImmune, useFeature: useFeatureEngine, findUsable, optionsOf, unarmedAttack, autoOption,
+    profileOf, applyToCreature, heldWeapons, refresh, auraFor, auraImmune, useFeature: useFeatureEngine, findUsable, optionsOf, extraOptions, canAttune, unarmedAttack, autoOption,
     healBonus, spellDamageBonus, healBonusFor, maxHealTopUp, spellDamageBonusFor, spellDamageParts, spellInfo, HEAL_SPELLS, bgFeat, BG_FEATS, unknownFeats,
     // multiclassing
     classesOf, casterOf, spellSlotsFor, spellAbilityOf, sourceLevel, classLevelOf: clv, ctxOfEntry: ectx, SLOT_TABLE, PACT_TABLE,
