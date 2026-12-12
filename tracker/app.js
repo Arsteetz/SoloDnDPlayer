@@ -42,7 +42,7 @@
   const jAdd = (kind, text) => S.journal.entries.push({ t: Date.now(), day: S.journal.day, kind, text });
   let toastTimer;
   function toast(html) {
-    const el = $('toast'); el.innerHTML = html; el.hidden = false;
+    const el = $('toast'); el.innerHTML = html; el.hidden = false; el.onclick = () => { el.hidden = true; };   // tap to dismiss: it covers the page for 6 s
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 6000);
   }
   // A d20 test: auto rolls it, manual says what to roll. why: where Advantage comes from (a feature or an item), if anywhere.
