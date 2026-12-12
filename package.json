@@ -1,0 +1,11 @@
+{
+  "name": "soloplay",
+  "private": true,
+  "scripts": {
+    "test": "node tests/run.js"
+  },
+  "devDependencies": {
+    "axe-core": "^4.10.3",
+    "puppeteer-core": "^22.15.0"
+  }
+}

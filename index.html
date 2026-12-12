@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Solo Adventurer's Dashboard</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="solo/dm.css">
+  <link rel="stylesheet" href="css/battle.css">
+  <link rel="stylesheet" href="css/builder.css">
+  <script src="js/shell.js"></script>
+</head>
+<body>
+
+  <!-- Pop-up used for feature choices, skill picks and short rests -->
+  <div id="modalOverlay" onclick="if(event.target===this) dismissModal()">
+    <div id="modalBox" role="dialog" aria-modal="true" aria-labelledby="modalTitle" tabindex="-1">
+      <h2 id="modalTitle">Title</h2>
+      <div id="modalContent"></div>
+    </div>
+  </div>
+
+  <a class="skip-link" href="#appMain">Skip to game</a>
+  <header class="header">
+    <h1>Solo Adventurer</h1>
+    <!-- UI-01: text tabs (no emoji, A11Y-11); the open one has aria-current="page" (showTab in js/play.js) -->
+    <nav class="tabs" aria-label="Pages">
+      <a class="tab-btn" href="engine.html" title="The campaign: Free play with scene packs, milestones, the oracle and the world guide. Fights it starts are played here on Play.">Adventure</a>
+      <button class="tab-btn active" data-tab="play" aria-current="page" onclick="showTab('play')" title="The one place to play: your party, the log, the map and every fight">Play</button>
+      <button class="tab-btn" data-tab="character" onclick="showTab('character')">Character</button>
+      <button class="tab-btn" data-tab="mapprep" onclick="showTab('mapprep')" title="Prepare a fight's map ahead of time: walls, starting squares, traps, hazards and loot (js/mapprep.js)">Map Prep</button>
+      <button class="tab-btn" data-tab="journal" onclick="showTab('journal')" title="The log by in-game day: headers, editing and Markdown export">Journal</button>
+    </nav>
+    <!-- UI-01 / NP-09: Saved, Day, Rest, Undo, More. Level is read-only here; setting it by hand, Re-sync, the backup and the
+         Rules Browser are under More (js/shell.js runs the menus). -->
+    <div class="header-controls">
+      <span id="saveStatus" class="muted" role="status"></span>
+      <input type="number" id="charLevelNum" value="1" min="1" max="20" onchange="handleLevelChange()" hidden>
+      <span class="muted hdr-level" title="Level and Proficiency Bonus of the character on screen. Level up with a Milestone on the Adventure page, or set it by hand under More.">Level <strong id="charLevelOut">1</strong> · Prof <strong id="charProfOut">+2</strong></span>
+      <button class="mini-btn ghost" id="startHereBtn" onclick="Onboarding.open()" title="Start an adventure: a new hero and world, or a ready-made adventure">Start here</button>
+      <button class="mini-btn ghost" id="journalDayBadge" onclick="Journal.nextDay()" title="The in-game day new log lines go to. Click to start the next day (Undo goes back; the Journal tab sets any day)">Day 1</button>
+      <div class="menu-wrap">
+        <button class="menu-btn" id="restBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="restMenu" title="Short or Long Rest for the whole party">Rest <span aria-hidden="true">▾</span></button>
+        <div class="menu" id="restMenu" role="menu" aria-label="Rest" hidden>
+          <button role="menuitem" onclick="partyShortRest()" title="Short Rest for the whole party: spend Hit Dice, get back short-rest uses">Short rest</button>
+          <button role="menuitem" onclick="partyLongRest()" title="Long Rest for the whole party: full HP, spell slots and uses">Long rest</button>
+        </div>
+      </div>
+      <button id="undoBtn" onclick="Undo.undo()" disabled title="Undo (play): nothing to undo yet" aria-label="Undo (play)">Undo</button>
+      <div class="menu-wrap">
+        <button class="menu-btn" id="moreBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu">More <span aria-hidden="true">▾</span></button>
+        <div class="menu" id="moreMenu" role="menu" aria-label="More" hidden>
+          <button role="menuitem" onclick="setLevelByHand()" title="Sets the level by hand. A Milestone on the Adventure page is the usual way to level up.">Set level by hand…</button>
+          <button role="menuitem" onclick="syncFeatures(true)" title="Features sync by themselves when class, species, background or level change. Use this to repair a sheet: it re-applies everything, including class saves and hit die.">Re-sync features</button>
+          <button role="menuitem" id="backupAge" onclick="exportBackup()" title="Download a full backup">Download backup (last: never)</button>
+          <a role="menuitem" href="rules.html" target="_blank" class="header-link" title="Browse every class, species, background, skill and spell slot option">Rules Browser</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="appMain" tabindex="-1">
+  <div id="srAnnounce" class="sr-only" role="status" aria-live="polite"></div>
+  <!-- ================= PLAY ================= -->
+  <section class="tab-page active" id="tab-play">
+    <div class="play-grid">
+
+      <!-- Party (UI-04): one card per member; the one on screen opens (js/party.js renderRoster) -->
+      <aside class="panel" id="playCard" aria-labelledby="partyH">
+        <h2 class="sr-only" id="partyH">Party</h2>
+        <div id="partyBefore" class="roster"></div>
+        <div id="pcDetail" class="pc-card">
+        <div class="pc-head">
+          <div class="portrait" id="playInitials" aria-hidden="true">?</div>
+          <div>
+            <h3 class="pc-name" id="playName">Unnamed Adventurer</h3>
+            <div class="muted" id="playSub"></div>
+            <div id="playMode"></div>
+          </div>
+        </div>
+        <div id="playHP"></div>
+        <div class="hp-adjust">
+          <input type="number" id="hpDelta" placeholder="Amount" min="0" aria-label="Damage or healing amount">
+          <button class="mini-btn" onclick="applyHPChange(-1)" title="Take damage (Temp HP is used first)">Damage</button>
+          <button class="mini-btn" onclick="applyHPChange(1)" title="Heal">Heal</button>
+        </div>
+
+        <div id="deathSaveBox" class="sub-card death-box" style="display:none;">
+          <strong class="accent tiny">DEATH SAVES</strong>
+          <div class="inline-group" style="margin:4px 0 0;">
+            <div class="bubble-wrap">✓ <div class="ds-bubble ds-success" id="ds-s-0" role="button" tabindex="0" aria-pressed="false" aria-label="Death save success 1" onclick="toggleDeathSave('successes',0)"></div><div class="ds-bubble ds-success" id="ds-s-1" role="button" tabindex="0" aria-pressed="false" aria-label="Death save success 2" onclick="toggleDeathSave('successes',1)"></div><div class="ds-bubble ds-success" id="ds-s-2" role="button" tabindex="0" aria-pressed="false" aria-label="Death save success 3" onclick="toggleDeathSave('successes',2)"></div></div>
+            <div class="bubble-wrap">✗ <div class="ds-bubble ds-fail" id="ds-f-0" role="button" tabindex="0" aria-pressed="false" aria-label="Death save failure 1" onclick="toggleDeathSave('failures',0)"></div><div class="ds-bubble ds-fail" id="ds-f-1" role="button" tabindex="0" aria-pressed="false" aria-label="Death save failure 2" onclick="toggleDeathSave('failures',1)"></div><div class="ds-bubble ds-fail" id="ds-f-2" role="button" tabindex="0" aria-pressed="false" aria-label="Death save failure 3" onclick="toggleDeathSave('failures',2)"></div></div>
+            <button class="mini-btn primary" onclick="rollDeathSave()">🎲 Roll</button>
+          </div>
+        </div>
+
+        <div class="pstats" id="playStats"></div>
+
+        <h3 class="section-label">Saving throws</h3>
+        <div id="saveButtons" class="save-buttons"></div>
+        <h3 class="section-label">Any other check</h3>
+        <div class="inline-group"><select id="checkSelect" aria-label="Ability check or save to roll" onchange="rollFromSelect(this.value)" style="flex:3;"></select><input type="number" id="checkDC" placeholder="DC" min="1" max="40" aria-label="Check DC" title="Optional DC: the check is scored against it and Success or Failure goes in the log" style="flex:1; min-width:0;"></div>
+
+        <h3 class="section-label">Effects and conditions</h3>
+        <div id="playEffects" class="chips"></div>
+        <div id="playerConditions"></div>
+        <div id="playNotes"></div>
+        </div>
+        <div id="partyRoster" class="roster"></div>
+      </aside>
+
+      <!-- Log + composer -->
+      <section class="panel play-center" aria-label="Adventure log and actions">
+        <!-- NP-02: first visit, no classed character yet (js/onboarding.js) -->
+        <div id="onboard" class="onboard" hidden></div>
+        <div class="log-page">
+          <div class="log-head">
+            <h2 class="log-title" id="logTitle">Adventure log</h2>
+            <span class="spacer"></span>
+            <button class="mini-btn ghost" onclick="clearLog()" title="Clear the log" aria-label="Clear the log"><span aria-hidden="true">🧹</span></button>
+          </div>
+          <div id="log" contenteditable="true" aria-label="Adventure log" title="You can type your own notes here too"></div>
+          <div class="log-write"><label class="sr-only" for="storyIn">Write what happens next</label><textarea id="storyIn" rows="1" placeholder="Write what happens next" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();SoloFlow.write();}"></textarea><button class="mini-btn" onclick="SoloFlow.write()">Add to the log</button></div>
+        </div>
+        <!-- Composer: Next step, then Act / Ask the oracle / Scene / Attacks, spells and items (js/soloflow.js, README "Solo play flow") -->
+        <div id="soloFlow" class="composer"><div class="solo-flow">
+          <div id="sfNext"></div>
+          <div class="sf-tabrow"><div id="sfTabs" role="tablist" aria-label="What to do"></div><span class="spacer"></span>
+            <span class="muted sf-who">Rolling as <strong id="sfWho">you</strong></span>
+            <label class="muted sf-adv" title="Advantage is worked out for you. Use this only to force the next roll.">Advantage
+              <select id="rollOverride" onchange="setMode(this.value)">
+                <option value="normal">Auto</option><option value="adv">Force advantage</option><option value="dis">Force disadvantage</option>
+              </select>
+            </label></div>
+          <div id="sfBody"></div>
+          <div id="sfItems" role="tabpanel" aria-labelledby="sfTab-items" hidden><div id="actionsBar" class="actions-bar"></div></div>
+        </div></div>
+      </section>
+
+      <!-- Scene (UI-04) and the fight -->
+      <aside class="panel play-side" aria-labelledby="sceneTitle">
+        <div id="scenePanel"><h2 class="scene-title" id="sceneTitle">The scene</h2></div>
+        <div id="fightBlock" hidden>
+          <h2 class="panel-title">Fight</h2>
+          <div id="combatBar" class="combat-bar"></div>
+          <div id="enemyTracker"></div>
+          <button class="mini-btn ghost" onclick="clearDefeated()" style="margin-top:6px;">Clear defeated</button>
+        </div>
+        <div class="scene-actions">
+          <button class="primary" id="startFightBtn" onclick="Play.fightDialog()">Start a fight</button>
+          <div class="inline-group" id="sceneTools"><button id="openMapBtn" onclick="Play.toggleMap()">Open map</button></div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Start a fight: pick the foes, then the fight's options (the combat bar lives here until the fight starts) -->
+    <dialog id="fightDlg" class="app-dialog" aria-labelledby="fightDlgTitle">
+      <h2 id="fightDlgTitle">Start a fight</h2>
+      <div id="monsterInfo" class="muted" style="margin-bottom:6px;"></div>
+      <div class="inline-group">
+        <input type="text" id="newEnemyName" placeholder="SRD monster or any name" aria-label="Enemy: an SRD monster or any name" list="monsterList" oninput="onEnemyNameInput()" style="flex:3;">
+        <datalist id="monsterList"></datalist>
+        <input type="number" id="newEnemyCount" placeholder="×1" min="1" max="12" aria-label="How many" title="How many">
+      </div>
+      <div class="inline-group">
+        <input type="number" id="newEnemyHP" placeholder="HP" aria-label="Hit points">
+        <input type="number" id="newEnemyAC" placeholder="AC" aria-label="Armor Class">
+        <input type="number" id="newEnemyInit" placeholder="Init +" aria-label="Initiative bonus" title="Initiative bonus">
+        <button onclick="addEnemy()">Add</button>
+      </div>
+      <div id="fightFoes" class="muted" style="margin:8px 0;"></div>
+      <div id="fightDlgBar"></div>
+      <div class="inline-group" style="margin-top:10px;justify-content:flex-end"><button data-close>Close</button></div>
+    </dialog>
+  </section>
+
+  <!-- ================= MAP PREP (js/mapprep.js) ================= -->
+  <section class="tab-page" id="tab-mapprep"><div class="mp-grid"><aside class="panel mp-lib" id="mapPrepLib" aria-label="Map library"></aside><section class="panel mp-board" aria-label="Map Prep board"><div id="mapPrepHead"></div><div id="prepMapSlot" class="play-map"></div></section><aside class="panel mp-side" id="mapPrepSide" aria-label="Map details"></aside></div></section>
+
+  <!-- ================= JOURNAL (js/journal.js) ================= -->
+  <section class="tab-page" id="tab-journal"><div class="jr-grid" id="journalPane"></div></section>
+
+  <!-- ================= CHARACTER (UI overhaul Phase 4, UI-06: identity band, summary bar, sub-tabs) ================= -->
+  <section class="tab-page" id="tab-character">
+    <div class="char-band">
+      <div class="char-portrait" id="charPortrait" aria-hidden="true">?</div>
+      <div class="char-id">
+        <h2 class="sr-only">Identity</h2>
+        <input type="text" id="charName" placeholder="Character name" aria-label="Character name" class="char-name sheet-fixed" onchange="renderPlay();CharSheet.band()">
+        <p id="charSubtitle" class="char-subtitle read-only"></p>
+        <div class="edit-only">
+        <div class="inline-group">
+          <select id="charRace" aria-label="Species" onchange="handleRaceChange()"><option value="">-- Species --</option></select>
+          <select id="charClass" aria-label="Class" onchange="handleClassChange()"><option value="">-- Class --</option></select>
+        </div>
+        <div class="inline-group">
+          <select id="charBackground" aria-label="Background" onchange="handleBackgroundChange()"><option value="">-- Background --</option></select>
+          <select id="charSubclass" aria-label="Subclass" onchange="renderPlay();CharSheet.band()"><option value="">-- Subclass --</option></select>
+        </div>
+        </div>
+        <div id="classLine" class="muted" style="display:none; margin:-4px 0 8px;" title="Multiclass: the class levels, first class first. Raise the Level box to choose which class gets the next level."></div>
+      </div>
+      <div class="char-band-tools char-tools">
+        <button class="mini-btn" id="editSheetBtn" aria-pressed="false" onclick="CharSheet.edit()">Edit sheet</button>
+        <span class="char-level">Level <strong id="charLevelShow">1</strong></span>
+        <button class="mini-btn" id="levelUpBtn" onclick="CharSheet.levelUp()">Level up…</button>
+        <button onclick="Builder.open()" class="mini-btn bld-open" title="Create a character step by step: species, class, background, ability scores, equipment and spells">New character</button>
+      </div>
+    </div>
+    <div class="char-summary vitals-grid">
+      <h2 class="sr-only">Summary</h2>
+      <div class="vital-box vital-hp"><strong>Hit points</strong><div class="hp-trio"><input type="number" id="charHP" aria-label="Hit Points" value="10" onchange="hpChanged()"><span aria-hidden="true">/</span><input type="number" id="charMaxHP" class="sheet-fixed" aria-label="Maximum Hit Points" value="10" onchange="maxHPEdited()"></div>
+        <div class="hp-extra"><label class="muted edit-only" title="Work out Max HP from class, level and CON"><input type="checkbox" id="autoHP" checked onchange="toggleAutoHP(this.checked)"> auto max</label> <span id="autoHPHint" class="edit-only"></span> <label class="muted">Temp <input type="number" id="charTempHP" aria-label="Temporary Hit Points" value="0" onchange="renderPlay()"></label></div></div>
+      <div class="vital-box vital-ac"><strong>Armor Class</strong><input type="number" id="charAC" class="sheet-fixed" aria-label="Armor Class" value="10" onchange="renderPlay()"></div>
+      <div class="vital-small">
+        <div class="vital-box"><strong>Initiative</strong><div id="charInit" class="vital-out">+0</div></div>
+        <div class="vital-box"><strong>Speed</strong><input type="text" id="charSpeed" class="sheet-fixed" aria-label="Speed" value="30ft" onchange="renderPlay()"></div>
+        <div class="vital-box"><strong>Proficiency</strong><div id="charProfShow" class="vital-out">+2</div></div>
+        <div class="vital-box"><strong>Hit dice</strong><input type="text" id="charHitDice" class="sheet-fixed" aria-label="Hit Dice" value="d8" onchange="hitDiceEdited()"><div id="hitDiceLeft" class="vital-out">1/1 left</div></div>
+        <div class="vital-box"><strong>Passive Perception</strong><div id="passivePerception" class="vital-out">10</div></div>
+      </div>
+    </div>
+    <div class="char-tabs" role="tablist" aria-label="Character pages" id="charTabs" onkeydown="ariaTabsKeys(event, t => CharSheet.tab(t.dataset.sub))">
+      <button role="tab" id="charTab-sheet" data-sub="sheet" aria-controls="charPanel-sheet" onclick="CharSheet.tab('sheet')">Sheet</button>
+      <button role="tab" id="charTab-spells" data-sub="spells" aria-controls="charPanel-spells" onclick="CharSheet.tab('spells')">Spells</button>
+      <button role="tab" id="charTab-inventory" data-sub="inventory" aria-controls="charPanel-inventory" onclick="CharSheet.tab('inventory')">Inventory</button>
+      <button role="tab" id="charTab-story" data-sub="story" aria-controls="charPanel-story" onclick="CharSheet.tab('story')">Story and notes</button>
+    </div>
+
+    <div class="sheet-grid char-sheet" id="charPanel-sheet" role="tabpanel" aria-labelledby="charTab-sheet">
+      <div class="panel">
+        <h2 class="panel-title">Abilities and saves</h2>
+        <p class="muted" style="margin:-4px 0 8px">Select a score to roll a check.</p>
+        <div class="stat-grid" id="statGrid"></div>
+      </div>
+      <div class="panel">
+        <h2 class="panel-title">Skills</h2>
+        <p class="muted read-only" style="margin:-4px 0 6px">● Proficient · ◎ Expertise</p>
+        <div class="skill-head edit-only" aria-hidden="true"><span>Prof.</span><span>Expert</span></div>
+        <div id="skills"></div>
+      </div>
+      <div class="panel">
+        <h2 class="panel-title">Attacks</h2>
+        <div id="equipPanel"><!-- the Melee and Ranged weapon sets: js/equipment.js --></div>
+        <div id="quickWeapons"></div>
+        <button onclick="addQuickWeapon()" class="edit-only" style="width:100%; margin-bottom:6px;">Add weapon</button>
+        <button onclick="Situations.improvised()" class="ghost edit-only" style="width:100%; margin-bottom:20px;" title="An object used as a weapon: 1d4, no Proficiency Bonus, thrown 20/60">Add improvised weapon</button>
+        <h2 class="panel-title">Features with uses</h2>
+        <div id="resourceTrackers"></div>
+        <div class="add-row edit-only" style="margin-top:8px;">
+          <label class="add-f" style="flex:3;">Feature or resource <input type="text" id="newTrackerName" placeholder="Custom feature"></label>
+          <label class="add-f add-num">Uses <input type="number" id="newTrackerMax" min="0"></label>
+          <label class="add-f" style="flex:2;">Recharges on <select id="newTrackerRecharge"><option value="long">Long Rest</option><option value="short">Short Rest</option><option value="shortOne">1 per Short Rest</option></select></label>
+          <button onclick="addCustomTracker()">Add feature</button>
+        </div>
+        <h2 class="panel-title">Wealth</h2>
+        <div class="currency-row">
+          <div><label for="cur-cp" class="coin-name">Copper</label><input type="number" id="cur-cp" value="0"></div>
+          <div><label for="cur-sp" class="coin-name">Silver</label><input type="number" id="cur-sp" value="0"></div>
+          <div><label for="cur-ep" class="coin-name">Electrum</label><input type="number" id="cur-ep" value="0"></div>
+          <div><label for="cur-gp" class="coin-name">Gold</label><input type="number" id="cur-gp" value="0"></div>
+          <div><label for="cur-pp" class="coin-name">Platinum</label><input type="number" id="cur-pp" value="0"></div>
+        </div>
+        <h2 class="panel-title">Armor and senses</h2>
+        <div id="fxArmorHost" class="edit-only"></div>
+        <div class="sub-card">
+          <div class="muted">Passive Insight <strong id="passiveInsight">10</strong> · Investigation <strong id="passiveInvestigation">10</strong></div>
+          <input type="text" id="charSenses" class="sheet-fixed" aria-label="Senses" placeholder="Darkvision 60ft..." style="margin-top:5px;">
+        </div>
+      </div>
+    </div>
+
+    <div class="sheet-grid two" id="charPanel-spells" role="tabpanel" aria-labelledby="charTab-spells" hidden>
+      <div class="panel">
+        <h2 class="panel-title">Spellcasting</h2>
+        <div class="inline-group sub-card">
+          <select id="spellAbility" class="edit-only" aria-label="Spellcasting ability" style="flex:2;" onchange="refreshSheet()"><option value="">- Spellcasting Stat -</option><option value="int">Intelligence</option><option value="wis">Wisdom</option><option value="cha">Charisma</option></select>
+          <div class="center"><strong class="muted tiny">Save DC</strong><div id="spellDC" class="accent bold">—</div></div>
+          <div class="center"><strong class="muted tiny">Attack bonus</strong><div id="spellAtk" class="accent bold">—</div></div>
+        </div>
+        <div id="spellByClass" class="muted" style="display:none; margin:4px 0 8px;" title="Multiclass: each class casts its spells with its own spellcasting ability"></div>
+        <h3 class="section-label">Spell slots <span class="muted">(filled in automatically from your class and level; casting uses them automatically)</span></h3>
+        <div id="spellSlotsContainer" class="sub-card"></div>
+        <details class="edit-only">
+          <summary class="muted">Set slots by hand</summary>
+          <div class="inline-group" style="margin-top:6px;">
+            <input type="number" id="slotLevel" aria-label="Slot level" placeholder="Lvl" min="1" max="9">
+            <input type="number" id="slotMax" aria-label="Number of slots" placeholder="Max" min="0">
+            <button onclick="updateMaxSlots()" style="flex:2;">Set Slots</button>
+          </div>
+        </details>
+      </div>
+      <div class="panel">
+        <div class="panel-title"><h2 class="h-inline">Known spells</h2> <button class="mini-btn bld-open edit-only" id="btnChooseSpells" onclick="Builder.pickSpells()" title="Pick cantrips and prepared spells from your class list">✨ Choose spells</button></div>
+        <div class="add-row edit-only">
+          <label class="add-f" style="flex:3;">Spell name <input type="text" id="newSpellName" placeholder="SRD names fill in the rest" list="srdSpellList" onchange="Builder.spellNameHint && Builder.spellNameHint()"></label>
+          <datalist id="srdSpellList"></datalist>
+          <label class="add-f">Level <input type="text" id="newSpellLvl" placeholder="C for cantrip"></label>
+          <label class="add-f" style="flex:2;">Damage <input type="text" id="newSpellDmg" placeholder="1d10"></label>
+          <button onclick="addSpell()">Add spell</button>
+        </div>
+        <div id="spellList"></div>
+      </div>
+    </div>
+
+    <div class="sheet-grid two" id="charPanel-inventory" role="tabpanel" aria-labelledby="charTab-inventory" hidden>
+      <div class="panel" id="inventoryPanel">
+        <h2 class="panel-title">Inventory</h2>
+        <div class="add-row">
+          <label class="add-f" style="flex:3;">Item name <input type="text" id="newItemName"></label>
+          <label class="add-f add-num">Quantity <input type="number" id="newItemQty" value="1" min="1"></label>
+          <button onclick="addItem()">Add item</button>
+        </div>
+        <div id="inventoryList" class="sub-card" style="min-height:100px;"></div>
+      </div>
+    </div>
+
+    <div class="sheet-grid two" id="charPanel-story" role="tabpanel" aria-labelledby="charTab-story" hidden>
+      <h2 class="sr-only">Story and notes</h2>
+      <div class="panel">
+        <h3 class="panel-title">Personality</h3>
+        <label class="field-label" for="charAlignment">Alignment</label><input type="text" id="charAlignment" style="margin-bottom:12px;">
+        <label class="field-label" for="traitP">Personality traits</label><textarea id="traitP" class="trait"></textarea>
+        <label class="field-label" for="traitI">Ideals</label><textarea id="traitI" class="trait"></textarea>
+        <label class="field-label" for="traitB">Bonds</label><textarea id="traitB" class="trait"></textarea>
+        <label class="field-label" for="traitF">Flaws</label><textarea id="traitF" class="trait"></textarea>
+      </div>
+      <div class="panel">
+        <h3 class="panel-title">Notes</h3>
+        <label class="field-label" for="charNotes">Proficiencies, languages, mounts and other notes</label><textarea id="charNotes" class="notes-box"></textarea>
+      </div>
+      <div class="panel" id="saveFilesPanel"><!-- shown in the 🔮 DM Mode drawer's 💾 Saves tab when solo/dm.js is loaded -->
+        <h2 class="panel-title">Save Files</h2>
+        <p class="muted" style="margin-bottom:10px;">Everything saves automatically in this browser. Export a file to back up or move a character.</p>
+        <button onclick="exportCharacter()" class="btn-export">⬇️ Export Save</button>
+        <label class="btn-import">⬆️ Import Save<input type="file" id="importFile" accept=".json" style="display:none;" onchange="importCharacter(event)"></label>
+        <h2 class="panel-title" style="margin-top:20px;">Party</h2>
+        <button onclick="exportParty()" class="btn-export">⬇️ Export Whole Party</button>
+        <label class="btn-import" style="margin-bottom:10px;" title="Load a file made by Export Whole Party: every character, the enemies and the log">⬆️ Import Whole Party<input type="file" id="importPartyFile" accept=".json" style="display:none;" onchange="importParty(event)"></label>
+        <label class="btn-import">⬆️ Import a Save as New Ally<input type="file" accept=".json" style="display:none;" onchange="importAsAlly(event)"></label>
+        <h2 class="panel-title" style="margin-top:20px;">Full Backup</h2>
+        <p class="muted" style="margin-bottom:10px;" id="backupInfo">Last full backup: never.</p>
+        <button onclick="exportBackup()" class="btn-export" title="One file with everything in this browser: characters, the fight, the log, journal, maps with their pictures and Adventure progress">⬇️ Download Full Backup</button>
+        <label class="btn-import" title="Put a full backup back (it replaces everything in this browser). A file from Export Whole Party loads too.">⬆️ Restore Full Backup<input type="file" id="importBackupFile" accept=".json" style="display:none;" onchange="importBackup(event)"></label>
+        <button onclick="exportLogArchive()" class="btn-export" title="The log's oldest days, moved out of the log when it grew too long for the browser's storage">⬇️ Download Log Archive</button>
+        <button onclick="removeMember(P.activeId)" class="mini-btn ghost" style="margin-top:10px; width:100%;">Remove this character from the party</button>
+        <button onclick="clearSaveData()" class="btn-danger">⚠️ Delete All Data</button>
+      </div>
+    </div>
+  </section>
+
+  </main>
+  <!-- ================= INVENTORY & NOTES ================= -->
+
+  <!-- Plain scripts (not modules), so this page works when opened straight from disk. Order matters. -->
+  <script src="js/data.js"></script>
+  <!-- SRD engine. rng.js and rules.js are required: the sheet uses the same d20 rules as the Encounter Table.
+       monsters.js and core.js are optional: without them the monster search is simply empty. -->
+  <script src="engine/rng.js"></script>
+  <script src="engine/rules.js"></script>
+  <script src="engine/monsters.js"></script>
+  <script src="engine/spells.js"></script>
+  <script src="engine/core.js"></script>
+  <script src="engine/features.js"></script>
+  <!-- The Adventure campaign (read-only here): load its encounters onto the Battle view. -->
+  <script src="engine/module.js" onerror="this.remove()"></script>
+  <script src="engine/world.js" onerror="this.remove()"></script>
+  <!-- Content packs (feats, subclasses, classes, species, spells, magic items): engine/content.js loads the files listed in modules/packs.js. Loaded after module.js and world.js: module packs (Storm King's Thunder) need SRDEngine.registerModule. -->
+  <script src="engine/content.js" onerror="this.remove()"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/backup.js"></script>
+  <script src="js/glossary.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/character.js"></script>
+  <script src="js/combat.js"></script>
+  <script src="js/features-ui.js"></script>
+  <script src="js/magic.js"></script>
+  <script src="js/spellcast.js"></script>
+  <script src="js/spellfx.js"></script>
+  <script src="js/autocast.js"></script>
+  <script src="js/builder.js"></script>
+  <script src="js/inventory.js"></script>
+  <script src="js/packitems.js"></script>
+  <script src="js/party.js"></script>
+  <script src="js/hide.js"></script>
+  <script src="js/grapple.js"></script>
+<script src="js/wildshape.js"></script>
+<script src="js/treasure.js"></script>
+<script src="js/knockout.js"></script>
+  <script src="js/play.js"></script>
+  <script src="js/main.js"></script>
+  <script src="js/journal.js"></script>
+  <script src="js/undo.js"></script>
+  <!-- Solo play: oracle, events, monster minds, generators and journal (press D). Missing files are skipped.
+       solo/tables-private.js holds tables from books you own: personal use only, delete it before sharing. -->
+  <script>if (!(window.SRDEngine && SRDEngine.content && SRDEngine.content.enabled) || SRDEngine.content.enabled('solo/tables-private.js')) document.write('<script src="solo/tables-private.js" onerror="this.remove()"><\/script>');</script>
+  <script src="solo/solo.js" onerror="this.remove()"></script>
+  <script src="solo/dm.js" onerror="this.remove()"></script>
+  <script src="js/battle.js"></script>
+  <script src="engine/bridge.js" onerror="this.remove()"></script>
+  <script src="js/campaignsync.js"></script>
+  <script src="js/range.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/light.js"></script>
+  <script src="js/terrain.js"></script>
+  <script src="js/reactions.js"></script>
+  <script src="js/monsters.js"></script>
+<script src="js/ammo.js"></script>
+<script src="js/ready.js"></script>
+<script src="js/counterspell.js"></script>
+<script src="js/components.js"></script>
+<script src="js/influence.js"></script>
+<script src="js/xp.js"></script>
+<script src="js/poisons.js"></script>
+<script src="js/scrolls.js"></script>
+<script src="js/hazards.js"></script>
+<script src="js/armor.js"></script>
+<script src="js/gear.js"></script>
+<script src="js/equipment.js"></script>
+<script src="js/tools.js"></script>
+<script src="js/traps.js"></script>
+<script src="js/afflictions.js"></script>
+<script src="js/travel.js"></script>
+<script src="js/chase.js"></script>
+<script src="js/downtime.js"></script>
+<script src="js/gifts.js"></script>
+<script src="js/doors.js"></script>
+<script src="js/itemfx.js"></script>
+<script src="js/bastion.js"></script>
+<script src="js/situations.js"></script>
+<script src="js/summons.js"></script>
+<script src="js/mounts.js"></script>
+<script src="js/sidekick.js"></script>
+<script src="js/areas.js"></script>
+<!-- Loaded last: an attack on a living foe rolls Initiative first, and fights sent over from the Adventure tab start here. -->
+<script src="js/initiative.js"></script>
+<script src="js/multiclass.js"></script>
+<script src="js/metamagic.js"></script>
+<script src="js/spellrules.js"></script>
+<script src="js/polymorph.js"></script>
+<script src="js/feats.js"></script>
+<script src="js/montraits.js"></script>
+<script src="js/curseditems.js"></script>
+<script src="js/longrest.js"></script>
+<script src="js/soloflow.js"></script>
+<script src="js/onboarding.js"></script>
+<script src="js/mapprep.js"></script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+const puppeteer = require('puppeteer-core');
+const settled = require('./settled');
+const ROOT = process.argv[2] || require('path').resolve(__dirname, '..');
+let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
+(async () => {
+  const b = await puppeteer.launch({ executablePath: require('./chrome'), args: ['--no-sandbox'], headless: 'new' });
+  const p = await settled.page(b); const errs = [];
+  p.on('pageerror', e => errs.push('PAGEERR ' + e.message)); p.on('console', m => { if (m.type()==='error') errs.push('CONSOLE '+m.text()); });
+  p.on('dialog', d => { d.accept(); });
+  await p.setViewport({ width: 1500, height: 900 });
+  await p.goto(`file://${ROOT}/index.html`); await p.evaluate(()=>localStorage.clear()); await p.reload(); await settled(p);
+  const ev = (f, ...a) => p.evaluate(f, ...a);
+  const answer = async () => { for (let i=0;i<10;i++){ await settled(p); const open = await ev(()=>$('modalOverlay').style.display==='flex'); if(!open) continue;
+     await ev(()=>{ if($('asiOk')){ $('asiOk').click(); return; } const c=document.querySelector('.modal-choice-btn'); if(c){c.click();return;} const cbs=[...document.querySelectorAll('.skill-modal-cb')].filter(c=>!c.disabled); if(cbs.length){ const n=parseInt(document.querySelector('#modalContent strong').textContent)||1; cbs.slice(0,n).forEach(c=>c.click()); $('btnConfirmSkills').click(); return;} }); } };
+  const build = async (name, cls, stats, lvl) => { await ev((name, cls, stats) => { $('charName').value=name; ABILS.forEach((a,i)=>$(`stat${cap(a)}`).value=stats[i]); $('charClass').value=cls; handleClassChange(); }, name, cls, stats);
+    let s = ev(()=>syncFeatures()); await answer(); await s; s = ev((l)=>{ $('charLevelNum').value=l; return handleLevelChange(); }, lvl); await answer(); await s; };
+  ok(await ev(()=>!!(window.SRDEngine && SRDEngine.SPELLS && SRDEngine.SPELLS['healing-word'])), 'SRD spell data loaded');
+  await build('Tess','Cleric',[10,12,14,10,16,12],3);
+  await ev(()=>{ $('spellAbility').value='wis'; [['Sacred Flame','C'],['Healing Word','1'],['Bless','1'],['Cure Wounds','1']].forEach(([n,l])=>{ $('newSpellName').value=n; $('newSpellLvl').value=l; $('newSpellDmg').value=''; addSpell(); }); });
+  await ev(()=>{ addAlly(); }); await build('Brakka','Barbarian',[16,14,14,8,10,10],3);
+  await ev(()=>{ setControl('pc-2','player'); switchMember('pc-1'); });
+  await ev(() => { $('newEnemyName').value='Goblin Warrior'; onEnemyNameInput(); $('newEnemyCount').value=2; addEnemy(); });
+  await ev(() => { startCombat(); clearTimeout(autoTimer); const i = S.combat.order.findIndex(o=>o.id==='pc-1'); S.combat.turn=i; announceTurn(); clearTimeout(autoTimer); showTab('play'); });
+  await settled(p);
+  const sid = n => ev(n=>S.spells.find(x=>x.name===n).id, n);
+  // hurt Brakka so Healing Word has something to do
+  await ev(()=>{ const m=memberById('pc-2'); m.data.hp = '5'; });
+  const hw = await sid('Healing Word');
+  await ev(id=>Battle.castUI(id), hw); await settled(p);
+  ok(await ev(()=>Battle.armed && Battle.armed.kind==='spell' && Battle.armed.who==='allies'), 'Healing Word arms ally targeting');
+  ok(await ev(()=>!!document.querySelector('#battle .bt-pc[data-member="pc-2"] .bt-odds.heal')), 'heal badge shown on ally card');
+  await ev(()=>document.querySelector('#battle .bt-pc[data-member="pc-2"] .bt-pc-meta').click()); await settled(p);
+  const hp2 = await ev(()=>parseInt(memberById('pc-2').data.hp));
+  ok(hp2 > 5, `Healing Word healed Brakka (5 → ${hp2})`);
+  const t1 = await ev(()=>({...Battle.turn()}));
+  ok(t1.bonus === true && t1.action === false, 'Healing Word spent the Bonus Action only');
+  ok(await ev(()=>S.spellSlots[1].used)===1, 'one level 1 slot used');
+  // One slot per turn
+  const bl = await sid('Bless');
+  await ev(id=>Battle.castUI(id), bl); await settled(p);
+  ok(await ev(()=>!Battle.armed && S.spellSlots[1].used===1), 'second slotted spell this turn refused');
+  const hb = await ev(()=>[...document.querySelectorAll('#battle .bt-act')].filter(x=>/Bless/.test(x.innerText)).map(x=>x.className+' :: '+Battle.detailOf(x.dataset.uid)).join(' || ')); ok(/one per turn/.test(hb), 'hotbar shows the one-slot rule: ' + hb.slice(0,160));
+  // Sacred Flame (cantrip, action) on a goblin: monster DEX save
+  const sf = await sid('Sacred Flame');
+  await ev(id=>Battle.castUI(id), sf); await settled(p);
+  const badge = await ev(()=>document.querySelector('#battle .bt-card[data-enemy] .bt-odds')?.innerText.replace(/\n/g,' / '));
+  ok(/DEX save/.test(badge||''), 'Sacred Flame badge shows DEX save odds: ' + badge);
+  const gid = await ev(()=>S.enemies[0].id);
+  await ev(id=>Battle.fire(id), gid); await settled(p);
+  const log = await ev(()=>[...document.querySelectorAll('.log-entry')].slice(-1)[0].innerText);
+  ok(/Goblin Warrior.*save/i.test(log) && /DC \d+/.test(log), 'Sacred Flame rolled the goblin save');
+  ok(await ev(()=>Battle.turn().action===true), 'Sacred Flame spent the Action');
+  // Next round: Bless two allies, then check r.extra and concentration
+  await ev(()=>{ P.battleTurns = {}; Battle.turn(); });
+  await ev(id=>Battle.castUI(id), bl); await settled(p);
+  ok(await ev(()=>Battle.armed && Battle.armed.max===3), 'Bless allows 3 targets');
+  await ev(()=>{ Battle.pick('pc-1'); }); await settled(p);
+  ok(/Cast \(1\/3\)/.test(await ev(()=>document.querySelector('#battle .bt-banner')?.innerText||'')), 'banner shows Cast (1/3)');
+  await ev(()=>{ Battle.pick('pc-2'); }); await settled(p);
+  ok(await ev(()=>!Battle.armed), 'whole party of two picked: Bless casts by itself');
+  ok(await ev(()=>S.effects.some(e=>e.name==='Bless') && memberById('pc-2').data.effects.some(e=>e.name==='Bless')), 'Bless effect on both');
+  ok(await ev(()=>S.concentration && S.concentration.spell==='Bless'), 'concentrating on Bless');
+  ok(await ev(()=>!!document.querySelector('#battle .bt-pc .chip-conc')), 'concentration chip shown');
+  await ev(()=>quickRoll('wis', true));
+  const sv = await ev(()=>[...document.querySelectorAll('.log-entry')].slice(-1)[0].innerText);
+  ok(/Bless/.test(sv) && /save/i.test(sv), 'save includes Bless d4: ' + sv.split('\n')[0]);
+  // failed concentration: damage huge, force low roll
+  await ev(()=>{ const r=Math.random; Math.random=()=>0; try { damagePlayer(20, 'Goblin Warrior'); } finally { Math.random=r; } }); await settled(p);
+  ok(await ev(()=>!S.concentration && !S.effects.some(e=>e.name==='Bless') && !memberById('pc-2').data.effects.some(e=>e.name==='Bless')), 'failed CON save ended Bless on everyone');
+  console.log(errs.join('\n') || 'no errors'); if (errs.length) fails++;
+  console.log(fails ? `${fails} FAILED` : 'ALL PASS'); await b.close(); process.exit(fails ? 1 : 0);
+})();

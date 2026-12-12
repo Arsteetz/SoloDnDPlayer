@@ -1,0 +1,11 @@
+# Book content for personal use only: never commit (the repo is public)
+modules/private/
+solo/tables-private.js
+# Campaign saves hold adventure text from books
+saves/SKT_*
+
+node_modules/
+*.bak
+*.patch
+*.orig
+.env*

@@ -1,0 +1,27 @@
+/* Setting tab (engine/setting-ui.js). Builds on css/styles.css and engine/engine.css. */
+.set-title { font-size: 1.05rem; font-weight: bold; color: var(--gold); }
+.set-views { display: flex; gap: 4px; margin: 8px 0 6px; }
+.set-views button { flex: 1; font-size: .8rem; background: var(--bg-raised); border: 1px solid var(--border-color); }
+.set-views button.active { border-color: var(--gold); color: var(--gold); }
+.set-filter { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.set-filter .chip { cursor: pointer; border: 1px solid var(--border-color); background: var(--bg-raised); font-size: .74rem; padding: 2px 7px; border-radius: 10px; font-weight: normal; }
+.set-filter .chip.on { border-color: var(--gold); color: var(--gold); }
+.set-list { margin-top: 6px; }
+.set-card { background: var(--bg-raised); border: 1px solid var(--border-color); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; font-size: .84rem; }
+.set-card.hidden { opacity: .5; }
+.set-card.editing { border-color: var(--gold); }
+.set-head { display: flex; justify-content: space-between; gap: 6px; align-items: flex-start; }
+.set-tools { display: flex; gap: 3px; flex-shrink: 0; }
+.set-tools .act-btn { padding: 2px 6px; }
+.set-star { color: var(--gold); }
+.set-src { font-size: .75rem; }
+.set-meta { font-size: .76rem; }
+.set-sum { margin: 3px 0; line-height: 1.4; }
+.set-det { font-size: .8rem; margin: 4px 0; line-height: 1.4; }
+.set-dm { border-left: 3px solid var(--accent); padding-left: 6px; }
+.set-form { display: flex; flex-direction: column; gap: 5px; }
+.set-form textarea { font-size: .82rem; }
+.set-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.set-tl { font-size: .82rem; line-height: 1.5; max-height: 60vh; overflow-y: auto; }
+.set-orc { padding: 3px 0; border-bottom: 1px dashed var(--border-color); }
+#settingPane details summary { font-size: .78rem; }

@@ -1,0 +1,305 @@
+{
+  "version": 3,
+  "name": "Test Fighter",
+  "level": "5",
+  "race": "Dwarf",
+  "bg": "Soldier",
+  "alignment": "",
+  "notes": "",
+  "senses": "Darkvision 120ft",
+  "spellAbility": "",
+  "ac": "10",
+  "speed": "30ft",
+  "hitDice": "d10",
+  "hp": "49",
+  "maxHp": "49",
+  "tempHp": "0",
+  "traits": {
+    "p": "",
+    "i": "",
+    "b": "",
+    "f": ""
+  },
+  "currency": {
+    "cp": "0",
+    "sp": "0",
+    "ep": "0",
+    "gp": "0",
+    "pp": "0"
+  },
+  "className": "Fighter",
+  "subClass": "Champion",
+  "stats": {
+    "str": "17",
+    "dex": "10",
+    "con": "14",
+    "int": "8",
+    "wis": "12",
+    "cha": "15"
+  },
+  "saves": {
+    "str": true,
+    "dex": false,
+    "con": true,
+    "int": false,
+    "wis": false,
+    "cha": false
+  },
+  "skills": {
+    "athletics": true,
+    "intimidation": true,
+    "acrobatics": true,
+    "animal": true
+  },
+  "expertise": {},
+  "trackers": [
+    {
+      "id": 1796360861668,
+      "name": "Feat: Savage Attacker",
+      "max": 0,
+      "used": 0,
+      "minLevel": 1,
+      "desc": "Origin feat from the Soldier background.",
+      "toggleEffects": null,
+      "isToggledOn": false,
+      "recharge": null,
+      "pool": false,
+      "roll": null,
+      "endsOn": null,
+      "heals": false,
+      "source": "Soldier"
+    },
+    {
+      "id": 1796360862246,
+      "name": "Stonecunning",
+      "usesSpec": "pb",
+      "max": 3,
+      "used": 0,
+      "minLevel": 1,
+      "desc": "Bonus Action: Tremorsense 60ft for 10 minutes while on or touching stone.",
+      "toggleEffects": null,
+      "isToggledOn": false,
+      "recharge": "long",
+      "pool": false,
+      "roll": null,
+      "endsOn": null,
+      "heals": false,
+      "source": "Dwarf"
+    },
+    {
+      "id": 1796360861592,
+      "name": "Fighter Class Skills",
+      "max": 0,
+      "used": 0,
+      "minLevel": 1,
+      "desc": "Proficient in Acrobatics, Animal Handling.",
+      "toggleEffects": null,
+      "isToggledOn": false,
+      "recharge": null,
+      "pool": false,
+      "roll": null,
+      "endsOn": null,
+      "heals": false,
+      "source": "Fighter"
+    },
+    {
+      "id": 1796360861673,
+      "name": "Fighting Style",
+      "max": 0,
+      "used": 0,
+      "minLevel": 1,
+      "desc": "Gain a Fighting Style feat (Archery, Defense, Dueling, Great Weapon Fighting, Two-Weapon Fighting, ...).",
+      "toggleEffects": null,
+      "isToggledOn": false,
+      "recharge": null,
+      "pool": false,
+      "roll": null,
+      "endsOn": null,
+      "heals": false,
+      "source": "Fighter"
+    },
+    {
+      "id": 1796360862351,
+      "name": "Second Wind",
+      "usesSpec": {
+        "1": 2,
+        "4": 3,
+        "10": 4
+      },
+      "max": 3,
+      "used": 0,
+      "minLevel": 1,
+      "desc": "Bonus Action: regain 1d10 + Fighter level HP.",
+      "toggleEffects": null,
+      "isToggledOn": false,
+      "recharge": "shortOne",
+      "pool": false,
+      "roll": "1d10+LEVEL",
+      "endsOn": null,
+      "heals": true,
+      "source": "Fighter"
+    },
+    {
+      "id": 1796360862491,
+      "name": "Weapon Mastery",
+      "max": 0,
+      "used": 0,
+      "minLevel": 1,
+      "desc": "Use the mastery properties of 3 kinds of Simple or Martial weapons (more at 4, 10, 16).",
+      "toggleEffects": null,
+      "isToggledOn": false,
+      "recharge": null,
+      "pool": false,
+      "roll": null,
+      "endsOn": null,
+      "heals": false,
+      "source": "Fighter"
+    },
+    {
+      "id": 1796360863212,
+      "name": "Action Surge",
+      "usesSpec": {
+        "2": 1,
+        "17": 2
+      },
+      "max": 1,
+      "used": 0,
+      "minLevel": 2,
+      "desc": "Take one additional action (not the Magic action).",
+      "toggleEffects": null,
+      "isToggledOn": false,
+      "recharge": "short",
+      "pool": false,
+      "roll": null,
+      "endsOn": null,
+      "heals": false,
+      "source": "Fighter"
+    },
+    {
+      "id": 1796360863492,
+      "name": "Tactical Mind",
+      "max": 0,
+      "used": 0,
+      "minLevel": 2,
+      "desc": "On a failed ability check, spend a Second Wind use to add 1d10 (not spent if you still fail).",
+      "toggleEffects": null,
+      "isToggledOn": false,
+      "recharge": null,
+      "pool": false,
+      "roll": null,
+      "endsOn": null,
+      "heals": false,
+      "source": "Fighter"
+    },
+    {
+      "id": 1796360893123,
+      "name": "Extra Attack",
+      "max": 0,
+      "used": 0,
+      "minLevel": 5,
+      "desc": "Attack twice when you take the Attack action (3 at 11, 4 at 20).",
+      "toggleEffects": null,
+      "isToggledOn": false,
+      "recharge": null,
+      "pool": false,
+      "roll": null,
+      "endsOn": null,
+      "heals": false,
+      "source": "Fighter"
+    },
+    {
+      "id": 1796360892842,
+      "name": "Tactical Shift",
+      "max": 0,
+      "used": 0,
+      "minLevel": 5,
+      "desc": "When you use Second Wind, move up to half your Speed without Opportunity Attacks.",
+      "toggleEffects": null,
+      "isToggledOn": false,
+      "recharge": null,
+      "pool": false,
+      "roll": null,
+      "endsOn": null,
+      "heals": false,
+      "source": "Fighter"
+    }
+  ],
+  "passiveBuffs": [],
+  "weapons": [
+    {
+      "id": 1796360861727,
+      "name": "Longsword",
+      "ability": "str",
+      "dmgDice": "1d8",
+      "dmgType": "Slashing",
+      "isProf": true,
+      "range": "melee"
+    }
+  ],
+  "deathSaves": {
+    "successes": 0,
+    "failures": 0
+  },
+  "conditions": {},
+  "exhaustion": 0,
+  "spellSlots": {
+    "1": {
+      "max": 0,
+      "used": 0
+    },
+    "2": {
+      "max": 0,
+      "used": 0
+    },
+    "3": {
+      "max": 0,
+      "used": 0
+    },
+    "4": {
+      "max": 0,
+      "used": 0
+    },
+    "5": {
+      "max": 0,
+      "used": 0
+    },
+    "6": {
+      "max": 0,
+      "used": 0
+    },
+    "7": {
+      "max": 0,
+      "used": 0
+    },
+    "8": {
+      "max": 0,
+      "used": 0
+    },
+    "9": {
+      "max": 0,
+      "used": 0
+    }
+  },
+  "pactSlots": false,
+  "spells": [],
+  "inventory": [],
+  "enemies": [],
+  "targetId": null,
+  "hitDiceUsed": 0,
+  "combat": {
+    "active": false,
+    "round": 0,
+    "turn": 0,
+    "order": []
+  },
+  "appliedLevel": 5,
+  "asi": {
+    "4": {
+      "bonus": {
+        "str": 2
+      }
+    }
+  },
+  "autoHP": true,
+  "log": "<div class=\"log-entry\">👋 <strong>Welcome!</strong> Open the <strong>Character</strong> tab, pick a species, class and background, set your ability scores, then press <strong>⚡ Sync Features</strong>. Come back to <strong>Play</strong> to adventure. Everything saves automatically in this browser.</div><div class=\"log-entry\">🧬 <strong>Species: Dwarf</strong> (Medium, speed 30ft, Darkvision 120ft)<br>Dwarven Resilience: resistance to Poison damage and advantage on saves against Poisoned. Dwarven Toughness: +1 max HP per level. Stonecunning: Bonus Action Tremorsense 60ft for 10 minutes (PB uses per Long Rest).<br><em>Press ⚡ Sync Features to add its trackers.</em></div><div class=\"log-entry\">🛡️ <strong>Class: Fighter</strong> (Hit Die d10, saves STR &amp; CON)<br><em>Press ⚡ Sync Features to apply saves, hit dice, skills, features.</em></div><div class=\"log-entry\">❤️ Max HP 10 → <strong>13</strong>.</div><div class=\"log-entry\">📜 <strong>Background: Soldier</strong><br>Skills: Athletics, Intimidation. Origin feat: Savage Attacker. Tool: Gaming Set (one kind).<br>Ability scores: +2/+1 or +1/+1/+1 among STR, DEX, CON (apply these yourself).<br><em>Press ⚡ Sync Features to add the skills and feat.</em></div><div class=\"log-entry\">✨ <strong>Synced Fighter level 1.</strong> Max HP <strong>13</strong>.<br>Added: Savage Attacker feat, Stonecunning, Fighting Style, Second Wind, Weapon Mastery.</div><div class=\"log-entry\">🎉 <strong>Level up! 1 → 2</strong></div><div class=\"log-entry\">✨ <strong>Synced Fighter level 2.</strong> Max HP <strong>22</strong>.<br>Added: Action Surge, Tactical Mind.</div><div class=\"log-entry\">🎉 <strong>Level up! 2 → 3</strong></div><div class=\"log-entry\">🏅 <strong>Subclass: Champion</strong></div><div class=\"log-entry\">✨ <strong>Synced Fighter level 3.</strong> Max HP <strong>31</strong>.</div><div class=\"log-entry\">🎉 <strong>Level up! 3 → 4</strong></div><div class=\"log-entry\">📈 <strong>Ability Score Improvement (level 4)</strong>: STR +2 → 17</div><div class=\"log-entry\">✨ <strong>Synced Fighter level 4.</strong> Max HP <strong>40</strong>.</div><div class=\"log-entry\">🎉 <strong>Level up! 4 → 5</strong></div><div class=\"log-entry\">✨ <strong>Synced Fighter level 5.</strong> Max HP <strong>49</strong>.<br>Added: Extra Attack, Tactical Shift.</div><div class=\"log-entry\">🎉 <strong>Level up! 5 → 6</strong></div><div class=\"log-entry\">📈 <strong>Ability Score Improvement (level 6)</strong>: CHA +2 → 17</div><div class=\"log-entry\">✨ <strong>Synced Fighter level 6.</strong> Max HP <strong>58</strong>.</div><div class=\"log-entry\">🎉 <strong>Level up! 6 → 7</strong></div><div class=\"log-entry\">✨ <strong>Synced Fighter level 7.</strong> Max HP <strong>67</strong>.</div><div class=\"log-entry\">🎉 <strong>Level up! 7 → 8</strong></div><div class=\"log-entry\">📈 <strong>Ability Score Improvement (level 8)</strong>: CON +2 → 16</div><div class=\"log-entry\">✨ <strong>Synced Fighter level 8.</strong> Max HP <strong>84</strong>.</div><div class=\"log-entry\">🎉 <strong>Level up! 8 → 9</strong></div><div class=\"log-entry\">✨ <strong>Synced Fighter level 9.</strong> Max HP <strong>94</strong>.<br>Added: Indomitable.</div><div class=\"log-entry\">🎉 <strong>Level up! 9 → 10</strong></div><div class=\"log-entry\">✨ <strong>Synced Fighter level 10.</strong> Max HP <strong>104</strong>.</div><div class=\"log-entry\">🎉 <strong>Level up! 10 → 11</strong></div><div class=\"log-entry\">✨ <strong>Synced Fighter level 11.</strong> Max HP <strong>114</strong>.</div><div class=\"log-entry\">🎉 <strong>Level up! 11 → 12</strong></div><div class=\"log-entry\">📈 <strong>Ability Score Improvement (level 12)</strong>: STR +2 → 19</div><div class=\"log-entry\">✨ <strong>Synced Fighter level 12.</strong> Max HP <strong>124</strong>.</div><div class=\"log-entry\">🎉 <strong>Level up! 12 → 13</strong></div><div class=\"log-entry\">✨ <strong>Synced Fighter level 13.</strong> Max HP <strong>134</strong>.</div><div class=\"log-entry\">🎉 <strong>Level up! 13 → 14</strong></div><div class=\"log-entry\">📈 <strong>Ability Score Improvement (level 14)</strong>: CHA +2 → 19</div><div class=\"log-entry\">✨ <strong>Synced Fighter level 14.</strong> Max HP <strong>144</strong>.</div><div class=\"log-entry\">🎉 <strong>Level up! 14 → 15</strong></div><div class=\"log-entry\">✨ <strong>Synced Fighter level 15.</strong> Max HP <strong>154</strong>.</div><div class=\"log-entry\">🎉 <strong>Level up! 15 → 16</strong></div><div class=\"log-entry\">📈 <strong>Ability Score Improvement (level 16)</strong>: CON +2 → 18</div><div class=\"log-entry\">✨ <strong>Synced Fighter level 16.</strong> Max HP <strong>180</strong>.</div><div class=\"log-entry\">🎉 <strong>Level up! 16 → 17</strong></div><div class=\"log-entry\">✨ <strong>Synced Fighter level 17.</strong> Max HP <strong>191</strong>.</div><div class=\"log-entry\">🎉 <strong>Level up! 17 → 18</strong></div><div class=\"log-entry\">✨ <strong>Synced Fighter level 18.</strong> Max HP <strong>202</strong>.</div><div class=\"log-entry\">🎉 <strong>Level up! 18 → 19</strong></div><div class=\"log-entry\">📈 <strong>Epic Boon (level 19)</strong>: STR +1 → 20</div><div class=\"log-entry\">✨ <strong>Synced Fighter level 19.</strong> Max HP <strong>213</strong>.</div><div class=\"log-entry\">🎉 <strong>Level up! 19 → 20</strong></div><div class=\"log-entry\">✨ <strong>Synced Fighter level 20.</strong> Max HP <strong>224</strong>.</div><div class=\"log-entry\">⬇️ <strong>Level lowered 20 → 3.</strong> Undid ability score increases from level 4, level 6, level 8, level 12, level 14, level 16, level 19.</div><div class=\"log-entry\">✨ <strong>Synced Fighter level 3.</strong> Max HP <strong>31</strong>.<br>Removed: Extra Attack, Tactical Shift, Indomitable, Epic Boon (level 19).</div><div class=\"log-entry\">🎉 <strong>Level up! 3 → 5</strong></div><div class=\"log-entry\">📈 <strong>Ability Score Improvement (level 4)</strong>: STR +2 → 17</div><div class=\"log-entry\">✨ <strong>Synced Fighter level 5.</strong> Max HP <strong>49</strong>.<br>Added: Extra Attack, Tactical Shift.</div>"
+}

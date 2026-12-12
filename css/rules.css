@@ -1,0 +1,46 @@
+/* Rules Browser page (rules.html). Same colors as the main app. */
+:root { color-scheme: dark; --bg: #18181b; --panel: #27272a; --input: #3f3f46; --border: #3f3f46; --text: #e4e4e7; --muted: #a1a1aa; --accent: #f43f5e; --accent-strong: #e11d48; --good: #22c55e; --warn: #eab308; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); font-size: 0.9rem; }
+code { background: var(--input); padding: 1px 5px; border-radius: 3px; }
+.muted { color: var(--muted); font-size: 0.82rem; }
+
+.rb-header { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--border); padding: 12px 20px 0; }
+.rb-title { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.rb-title h1 { font-size: 1.3rem; }
+.rb-controls { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+.rb-controls input[type=search] { flex: 1 1 320px; padding: 7px 10px; background: var(--input); color: var(--text); border: 1px solid var(--border); border-radius: 4px; font-size: 0.9rem; }
+.rb-controls label { display: flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; }
+.rb-controls .lvl strong { color: var(--accent); min-width: 1.5em; font-size: 1.05rem; }
+.rb-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.rb-tabs button { padding: 8px 14px; background: transparent; color: var(--muted); border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; cursor: pointer; font-weight: bold; font-size: 0.88rem; }
+.rb-tabs button:hover { color: var(--text); }
+.rb-tabs button.active { background: var(--bg); color: var(--text); border-color: var(--border); }
+.badge { background: var(--accent-strong); color: white; border-radius: 10px; padding: 0 7px; font-size: 0.75rem; margin-left: 4px; }
+
+main { padding: 18px 20px 40px; max-width: 1500px; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; }
+.card h2 { font-size: 1.1rem; margin-bottom: 10px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.card p { margin-bottom: 10px; line-height: 1.4; }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 18px; margin-bottom: 12px; }
+.facts .label { display: block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--accent); margin-bottom: 3px; }
+.chip { display: inline-block; background: var(--input); border-radius: 10px; padding: 1px 9px; margin: 1px 0; font-size: 0.8rem; }
+
+table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+th { text-align: left; color: var(--muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+td { padding: 7px 8px; border-bottom: 1px solid #323236; vertical-align: top; line-height: 1.35; }
+td.c { text-align: center; }
+tr.locked td { opacity: 0.4; }
+tr.here td { background: rgba(244, 63, 94, 0.15); }
+.effects { margin-top: 4px; font-size: 0.78rem; color: #7dd3fc; }
+.choices { margin-top: 6px; display: grid; gap: 4px; }
+.choice { background: var(--bg); border-radius: 4px; padding: 5px 8px; }
+table.slots td, table.slots th { text-align: center; }
+table.slots td:nth-last-child(-n+2) { text-align: left; }
+
+.good { color: var(--good); font-size: 0.9rem; }
+.bad { color: var(--accent); font-size: 0.9rem; }
+.warnc { color: var(--warn); font-size: 0.9rem; }
+tr.error td:first-child { color: var(--accent); white-space: nowrap; }
+tr.warn td:first-child { color: var(--warn); white-space: nowrap; }
+.rb-credit { display: block; padding: 0 20px 24px; max-width: 1500px; } .rb-credit a { color: var(--text); }
