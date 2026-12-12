@@ -19,6 +19,7 @@
     <div id="tab-fight"></div>
     <div id="tab-sheet" hidden></div>
     <div id="tab-journal" hidden></div>
+    <div id="tab-solo" hidden></div>
   </main>
   <div id="toast" role="status" aria-live="polite" hidden></div>
   <dialog id="dlg"><div id="dlgBody"></div></dialog>
@@ -26,6 +27,7 @@
     <button data-tab="fight">Play</button>
     <button data-tab="sheet">Character</button>
     <button data-tab="journal">Journal</button>
+    <button data-tab="solo">Solo</button>
   </nav>
   <!-- Plain scripts, so the page also works opened straight from disk. -->
   <script src="engine/monsters.js"></script>
@@ -34,11 +36,13 @@
   <script src="engine/rules.js"></script>
   <script src="engine/features.js"></script>
   <script src="engine/content.js"></script>
+  <script src="engine/solo.js"></script><!-- solo play: oracle, generators (copied from the desktop app's solo/solo.js) -->
   <script src="modules/srd/items.js"></script><!-- the free SRD magic items: the only pack that ships with the site -->
   <script src="tracker/logic.js"></script>
   <script src="tracker/build.js"></script>
   <script src="tracker/host.js"></script>
   <script src="tracker/creator.js"></script>
+  <script src="tracker/solo.js"></script>
   <script src="tracker/packs.js"></script>
   <script src="tracker/app.js"></script>
 </body>
