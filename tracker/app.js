@@ -94,7 +94,7 @@
     });
     p.list.forEach(e => {
       if (seen.has(e)) return; const d = e.def;
-      if (e.item ? (e.itemDef.charges || d.use || d.options) : (d.toggle || (d.use && (d.use.heal || d.use.tempHp)))) rows.push({ e });
+      if (e.item ? (e.itemDef.charges || d.use || d.options) : (d.toggle || (d.use && (d.use.heal || d.use.tempHp)) || (d.options && d.options.length <= 6 && d.options.some(o => o.use)))) rows.push({ e });
     });
     return rows;
   }
@@ -105,7 +105,9 @@
     const key = it ? `data-id="${it.id}"` : `data-n="${esc(name)}"`;
     let btns = '';
     if (d.toggle) btns += `<button class="small ${isOn(c, name) ? 'primary' : ''}" data-act="toggle" data-n="${esc(name)}" aria-pressed="${isOn(c, name)}">${isOn(c, name) ? 'On' : 'Turn on'}</button>`;
-    if (d.options && it) btns += d.options.map((o, i) => `<button class="small" data-act="feat" ${key} data-o="${i}" title="${esc(o.text)}">${esc(o.name)}${o.cost > 1 ? ` (${o.cost})` : ''}</button>`).join('');
+    // a feature's own options (the ones you learned, when it makes you pick): a button each, as long as they fit
+    const learned = d.pick ? [].concat((c.choices || {})[d.pick.key] || []) : null, opts = (d.options || []).map((o, i) => [o, i]).filter(([o]) => it || ((o.use || o.text) && (o.level || 1) <= p.level && (!learned || learned.includes(o.name))));
+    if (opts.length && (it || opts.length <= 6)) btns += opts.map(([o, i]) => `<button class="small" data-act="feat" ${key} data-o="${i}" title="${esc(o.text)}">${esc(o.name)}${o.cost > 1 ? ` (${o.cost})` : ''}</button>`).join('');
     else if (d.use && !d.toggle) btns += `<button class="small" data-act="feat" ${key}>${d.use.heal ? `Heal ${esc(F.dice(d.use.heal, ctx))}` : 'Use'}</button>`;
     else if (d.roll && !d.toggle) btns += `<button class="small" data-act="feat" ${key}>${auto() ? 'Roll' : 'Dice:'} ${esc(F.dice(d.roll, ctx))}</button>`;
     const sub = t ? ({ long: 'Long Rest', short: 'Short Rest', shortOne: '1 back on Short Rest' }[t.recharge] || '') : it ? 'Magic item' : d.toggle ? 'Switch' : '';
@@ -117,9 +119,9 @@
     const d = e.def, it = e.item, opt = oi != null && d.options ? d.options[oi] : null, use = opt ? opt.use || {} : d.use || {}, ctx = e.ctx || p.ctx;
     const label = opt ? `${e.name}: ${opt.name}` : e.name;
     // the cost: an item's charges (or the item itself), the feature's own uses, or another resource (Focus Points)
-    const cost = opt ? (opt.free ? 0 : opt.cost) : use.cost ? use.cost.n : 1;
+    const cost = opt ? (opt.free ? 0 : (opt.cost && opt.cost.n) || +opt.cost || 1) : use.cost ? use.cost.n : 1;
     const pool = it ? (e.itemDef.charges ? { get left() { return e.itemDef.charges - (+it.used || 0); }, spend: n => { it.used = (+it.used || 0) + n; } } : null)
-      : (t => t && { get left() { return +t.max - (+t.used || 0); }, spend: n => { t.used = (+t.used || 0) + n; } })(tracked(c, use.cost && use.cost.res !== e.name ? use.cost.res : e.name));
+      : (t => t && { get left() { return +t.max - (+t.used || 0); }, spend: n => { t.used = (+t.used || 0) + n; } })(tracked(c, (opt && opt.cost && opt.cost.res) || (use.cost && use.cost.res !== e.name ? use.cost.res : e.name)));
     if (pool && cost) { if (pool.left < cost) return toast(`<b>${esc(label)}</b>: nothing left to spend. It comes back on a rest.`); pool.spend(cost); }
     if (it && (e.itemDef.use || {}).consumable) { it.qty = (+it.qty || 1) - 1; if (it.qty <= 0) c.inventory = c.inventory.filter(x => x !== it); }
     const amount = (expr, what, apply) => {

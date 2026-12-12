@@ -106,12 +106,15 @@
 
     spells: () => {
       const cls = b().cls, maxL = B.maxSpellLevel(cls, L()), nC = B.cantripCount(cls, L()), nS = B.preparedCount(cls, L());
-      const all = E.spellsFor(cls, maxL), q = (st.q || '').toLowerCase(), always = B.alwaysPrepared(b().sub, L());
+      // b.schools: the schools you limit the list to (a class whose list is "the spells of your chosen schools"); picked spells always stay visible
+      const every = E.spellsFor(cls, maxL), SCH = [...new Set(every.map(s => s.school).filter(Boolean))].sort(), lim = (b().schools || []).filter(x => SCH.includes(x));
+      const all = lim.length ? every.filter(s => lim.includes(s.school) || b().cantrips.includes(s.name) || b().spells.includes(s.name)) : every, q = (st.q || '').toLowerCase(), always = B.alwaysPrepared(b().sub, L());
       const list = lv => all.filter(s => s.level === lv && (!q || s.name.toLowerCase().includes(q)));
       const grp = (lv, key, title) => { const xs = list(lv); return xs.length ? `<details ${lv <= 1 || q ? 'open' : ''}><summary>${title} <span class="muted small">(${xs.filter(s => b()[key].includes(s.name)).length} picked)</span></summary><div class="chips">${
         xs.map(s => always.includes(s.name) ? chip('', s.name, true, s.name + ' ✓', 'disabled') : chip(key, s.name, b()[key].includes(s.name), s.name, `title="${esc(s.text || '')}"`)).join('')}</div></details>` : ''; };
       return `<p class="small">${nC ? `Cantrips: <b>${b().cantrips.length}/${nC}</b> · ` : ''}Prepared spells: <b>${b().spells.length}/${nS}</b>${always.length ? ` · Always prepared (✓): ${always.length}` : ''}</p>
-        <div class="row gap"><input id="crQ" placeholder="Search spells" value="${esc(st.q || '')}" data-in="q" aria-label="Search spells"><button class="small" data-c="suggest">Suggest</button></div>` +
+        <div class="row gap"><input id="crQ" placeholder="Search spells" value="${esc(st.q || '')}" data-in="q" aria-label="Search spells"><button class="small" data-c="suggest">Suggest</button></div>
+        <details ${lim.length ? 'open' : ''}><summary class="small">Only show some schools of magic${lim.length ? ` (${lim.length} on)` : ''}</summary><div class="chips">${SCH.map(x => chip('school', x, lim.includes(x), x)).join('')}</div></details>` +
         (nC ? grp(0, 'cantrips', 'Cantrips') : '') + Array.from({ length: maxL }, (_, i) => grp(i + 1, 'spells', `Level ${i + 1}`)).join('');
     },
 
@@ -188,6 +191,7 @@
       case 'originFeat': b().originFeat = v; break;
       case 'kit': b().kit = +v; break;
       case 'bgKit': b().bgKit = v; break;
+      case 'school': b().schools = (b().schools || []).includes(v) ? b().schools.filter(x => x !== v) : (b().schools || []).concat(v); break;
       case 'cantrips': toggle('cantrips', v, B.cantripCount(b().cls, L())); break;
       case 'spells': toggle('spells', v, B.preparedCount(b().cls, L())); break;
       case 'suggest': { const ok = new Set(E.spellsFor(b().cls, B.maxSpellLevel(b().cls, L())).map(s => s.name)), always = B.alwaysPrepared(b().sub, L());
