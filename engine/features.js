@@ -46,6 +46,11 @@
 //   hp {value}           extra Max HP (spec, e.g. 'level')
 //   toHit {target, value}   dmgBonus {target, value}   spellDC {value}
 //   passiveBuff {target:'skill_x', mod}   jack   reliable   evasion   gwf   attackersAdv   noAdvAgainst
+//   abil {target, value, max}  (items and effects: applied here; class features and feats: the creator puts them in the scores)
+//   spellAtk {value}     ignoreResist {value:[damage types]}: your damage of these types ignores Resistance
+//   optionOf: 'Channel Divinity' (cd: true is the same): this feature is an option of that one's button and spends its use.
+//   alsoOn: 'Second Wind' (or a list): when that feature is used, this one is offered too.
+//   A chosen option's act/use/uses/recharge/training/fx count as the feature's.
 // =====================================================================
 (function (root) {
   const E = root.SRDEngine = root.SRDEngine || {};
@@ -733,7 +738,9 @@
   let weaponItems = null, weaponKey = -1;
   function weaponItemList() {
     const I = E.ITEMS || {}, k = Object.keys(I).length;
-    if (!weaponItems || k !== weaponKey) { weaponItems = Object.values(I).filter(x => x.type === 'weapon').map(x => [normName(x.name), x]).sort((a, b) => b[0].length - a[0].length); weaponKey = k; }
+    // a generic one ("Vicious Weapon", "Weapon of Warning") matches by the rest of its name ("Vicious Longsword", "Dagger of Warning")
+    if (!weaponItems || k !== weaponKey) { weaponItems = Object.values(I).filter(x => x.type === 'weapon' || x.weapon || x.type === 'staff' || (x.type === 'rod' && x.bonus))
+      .flatMap(x => { const n = normName(x.name), stem = n.replace(/\bweapon\b/, '').replace(/\s+/g, ' ').trim(); return stem !== n && stem.length >= 4 ? [[n, x], [stem, x]] : [[n, x]]; }).sort((a, b) => b[0].length - a[0].length); weaponKey = k; }
     return weaponItems;
   }
   const itemActive = (entry, def) => (entry.qty === undefined || entry.qty > 0) && entry.equipped !== false && entry.worn !== false && (!def || !def.attune || !!entry.attuned);
@@ -750,7 +757,7 @@
   // Item mods (the engine's effect format) as profile effects
   function itemFx(def) {
     const out = [].concat(def.fx || []).map(x => Object.assign({}, x)), m = def.mods || {};
-    if (m.acBonus) out.push({ type: 'ac', value: m.acBonus });
+    if (m.acBonus) out.push(Object.assign({ type: 'ac', value: m.acBonus }, def.type === 'shield' ? { when: 'shield' } : {}));   // a shield's own bonus only while you hold a Shield (Shield of the Cavalier)
     if (m.saveBonus) out.push({ type: 'save', target: 'all', value: m.saveBonus });
     if (m.attackBonus) out.push({ type: 'toHit', target: 'any', value: m.attackBonus });
     if (m.damageBonus) out.push({ type: 'dmgBonus', target: 'weapon', value: m.damageBonus });
@@ -778,6 +785,10 @@
     if (m.maxHp) out.push({ type: 'hp', value: m.maxHp });
     [['attackBonusDice', 'attack'], ['saveBonusDice', 'save'], ['checkBonusDice', 'check']].forEach(([k, t]) => { if (m[k]) out.push({ type: 'd20Dice', target: t, value: m[k] }); });
     if (m.attackersAdv) out.push({ type: 'attackers', value: 'adv' }); if (m.attackersDis) out.push({ type: 'attackers', value: 'dis' });
+    // a potion's or an item's effect on you: an ability score (Giant Strength), a Fly/Swim/Climb Speed ('speed': your Speed), a sense
+    Object.entries(m.abilSet || {}).forEach(([a, v]) => out.push({ type: 'abilSet', target: a, value: v }));
+    [['flySpeed', 'Fly'], ['swimSpeed', 'Swim'], ['climbSpeed', 'Climb']].forEach(([k, n]) => { if (m[k]) out.push({ type: 'sense', value: m[k] === 'speed' ? `${n} Speed equal to your Speed` : `${n} Speed ${m[k]} ft` }); });
+    [].concat(m.sense || []).forEach(v => out.push({ type: 'sense', value: v }));
     return out;
   }
   const ARMOR_WORDS = /\b(armor|armour|mail|plate|leather|hide|breastplate|splint|scale|padded)\b/;
@@ -910,6 +921,8 @@
       Object.keys(classLv).forEach(cn => { const lv = classLv[cn], cx = lv === level ? ctx : { level: lv, pb, mods }; if (cx !== ctx) ctxs.push(cx); ctxByClass[cn] = cx; });
     }
     const hide = (o, k, v) => { Object.defineProperty(o, k, { value: v, enumerable: false, configurable: true, writable: true }); return o; };
+    // a chosen option with its own resource (a species trait choice: the feature tracks it) or its own button (Rage of the Wilds: Eagle)
+    const withOpt = (f, o) => o.uses === undefined && !o.use && !o.act ? f : Object.assign({}, f, o.uses !== undefined ? { uses: o.uses, recharge: o.recharge } : {}, o.use ? { use: o.use } : {}, o.act ? { act: o.act } : {});
     const pick = (f, cx = ctx) => {
       if ((f.level || 1) > cx.level) return;
       const entry = { name: f.name, source: f.source, def: f, choice: null };
@@ -917,8 +930,7 @@
         const ch = choices[f.name];
         const opt = f.choices.find(c => c.name === ch);
         if (opt) entry.choice = opt;
-        // a chosen option with its own resource (a species trait choice): the feature tracks it
-        if (opt && opt.uses !== undefined) entry.def = Object.assign({}, f, { uses: opt.uses, recharge: opt.recharge });
+        if (opt) entry.def = withOpt(f, opt);
       }
       list.push(cx === ctx ? entry : hide(entry, 'ctx', cx));   // only another class's level is kept (no cost for one class)
     };
@@ -931,36 +943,43 @@
     speciesTraits(d.race).forEach(f => pick(f));
     const feats = featsOf(d);
     feats.forEach(f => {
-      const e = { name: f.name, source: 'feat', def: f.def, choice: null, feat: f };
-      if (f.def.choices) e.choice = f.def.choices.find(c => c.name === choices[f.name]) || null;   // picked at Sync
+      // "the ability you raised with this feat" ($choice in a DC, $choiceMod in uses): the ability picked with it
+      const def = ABILS.includes(f.choice) && /"\$choice(Mod)?"/.test(JSON.stringify(f.def)) ? JSON.parse(JSON.stringify(f.def).replace(/"\$choice"/g, `"${f.choice}"`).replace(/"\$choiceMod"/g, `"${f.choice}Mod"`)) : f.def;
+      const e = { name: f.name, source: 'feat', def, choice: null, feat: f };
+      if (def.choices) e.choice = def.choices.find(c => c.name === choices[f.name]) || null;   // picked at Sync
+      if (e.choice) e.def = withOpt(def, e.choice);
       list.push(e);
     });
-    // Fighting Style picks are feats too (stored as choices).
-    ['Fighting Style', 'Additional Fighting Style'].forEach(k => { const v = choices[k]; if (v && FEATS[v] && !feats.some(f => f.name === v)) list.push({ name: v, source: 'feat', def: Object.assign({ name: v, feat: true }, FEATS[v]), choice: null }); });
-    const invs = [].concat(choices['Eldritch Invocations'] || []);
+    // Fighting Style picks are feats too (stored as choices), also the style a feat grants (Fighting Initiate: choices['Fighting Initiate']).
+    ['Fighting Style', 'Additional Fighting Style'].concat(feats.filter(f => f.def.style).map(f => f.name)).forEach(k => { const v = choices[k]; if (v && FEATS[v] && !list.some(f => f.name === v)) list.push({ name: v, source: 'feat', def: Object.assign({ name: v, feat: true }, FEATS[v]), choice: null }); });
+    // invocations: a Warlock's, and the ones a feat grants under its own name (Eldritch Adept: choices['Eldritch Adept'])
+    const invs = [...new Set([].concat(choices['Eldritch Invocations'] || [], ...feats.filter(f => f.def.invocations).map(f => choices[f.name] || [])))];
     invs.forEach(n => { const iv = INVOCATIONS[n]; if (iv) list.push({ name: n, source: 'invocation', def: Object.assign({ name: n }, iv), choice: null }); });
     // Magic items you carry (and are attuned to, when they need it)
     const items = itemsOf(d);
     items.forEach(it => {
       const def = it.def, use = def.use || {};
-      const fd = { name: it.name, text: def.text || '', fx: itemFx(def), item: true };
+      const fd = { name: it.name, text: def.text || '', fx: itemFx(def), item: true, training: def.training };
       // Charges come back on a Long Rest (the app's dawn): all of them, or def.recharge dice of them ('1d6+1'); 'never': they don't.
       if (def.charges) { const rc = def.recharge; fd.uses = def.charges; fd.recharge = rc === 'short' || rc === 'never' ? rc : 'long'; if (rc && !['dawn', 'long', 'short', 'never'].includes(rc)) fd.regain = String(rc); }
-      if (use.heal || use.tempHp) { fd.act = use.act || (def.type === 'potion' ? 'bonus' : 'magic'); fd.use = Object.assign({}, use.heal ? { heal: use.heal } : {}, use.tempHp ? { tempHp: use.tempHp } : {}); }
+      if (use.heal || use.tempHp || use.self) { fd.act = use.act || (def.type === 'potion' ? 'bonus' : 'magic'); fd.use = Object.assign({}, use.heal ? { heal: use.heal } : {}, use.tempHp ? { tempHp: use.tempHp } : {}, use.self ? { self: use.self } : {}); }
       // What its charges do (def.options, modules/PACKS.md): each a button on the item's card. A spell (cast) pays its own
       // casting time when it is cast (js/features-ui.js castFromItem), so it is free here; one option alone needs no window.
       // use.apply: what a one-use item does when it is used (a feature use block: a save with damage, an effect on yourself...)
       else if (use.apply) { fd.act = use.act || (def.type === 'potion' ? 'bonus' : 'magic'); fd.use = Object.assign({}, use.apply); }
-      else if (def.charges && Array.isArray(def.options) && def.options.length) {
-        // cost 0: at will (free: no charge is spent). lvl: the spell is cast at that level (Staff of Power's Fireball).
-        const opts = def.options.map(o => Object.assign({ name: o.name, text: o.text || '', cost: o.cost === 0 ? 0 : o.cost || 1, act: o.cast ? 'free' : (o.act || def.act || 'magic'),
-          use: o.cast ? { cast: o.cast, dc: o.dc, atk: o.atk, up: o.up || 0, lvl: o.lvl } : Object.assign({}, o.use || {}) }, o.cost === 0 ? { free: true } : {}));
-        if (opts.length > 1) { fd.act = opts.every(o => o.act === opts[0].act) ? opts[0].act : 'free'; fd.options = opts; }
-        else { const o = opts[0]; fd.act = o.act; fd.use = Object.assign(o.text && !Object.keys(o.use).length ? { note: o.text } : {}, o.use, o.cost > 1 ? { cost: { res: it.name, n: o.cost } } : {}); }   // shortcut: one option alone can't be cost 0 (that is an item without charges), upgrade if a pack needs it
+      else if (Array.isArray(def.options) && def.options.length) {
+        // cost 0: at will (free: no charge is spent). lvl: the spell is cast at that level (Staff of Power's Fireball). up: up to that many
+        // extra charges, a slot level each. An item without charges: each option is at will (cost 0) or has its own uses (recharge 'dawn').
+        const opts = def.options.map(o => Object.assign({ name: o.name, text: o.text || '', cost: o.cost === 0 || (!def.charges && o.uses === undefined) ? 0 : o.cost || 1, act: o.cast ? 'free' : (o.act || def.act || 'magic'),
+          use: o.cast ? Object.assign({ cast: o.cast, dc: o.dc, atk: o.atk, up: o.up || 0, lvl: o.lvl }, o.use || {}) : Object.assign({}, o.use || {}) }, o.cost === 0 || (!def.charges && o.uses === undefined) ? { free: true } : {}, o.uses !== undefined ? { uses: o.uses, recharge: o.recharge || 'dawn' } : {}));
+        if (opts.length > 1 || !def.charges) { fd.act = opts.every(o => o.act === opts[0].act) ? opts[0].act : 'free'; fd.options = opts; }
+        else { const o = opts[0]; fd.act = o.act; fd.use = Object.assign(o.text && !Object.keys(o.use).length ? { note: o.text } : {}, o.use, o.cost > 1 ? { cost: { res: it.name, n: o.cost } } : {}); }
       }
       // a one-use item with only rules text (an oil, a dust, a Spell Scroll): a Use button that spends it and shows the text
       if (!fd.use && !fd.options && use.consumable) { fd.act = use.act || (def.type === 'potion' ? 'bonus' : 'magic'); fd.use = { note: use.text || '' }; }
-      list.push({ name: it.name, source: 'item', def: fd, choice: null, item: it.entry, itemDef: def });
+      // an item that asks a choice (Ioun Stone kind, Armor of Resistance type): the pick on its inventory line
+      const c0 = Array.isArray(def.choices) ? def.choices.find(c => c.name === it.entry.choice) : null, ch = c0 ? Object.assign({}, c0, { fx: itemFx({ fx: c0.fx, mods: c0.mods }) }) : null;
+      list.push({ name: it.name, source: 'item', def: ch ? withOpt(fd, ch) : fd, choice: ch, item: it.entry, itemDef: def });
     });
 
     // Spells and potions working on you now (d.spellFx [{ name, mods }], the mobile tracker's active effects): their mods as effects
@@ -970,7 +989,10 @@
     const live = x => !x.whenOn || [].concat(x.whenOn).some(n => on.has(n));
     // an effect of a class feature remembers its class's ctx (hidden, so the profile reads as before), for p.val
     const own = multi ? (e, x) => (e.ctx && e.ctx !== ctx ? hide(x, '_ctx', e.ctx) : x) : (e, x) => x;
+    // effects of items and active effects are marked (hidden): their abil and Max HP aren't in the sheet's numbers yet
+    const own0 = own, wornSrc = new Set(['item', 'spell']);
     list.forEach(e => {
+      const own = wornSrc.has(e.source) ? (e2, x) => hide(own0(e2, x), '_worn', true) : own0;
       const src = e.choice ? `${e.name} (${e.choice.name})` : e.name;
       // a feat's "$choice" target is the ability picked with it (Resilient: the save you gain)
       (e.def.fx || []).forEach(x => { if (live(x)) fx.push(own(e, Object.assign({ src }, x, x.target === '$choice' ? { target: e.feat && e.feat.choice } : {}))); });
@@ -1000,6 +1022,9 @@
     const cast = castingOf(classes);
     p.casting = cast.casting; p.slotInfo = cast.slotInfo;
     // Items that set an ability score while you're attuned (Gauntlets of Ogre Power: STR 19), when that's higher
+    // +N to an ability up to a max (Belt of Dwarvenkind, Ioun Stone; abil): from items and effects only, the creator already put class and feat ones in the scores
+    const con0 = mods.con;
+    fx.forEach(x => { if (x.type !== 'abil' || !ABILS.includes(x.target) || !x._worn) return; const mx = x.max || 20; if (scores[x.target] < mx) { scores[x.target] = Math.min(mx, scores[x.target] + scale(x.value, ctx)); mods[x.target] = mod(scores[x.target]); } });
     p.abilSet = {};
     fx.filter(x => x.type === 'abilSet' && ABILS.includes(x.target)).forEach(x => { const v = scale(x.value, ctx); if (!p.abilSet[x.target] || v > p.abilSet[x.target].value) p.abilSet[x.target] = { value: v, src: x.src }; });
     Object.entries(p.abilSet).forEach(([a, x]) => { if (scores[a] < x.value) { scores[a] = x.value; mods[a] = mod(x.value); } });
@@ -1052,6 +1077,9 @@
     p.attacks = Math.max(1, ...p.of('attacks').map(x => p.val(x)));
     p.critRange = Math.min(20, ...p.of('critRange').map(x => p.val(x)));
     p.hpBonus = p.of('hp').reduce((s, x) => s + p.val(x), 0);
+    // Max HP the sheet doesn't hold yet: items' and effects' (Aid, Amulet of Health's CON): add it to the sheet's Max HP
+    p.hpItems = p.of('hp').filter(x => x._worn).reduce((s, x) => s + p.val(x), 0) + level * (mods.con - con0);
+    p.ignoreResist = [...new Set([].concat(...p.of('ignoreResist').map(x => x.value)).map(t => String(t).toLowerCase()))];   // Elemental Adept, Spellfire Adept: their type ignores Resistance
     p.jack = p.of('jack').length > 0;
     p.reliable = p.of('reliable').length > 0;
     p.evasion = p.of('evasion').length > 0;
@@ -1075,7 +1103,8 @@
 
   // How a sheet weapon attacks with this profile: ability, to-hit, damage dice and bonus, properties.
   function weaponProfile(p, w = {}) {
-    const wi = weaponInfo(w.name) || (w.range === 'ranged' ? { name: w.name, props: [], range: 'ranged', cat: 'unknown' } : { name: w.name, props: [], range: 'melee', cat: 'unknown' });
+    const mi = weaponItem(p.d || {}, w), base = mi && mi.def.weapon && mi.def.weapon.base;   // a magic weapon's kind (weapon.base, a staff is a Quarterstaff)
+    const wi = weaponInfo(w.name) || (base && weaponInfo(base)) || (mi && (mi.def.type === 'staff') && weaponInfo('Quarterstaff')) || (w.range === 'ranged' ? { name: w.name, props: [], range: 'ranged', cat: 'unknown' } : { name: w.name, props: [], range: 'melee', cat: 'unknown' });
     const ranged = w.range ? w.range === 'ranged' : wi.range === 'ranged';
     // Improvised: an object ("Improvised ..."), or a melee weapon without the Thrown property thrown (1d4, 20/60)
     const thrownOdd = ranged && wi.range === 'melee' && wi.cat !== 'unknown' && wi.cat !== 'unarmed' && wi.cat !== 'improvised' && !hasProp(wi, 'T');
@@ -1112,7 +1141,6 @@
       if (ok) { const v = p.val(x); dmgBonus += v; dmgWhy.push(`${x.src} +${v}`); }
     });
     // Magic weapons: a pack item ("Giant Slayer Longsword") or "+N" in the name
-    const mi = weaponItem(p.d || {}, w);
     const plus = (mi && mi.active && (mi.def.bonus || (mi.def.weapon && mi.def.weapon.bonus))) || (+(String(w.name || '').match(/\+([1-3])\b/) || [])[1] || 0);
     if (plus) { toHit += plus; dmgBonus += plus; why.push(`magic +${plus}`); dmgWhy.push(`magic +${plus}`); }
     // a blade that has to be lit first (Flame Tongue: a Bonus Action lights it, another puts it out; js/itemfx.js): no extra damage while unlit
@@ -2081,6 +2109,7 @@
     // Boon of Irresistible Offense: B/P/S damage ignores Resistance
     const hs = src && hostFor(api, src);
     if (hs && hs.p.hooks.irresistible) out = out.map(x => BPS.includes(x.type) && (c.resist || []).includes(x.type) ? Object.assign({}, x, { amount: x.amount * 2 }) : x);
+    else if (hs && hs.p.ignoreResist.length) out = out.map(x => hs.p.ignoreResist.includes(x.type) && (c.resist || []).includes(x.type) ? Object.assign({}, x, { amount: x.amount * 2 }) : x);   // ignoreResist fx (Elemental Adept)
     // an ally's aura that gives Resistance (a pack's Aura of Warding): halved here, unless the creature already resists or ignores that type
     if (c.side) {
       const au = auraFor(api, c);
@@ -2172,11 +2201,26 @@
     // options you pick a few of (maneuvers): only the picked ones, once you have picked
     const pick = u.def && u.def.pick; const picked = pick ? [].concat((p.choices || {})[pick.key] || []) : [];
     if (picked.length) out = out.filter(o => o.always || picked.includes(o.name));
-    if (u.name === 'Channel Divinity') p.list.forEach(e => { if (e.def.cdOption) out.push(e.def.cdOption); });
     if (u.name === 'Cunning Strike') p.list.forEach(e => { if (e.def.cunning) out.push({ name: e.def.cunning.name, text: e.def.cunning.text || '', use: { cunning: e.def.cunning.name } }); });
-    // a feature elsewhere can add an option to this one: addOption: { to: "Monk's Focus", name, cost, act, use, text }
-    p.list.forEach(e => { [].concat(e.def.addOption || []).forEach(o => { if (o.to === u.name) out.push(o); }); });
+    return out.concat(extraOptions(p, u.name));
+  }
+  // Options other features add to this one: a subclass's Channel Divinity (cdOption; a feature with cd: true or optionOf: 'Channel Divinity'
+  // is one, spending that feature's use), and addOption: { to: "Monk's Focus", name, cost, act, use, text }. use.toggle: the switch it turns on.
+  function extraOptions(p, name) {
+    const out = [], sw = (o, n) => (o.use && o.use.toggle === true ? Object.assign({}, o, { use: Object.assign({}, o.use, { toggle: n }) }) : o);
+    p.list.forEach(e => {
+      const d = e.def;
+      if (name === 'Channel Divinity' && d.cdOption) out.push(sw(d.cdOption, e.name));
+      else if (d.optionOf === name || (d.cd && name === 'Channel Divinity')) out.push(Object.assign({ name: e.name, text: d.text || '', act: d.act, use: d.toggle ? Object.assign({}, d.use, { toggle: e.name }) : d.use || { note: '' } }, d.use && d.use.cost ? { cost: d.use.cost } : {}));
+      [].concat(d.addOption || []).forEach(o => { if (o.to === name) out.push(o); });
+    });
     return out;
+  }
+  // Who may attune to an item (attuneBy: ['Wizard'] or 'spellcaster'): '' when this character may, else who may.
+  function canAttune(d, def) {
+    const by = def && def.attuneBy; if (!by) return '';
+    if (by === 'spellcaster') return d.spellAbility || (d.spells || []).length ? '' : 'a spellcaster';
+    const cls = classesOf(d).map(c => c.className); return [].concat(by).some(n => cls.includes(n)) ? '' : [].concat(by).join(' or ');
   }
   // No option named: heal a hurt ally (or the target if it's an ally), Turn Undead against undead, else harm.
   function autoOption(api, c, p, u, tgt) {
@@ -2485,7 +2529,7 @@
   function onInitiativeWrapped(h) { const out = _onInit(h); h.st.combat = true; return out; }
 
   Object.assign(F, {
-    profileOf, applyToCreature, heldWeapons, refresh, auraFor, auraImmune, useFeature: useFeatureEngine, findUsable, optionsOf, unarmedAttack, autoOption,
+    profileOf, applyToCreature, heldWeapons, refresh, auraFor, auraImmune, useFeature: useFeatureEngine, findUsable, optionsOf, extraOptions, canAttune, unarmedAttack, autoOption,
     healBonus, spellDamageBonus, healBonusFor, maxHealTopUp, spellDamageBonusFor, spellDamageParts, spellInfo, HEAL_SPELLS, bgFeat, BG_FEATS, unknownFeats,
     // multiclassing
     classesOf, casterOf, spellSlotsFor, spellAbilityOf, sourceLevel, classLevelOf: clv, ctxOfEntry: ectx, SLOT_TABLE, PACT_TABLE,
