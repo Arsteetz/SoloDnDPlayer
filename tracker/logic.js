@@ -74,17 +74,13 @@
     return total >= Number(ac) ? 'hit' : 'miss';
   }
 
-  // ---------- Riders: situational on-hit features (Charger, Sneak Attack, ...) ----------
+  // ---------- Riders: situational on-hit features (Sneak Attack, Divine Smite...) ----------
   // { id, name, ask, appliesTo: 'melee'|'ranged'|'any' (weapon)|'spell'|'all', limit: 'turn'|'short'|'long'|'none',
   //   pool?: uses per Long Rest on top of the limit (6 a day, once a turn), spent: how many of those are gone,
   //   options: [{ label, dice?, note? }], used: false }
   const RIDER_PRESETS = [
-    { name: 'Charger', appliesTo: 'melee', limit: 'turn', ask: 'Moved 10+ ft in a straight line toward the target right before this hit (Attack action)?',
-      options: [{ label: '+1d8 damage', dice: '1d8' }, { label: 'Push 10 ft', note: 'Push the target up to 10 ft away (no more than one size larger than you).' }] },
     { name: 'Sneak Attack', appliesTo: 'any', limit: 'turn', ask: 'Finesse or ranged weapon, and Advantage or an ally within 5 ft of the target?',
       options: [{ label: '+HALFLVLd6 damage', dice: 'HALFLVLd6' }] },
-    { name: 'Great Weapon Master', appliesTo: 'melee', limit: 'turn', ask: 'Heavy weapon, as part of the Attack action?',
-      options: [{ label: '+PB damage', dice: 'PB' }] },
     { name: 'Divine Smite', appliesTo: 'melee', limit: 'turn', ask: "Spend a spell slot to smite (a Bonus Action)? The slot is marked for you, or your free Paladin's Smite cast is used first. +1d8 against a Fiend or Undead.",
       options: [1, 2, 3, 4, 5].map(n => ({ label: `Level ${n} slot: +${n + 1}d8`, dice: `${n + 1}d8`, slot: n, type: 'radiant' })) },
   ];
@@ -329,10 +325,36 @@
     return { next: null, wrapped };
   }
 
+  // ---------- journal: story lines and log lines by in-game day, as Markdown (Obsidian-friendly) ----------
+  // A log line is HTML the app wrote: <br> becomes a new line, tags go, entities are decoded.
+  const htmlText = h => String(h || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').trim();
+  // j: { days: { [day]: { title } }, entries: [{ day, kind: 'story'|'mech', text }] }. days: which days to write (all when left out).
+  // Story is plain paragraphs; a run of log lines is one paragraph of italic lines.
+  function journalMarkdown(j, days, party = []) {
+    const all = [...new Set((j.entries || []).map(e => e.day))].sort((a, b) => a - b);
+    const out = [];
+    (days || all).forEach(d => {
+      const info = (j.days || {})[d] || {}, list = (j.entries || []).filter(e => e.day === d);
+      out.push(`# Day ${d}${info.title ? `: ${info.title}` : ''}`, '');
+      let run = [];
+      const flush = () => { if (run.length) { out.push(run.join('  \n'), ''); run = []; } };
+      list.forEach(e => {
+        const t = e.kind === 'story' ? String(e.text || '').trim() : htmlText(e.text); if (!t) return;
+        if (e.kind === 'story') { flush(); out.push(t, ''); }
+        else t.split('\n').map(x => x.trim()).filter(Boolean).forEach(x => run.push(`*${x.replace(/\*/g, '\\*')}*`));
+      });
+      flush();
+    });
+    const names = party.filter(Boolean);
+    const head = names.length ? ['---', 'party:', ...names.map(n => `  - "[[${String(n).replace(/"/g, '\\"')}]]"`), '---', ''] : [];
+    return [...head, ...out].join('\n').replace(/\n+$/, '\n');
+  }
+
   root.Tracker = { ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
-    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry,
+    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown,
     freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs };
 })(typeof window !== 'undefined' ? window : globalThis);

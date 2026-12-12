@@ -70,3 +70,4 @@ dialog { background:var(--card); color:var(--text); border:1px solid var(--line)
 .order { list-style:none; padding:0; margin:6px 0 0; } .order li { display:flex; align-items:center; gap:8px; padding:4px 6px; border-radius:8px; }
 .order li.on { background:var(--line); font-weight:700; } .order li.down { opacity:.5; text-decoration:line-through; }
 .turnbar { margin-top:8px; } .turnbar .chip { text-transform:none; }
+#tab-solo .chip { text-transform:none; } .solo-last { margin:8px 0; padding:8px 10px; border-left:3px solid var(--accent); background:#2a303c; border-radius:6px; }

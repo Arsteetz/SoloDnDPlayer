@@ -27,9 +27,9 @@
     try {
       const s = JSON.parse(localStorage.getItem(KEY));
       if (s && s.char) { s.roster = [{ char: s.char, riders: s.riders || [] }]; s.active = 0; delete s.char; delete s.riders; }   // saves from before the party
-      if (s && s.roster && s.roster.length) { if (s.tab === 'log') s.tab = 'fight'; return s; }
+      if (s && s.roster && s.roster.length) { if (s.tab === 'log') s.tab = 'fight'; s.journal = s.journal || { day: 1, days: {}, entries: [] }; return s; }
     } catch (e) { /* fall through to a fresh state */ }
-    return { mode: 'auto', tab: 'fight', roster: [{ char: blankChar(), riders: [] }], active: 0, enemies: [], log: [], round: 1 };
+    return { mode: 'auto', tab: 'fight', roster: [{ char: blankChar(), riders: [] }], active: 0, enemies: [], log: [], round: 1, journal: { day: 1, days: {}, entries: [] } };
   }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Could not save: storage is full.'); } };
   const HERO = () => S.roster[S.active] || S.roster[0];   // the hero (or sidekick) on screen
@@ -37,7 +37,9 @@
   const auto = () => S.mode === 'auto';
 
   // ---------- log + toast ----------
-  function log(text) { S.log.unshift({ t: Date.now(), text }); S.log = S.log.slice(0, 200); }
+  // Every log line also goes to the journal, on today's in-game day; Clear on the Play page leaves the journal alone.
+  function log(text) { S.log.unshift({ t: Date.now(), text }); S.log = S.log.slice(0, 200); jAdd('mech', text); }
+  const jAdd = (kind, text) => S.journal.entries.push({ t: Date.now(), day: S.journal.day, kind, text });
   let toastTimer;
   function toast(html) {
     const el = $('toast'); el.innerHTML = html; el.hidden = false;
@@ -291,11 +293,11 @@
   function render() {
     document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode)));
     document.querySelectorAll('nav.bottom button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === S.tab ? 'page' : 'false'));
-    ['sheet', 'fight'].forEach(t => { $('tab-' + t).hidden = S.tab !== t; });
+    ['sheet', 'fight', 'journal', 'solo'].forEach(t => { $('tab-' + t).hidden = S.tab !== t; });
     // the monster list (1,500+ names with packs) is built once, and again only when packs add monsters
     const n = Object.keys(MONSTERS).length; let dl = $('monsterList');
     if (!dl || +dl.dataset.n !== n) { if (!dl) { dl = document.createElement('datalist'); dl.id = 'monsterList'; document.body.appendChild(dl); } dl.dataset.n = n; dl.innerHTML = Object.values(MONSTERS).map(m => `<option value="${esc(m.name)}">`).join(''); }
-    if (S.tab === 'sheet') renderSheet(); else renderFight();
+    if (S.tab === 'sheet') renderSheet(); else if (S.tab === 'journal') renderJournal(); else if (S.tab === 'solo') window.SoloUI.render(); else renderFight();
     save();
   }
 
@@ -362,7 +364,7 @@
         <datalist id="weaponList">${Object.keys(F.WEAPONS).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
         <label>Gold (GP)<input id="gp" type="number" min="0" value="${+((c.currency || {}).gp) || 0}"></label></section>
       <section class="card"><div class="row"><h2>Situational features</h2><button class="ghost small" data-act="addRider">Add</button></div>
-        <p class="muted small">Things like Charger or Sneak Attack. They show up as options when you hit, and turn-limited ones reset when you tap End Turn.</p>
+        <p class="muted small">Things like Sneak Attack or Divine Smite. They show up as options when you hit, and turn-limited ones reset when you tap End Turn.</p>
         ${HERO().riders.map(r => `<div class="res"><div><b>${esc(r.name)}</b> <small class="muted">${esc(r.appliesTo)} · ${esc({ turn: 'once a turn', short: 'once per Short Rest', long: 'once per Long Rest', none: 'no limit' }[r.limit])}${r.pool ? ` · ${r.pool - (r.spent || 0)}/${r.pool} left` : ''}${r.used ? ' · used' : ''}</small></div>
           <div class="row gap">${r.used || r.spent ? `<button class="small ghost" data-act="riderReset" data-id="${r.id}">Reset</button>` : ''}<button class="small ghost" data-act="riderDel" data-id="${r.id}" aria-label="Remove ${esc(r.name)}">✕</button></div></div>`).join('') || '<p class="muted small">None yet.</p>'}
       </section>
@@ -426,12 +428,10 @@
   const fxHint = list => list.length ? ` <span class="muted">${esc(list.map(x => `${/^-/.test(x.dice) ? '' : '+'}${x.dice} ${x.src}`).join(', '))}</span>` : '';
   const foeFx = (e, k) => [].concat(...((e && e.spellFx) || []).map(f => (f.mods || {})[k] ? [{ dice: f.mods[k], src: f.name }] : []));
   const foeFxOn = (e, k) => ((e && e.spellFx) || []).filter(f => (f.mods || {})[k]).map(f => f.name);
-  // What some spells do that their entries don't say in fields: Temporary HP (riders are the spell's onHit, engine/spells.js).
-  const SPELL_XTRA = {
-    'False Life': { tempHp: '2d4+4', up: 5 }, 'Armor of Agathys': { tempHp: '5', up: 5, note: 'A creature that hits you with a melee attack takes 5 Cold damage per slot level while these Temporary HP last.' },
-  };
-  // a creature to add: the spell's summon, else (pack spells without one) its name; 2024 Conjure spells are areas, not creatures
-  const summons = d => !!d.summon || !!(E.SUMMONS || {})[d.name] || /^(Find Familiar|Find (Greater )?Steed|Summon |Animate Dead|Create Undead|Giant Insect|Animate Objects|Tiny Servant|Creeping Claw|Animate Carcass|Danse Macabre|Infernal Calling)/.test(d.name);
+  // What casting a spell gives the caster: Temporary HP, more per slot level, and a note. A pack's spell says it itself: onCast: { tempHp, up, note }.
+  const SPELL_XTRA = { 'False Life': { tempHp: '2d4+4', up: 5 } };
+  // a creature to add: the spell's summon (a pack's spell: summon: {} when it names no stat block), else the SRD summoning spells by name; 2024 Conjure spells are areas, not creatures
+  const summons = d => !!d.summon || !!(E.SUMMONS || {})[d.name] || /^(Find Familiar|Find Steed|Summon |Animate Dead|Create Undead|Giant Insect|Animate Objects)/.test(d.name);
   const smite = d => !!(d && (d.saveRider || /after (hitting|you hit)/i.test(d.castTimeText || '')));
   const sameName = (a, b) => String(a).replace(/’/g, "'") === String(b).replace(/’/g, "'");
   // At the end of a turn: effects that ran out, and enemies held by a spell repeat their save. In combat each part comes at its moment:
@@ -465,7 +465,7 @@
   }
   // A cast with no roll against a foe: effects on the allies picked (Bless, Haste) or yourself, Temporary HP, riders, a creature to add.
   function castExtras() {
-    const c = C(), d = A.def, x = (d && SPELL_XTRA[d.name]) || {}, out = [], up = Math.max(0, (A.slot || A.lvl) - ((d && d.level) || 0));
+    const c = C(), d = A.def, x = (d && (d.onCast || SPELL_XTRA[d.name])) || {}, out = [], up = Math.max(0, (A.slot || A.lvl) - ((d && d.level) || 0));
     if (!d) return out;
     if (d.effect && d.effect.who !== 'foes') { const who = d.effect.who === 'self' ? [S.active] : (A.fxTo || [S.active]);
       who.forEach(i => { const ch = S.roster[i] && S.roster[i].char; if (ch) { addFx(ch, fxOf(d)); out.push(`${ch.name || 'Hero'}: ${d.name}`); } }); }
@@ -508,7 +508,7 @@
           <div><b>${p.speed} ft</b><span>Speed</span></div>
           <div><b>+${pb}</b><span>Prof</span></div>
         </div>
-        ${c.hook && (c.hook.ward || (c.hook.portent || []).length) ? `<p class="small">${c.hook.ward ? `<span class="pill">Arcane Ward ${c.hook.ward} HP</span> ` : ''}${(c.hook.portent || []).length ? `<span class="pill">Portent: ${c.hook.portent.join(', ')}</span>` : ''}</p>` : ''}
+        ${(st => st.length ? `<p class="small">${st.map(x => `<span class="pill">${esc(x)}</span>`).join(' ')}</p>` : '')(E.content.emit('status', { hero: c }).flatMap(r => [].concat(r.value || [])).filter(x => typeof x === 'string'))}
         ${c.form ? `<p class="small"><span class="pill">Wild Shape form of ${esc(c.form.of)}</span> <button class="small" data-act="leaveForm">Leave the form</button></p>` : tracked(c, 'Wild Shape') ? `<p class="small"><button class="small" data-act="wildShape">Wild Shape (${left(tracked(c, 'Wild Shape'))} left)</button></p>` : ''}
         ${c.concentrating ? `<p class="small"><span class="pill">Concentrating: ${esc(c.concentrating)}</span>${(sp => sp && (spellDef(sp) || {}).damage && spellDef(sp).damage.length ? ' <button class="small" data-act="castAgain">Use again</button>' : '')((c.spells || []).find(x => x.name === c.concentrating))} <button class="small ghost" data-act="concEnd" aria-label="Stop concentrating on ${esc(c.concentrating)}">✕</button></p>` : ''}
         ${(c.spellFx || []).length ? `<p class="small">${c.spellFx.map(f => `<span class="pill" title="${f.until ? `until round ${f.until}` : ''}">✨ ${esc(f.name)}</span>`).join(' ')}</p>` : ''}
@@ -543,9 +543,32 @@
       </div></section>
       <section class="card row gap wrap"><button data-act="rest" data-kind="short">Short rest</button><button data-act="rest" data-kind="long">Long rest</button></section>
       <section class="card"><h2>Story</h2><textarea id="notes" rows="5" placeholder="Write what happens. The rolls are kept below." aria-label="Story notes">${esc(c.notes)}</textarea>
+        <div class="row end"><button class="small" data-act="notesToJournal" title="Moves this text into the journal, on day ${S.journal.day}, and empties the box">Add to journal</button></div>
         <div class="row"><h3>Rolls</h3>${S.log.length ? '<button class="ghost small" data-act="clearLog">Clear</button>' : ''}</div>
         ${S.log.length ? `<ul class="log">${S.log.slice(0, 6).map(l => `<li>${l.text}</li>`).join('')}</ul>${S.log.length > 6 ? `<details><summary class="small muted">Older rolls (${S.log.length - 6})</summary><ul class="log">${S.log.slice(6).map(l => `<li>${l.text}</li>`).join('')}</ul></details>` : ''}` : '<p class="muted small">Rolls and damage show up here.</p>'}
       </section>`;
+  }
+
+  // ---------- Journal page: the story and every log line, by in-game day, exported as Markdown ----------
+  let jShown = null;   // the day on screen
+  const jDays = () => [...new Set([...S.journal.entries.map(e => e.day), S.journal.day])].sort((a, b) => a - b);
+  function renderJournal() {
+    const J = S.journal, ds = jDays(); if (!ds.includes(jShown)) jShown = J.day;
+    const info = J.days[jShown] || {}, list = J.entries.map((e, i) => [e, i]).filter(([e]) => e.day === jShown);
+    $('tab-journal').innerHTML = `
+      <section class="card"><div class="row"><h2>Journal</h2><button class="small" data-act="jNextDay">Start day ${J.day + 1}</button></div>
+        <div class="grid2"><label>Day <select id="jDay">${ds.slice().reverse().map(d => `<option value="${d}"${d === jShown ? ' selected' : ''}>Day ${d}${(J.days[d] || {}).title ? ': ' + esc(J.days[d].title) : ''}${d === J.day ? ' (today)' : ''}</option>`).join('')}</select></label>
+          <label>Title <input id="jTitle" value="${esc(info.title || '')}" placeholder="Give this day a title"></label></div></section>
+      <section class="card"><ul class="log">${list.map(([e, i]) => `<li class="row"><span${e.kind === 'story' ? '' : ' class="muted"'}>${e.kind === 'story' ? esc(e.text).replace(/\n/g, '<br>') : e.text}</span><button class="ghost small" data-act="jDel" data-i="${i}" aria-label="Delete this line">✕</button></li>`).join('') || '<li class="muted small">Nothing on this day yet. Rolls land here as you play.</li>'}</ul>
+        <label>Add a story line <textarea id="jStory" rows="3" placeholder="What happened?"></textarea></label>
+        <div class="row end"><button data-act="jAddStory">Add</button></div></section>
+      <section class="card row gap wrap"><button class="primary" data-act="jExport">Export day ${jShown} (Markdown)</button><button data-act="jExport" data-all="1">Export whole journal</button></section>`;
+  }
+  function jExport(all) {
+    const md = T.journalMarkdown(S.journal, all ? null : [jShown], S.roster.filter(x => !x.char.sidekick).map(x => x.char.name));
+    const title = (S.journal.days[jShown] || {}).title, name = all ? 'Journal' : `Day ${jShown}${title ? ' - ' + title : ''}`;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' })); a.download = name.replace(/[\\/:*?"<>|]/g, '_') + '.md'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
   // ---------- attack and spell flow (dialog) ----------
@@ -618,9 +641,9 @@
     if (!A.sp || A.paid) return; A.paid = true;
     if (A.slot) C().spellSlots[A.slot].used++;
     else if (A.free) { const f = A.sp.free, t = f.res && tracked(C(), f.res.replace(/^Feat: /, '')); if (t) t.used = (+t.used || 0) + (+f.cost || 1); else f.used = 1; }
-    if (A.high) { const t = tracked(C(), 'Overcast'); if (t) t.used = (+t.used || 0) + 1; }
+    if (A.high) { const t = tracked(C(), A.high); if (t) t.used = (+t.used || 0) + 1; }
     if (A.def && A.def.concentration) { endConcentration(C(), `casting ${A.sp.name}`); C().concentrating = A.sp.name; C().concSlot = A.slot || A.lvl; C().concChoice = A.choice || ''; }
-    log(`Casts <b>${esc(A.sp.name)}</b>${A.choice ? ` (${esc(ABN[A.choice] || A.choice)})` : ''}${A.slot ? ` with a level ${A.slot} slot` : A.free ? ' (free cast)' : A.sp.atWill && A.lvl ? ' (at will)' : ''}${A.high ? ' (Highcast: one level higher)' : ''}${A.def && A.def.concentration ? ' (Concentration)' : ''}.`);
+    log(`Casts <b>${esc(A.sp.name)}</b>${A.choice ? ` (${esc(ABN[A.choice] || A.choice)})` : ''}${A.slot ? ` with a level ${A.slot} slot` : A.free ? ' (free cast)' : A.sp.atWill && A.lvl ? ' (at will)' : ''}${A.high ? ` (${esc(A.high)}: one level higher)` : ''}${A.def && A.def.concentration ? ' (Concentration)' : ''}.`);
   }
   function renderAttack() {
     if (A.sp) A.def = T.castDef(A.raw, A.choice, (A.slot || A.lvl) + (A.high ? 1 : 0), P(C()).mods[abOf(C(), P(C()), A.sp)]);   // the option picked, this slot's values
@@ -641,8 +664,9 @@
     if (cs && !A.paid) h += `<label>${esc(cs.key)} <select id="castChoice">${cs.options.map(o => `<option value="${esc(o)}" ${o === A.choice ? 'selected' : ''}>${esc(ABN[o] || o)}</option>`).join('')}</select></label>`;
     if (A.sp && A.lvl && !A.paid && A.sp.atWill) h += '<p class="small">At will: no slot.</p>';
     else if (A.sp && A.lvl && !A.paid) h += `<label>Spell slot <select id="castSlot">${A.slots.map(l => `<option value="${l}" ${l === A.slot ? 'selected' : ''}>Level ${l} (${c.spellSlots[l].max - c.spellSlots[l].used} left)</option>`).join('')}${freeLeft(c, A.sp) > 0 ? `<option value="free" ${A.free ? 'selected' : ''}>${esc(freeLabel(c, A.sp))}</option>` : ''}<option value="0" ${!A.slot && !A.free ? 'selected' : ''}>${A.slots.length ? 'No slot (ritual, item, free casting)' : 'No slots left: cast without one'}</option></select></label>`;
-    const oc = tracked(c, 'Overcast');   // Thaumaturge Highcast: the slot counts one level higher
-    if (A.sp && A.slot && !A.paid && oc && left(oc) > 0 && (P(c).list.find(e => e.name === 'Overcast') || {}).def) h += `<label class="small"><input type="checkbox" id="castHigh" ${A.high ? 'checked' : ''}> Highcast: the slot counts as level ${A.slot + 1} (1 Overcast use)</label>`;
+    // slotBoost: true on a feature with uses (a pack's): spend a use and the spell's slot counts one level higher
+    const sb = (P(c).list.find(e => e.def && e.def.slotBoost) || {}).name, oc = sb && tracked(c, sb);
+    if (A.sp && A.slot && !A.paid && oc && left(oc) > 0) h += `<label class="small"><input type="checkbox" id="castHigh" data-res="${esc(sb)}" ${A.high ? 'checked' : ''}> ${esc(sb)}: the slot counts as level ${A.slot + 1} (1 use)</label>`;
     if (n.hits > 1) h += `<p class="small">${A.hit} of ${n.hits}: each one is its own attack roll.</p>`;
     const ms = Object.values(A.msaves), noDmg = !n.parts.length, landed = ['hit', 'crit', 'fail'].includes(A.outcome) || (A.outcome === 'saved' && d && d.saveHalf && !noDmg)
       || (A.outcome === 'multi' && (A.multi || []).some(id => A.msaves[id] === 'fail' || (A.msaves[id] === 'saved' && d && d.saveHalf && !noDmg)));
@@ -809,14 +833,14 @@
   const castCreature = () => { const d = A.def; openCreatures(d.shape ? 'wild' : 'companion', Object.assign({ spell: d.name, conc: d.concentration ? concKey(C()) : '', slot: A.slot || A.lvl }, d.shape || (E.SUMMONS || {})[d.name] || d.summon)); };
   function openCreatures(kind, s = null) {
     const c = C(); pickFor = pickFor && pickFor.kind === kind && pickFor.s === s ? pickFor : { kind, q: '', s };
-    const f = s && (s.filter || s), lim = f && (f.maxCr === 'level' ? T.level(c) : f.maxCr), max = s ? (lim != null ? lim : 99) : kind === 'wild' ? window.Build.wildShapeCR(T.level(c), /Moon/.test(c.subClass || '')) : 99, q = pickFor.q.toLowerCase();
+    const f = s && (s.filter || s), lim = f && (f.maxCr === 'level' ? T.level(c) : f.maxCr), max = s ? (lim != null ? lim : 99) : kind === 'wild' ? window.Build.wildShapeCR(T.level(c), window.Build.wildShapeRule(c)) : 99, q = pickFor.q.toLowerCase();
     const fits = m => s ? (!s.monster || [].concat(s.monster).includes(m.name)) && (!f.type || new RegExp(f.type, 'i').test(m.type)) && window.Build.crNum(m.cr) <= max && !(f.not || []).some(x => new RegExp(x, 'i').test(m.type))
       : kind !== 'wild' || (/beast/i.test(m.type) && window.Build.crNum(m.cr) <= max && (T.level(c) >= 8 || !(m.speed || {}).fly));
     const xs = Object.entries(MONSTERS).filter(([, m]) => fits(m)
       && (!q || m.name.toLowerCase().includes(q) || String(m.type).toLowerCase().includes(q))).sort((a, b) => window.Build.crNum(b[1].cr) - window.Build.crNum(a[1].cr) || a[1].name.localeCompare(b[1].name)).slice(0, 60);
     if (s && kind === 'companion' && !q && xs.length === 1) return pickCreature(xs[0][0]);   // only one creature fits the spell: no need to ask
     $('dlgBody').innerHTML = `<h2>${s ? esc(s.spell) : kind === 'wild' ? 'Wild Shape' : 'Add a companion'}</h2>
-      <p class="muted small">${s ? `${kind === 'wild' ? 'The form: you gain Temporary HP equal to its HP.' : `It joins the party${s.count > 1 ? ` (${s.count} of them)` : ''} with its own sheet.`}${s.conc ? ' It ends with your Concentration.' : ''}${max < 99 ? ` CR ${max} or lower.` : ''}` : kind === 'wild' ? `A Beast of CR ${max < 1 ? '1/' + 1 / max : max} or lower${T.level(c) < 8 ? ' without a fly Speed' : ''}. You keep your HP, INT, WIS, CHA and proficiencies, and gain ${T.level(c)} Temporary HP. It spends a Wild Shape use.` : 'Any creature, at its stat block: a familiar, a Primal Companion, a steed, a summon. It joins the party with its own sheet.'}</p>
+      <p class="muted small">${s ? `${kind === 'wild' ? 'The form: you gain Temporary HP equal to its HP.' : `It joins the party${s.count > 1 ? ` (${s.count} of them)` : ''} with its own sheet.`}${s.conc ? ' It ends with your Concentration.' : ''}${max < 99 ? ` CR ${max} or lower.` : ''}` : kind === 'wild' ? `A Beast of CR ${max < 1 ? '1/' + 1 / max : max} or lower${T.level(c) < 8 ? ' without a fly Speed' : ''}. You keep your HP, INT, WIS, CHA and proficiencies, and gain ${T.level(c)} Temporary HP. It spends a Wild Shape use.` : 'Any creature, at its stat block: a familiar, a steed, a summon. It joins the party with its own sheet.'}</p>
       <input id="crQ2" placeholder="Search creatures" value="${esc(pickFor.q)}" aria-label="Search creatures">
       ${xs.map(([k, m]) => `<button class="pickcard" data-act="creaturePick" data-k="${esc(k)}"><b>${esc(m.name)}</b><span>CR ${esc(m.cr)} · ${esc(m.size)} ${esc(m.type)} · AC ${m.ac} · ${m.hp} HP</span></button>`).join('') || '<p class="muted">No creature fits.</p>'}
       <div class="row end"><button class="ghost" data-act="close">Cancel</button></div>`;
@@ -1493,6 +1517,11 @@
         T.CONDITIONS.filter(k => new RegExp(`\\b${k}\\b`, 'i').test((A.def || {}).condition || '')).forEach(k => { if (t.conditions) delete t.conditions[k]; });   // the condition it just took doesn't land
         A.rollText = (A.rollText || '') + ` Legendary Resistance: it succeeds instead (${lrLeft(t)} left).`; log(`<b>${esc(t.name)}</b> uses Legendary Resistance.`); return renderAttack(); }
       case 'clearLog': S.log = []; break;
+      case 'notesToJournal': { const t = String(c.notes || '').trim(); if (!t) return; jAdd('story', t); c.notes = ''; toast(`Added to the journal, day ${S.journal.day}.`); break; }
+      case 'jNextDay': S.journal.day += 1; jShown = S.journal.day; log(`📅 <b>Day ${S.journal.day} begins.</b>`); break;
+      case 'jAddStory': { const t = ($('jStory').value || '').trim(); if (!t) return; S.journal.entries.push({ t: Date.now(), day: jShown, kind: 'story', text: t }); break; }
+      case 'jDel': S.journal.entries.splice(+b.dataset.i, 1); break;
+      case 'jExport': return jExport(!!b.dataset.all);
       default: return;
     }
     render();
@@ -1500,6 +1529,8 @@
   document.addEventListener('change', ev => {
     const t = ev.target;
     if (t.id === 'notes') { C().notes = t.value; save(); }
+    else if (t.id === 'jDay') { jShown = +t.value; render(); }
+    else if (t.id === 'jTitle') { (S.journal.days[jShown] = S.journal.days[jShown] || {}).title = t.value.trim(); render(); }
     else if (t.id === 'gp') { (C().currency = C().currency || {}).gp = Math.max(0, +t.value || 0); render(); }
     else if (t.dataset && t.dataset.pctl) { const it = (C().inventory || []).find(x => x.id == t.dataset.id), x = it && packControls(C(), it)[+t.dataset.pctl]; if (x) { try { x.set(t.value); } catch (e) { E.content.note(x.pack.id, 'code', x.label, `its code failed at "${x.label}": ${e.message}`); } render(); } }
     else if (t.dataset && t.dataset.ichoice) { const it = (C().inventory || []).find(x => x.id == t.dataset.ichoice); if (it) { it.choice = t.value; render(); } }
@@ -1515,7 +1546,7 @@
     else if (t.dataset && t.dataset.act === 'foeInitIn') { const e = S.enemies.find(x => x.id == t.dataset.id); if (e) { e.init = parseInt(t.value, 10) || 0; S.enemies.sort((x, y) => (+y.init || 0) - (+x.init || 0)); render(); } }
     else if (t.id === 'castSlot') { A.free = t.value === 'free'; A.slot = A.free ? 0 : +t.value; renderAttack(); }
     else if (t.id === 'castChoice') { A.choice = t.value; renderAttack(); }
-    else if (t.id === 'castHigh') { A.high = t.checked; renderAttack(); }
+    else if (t.id === 'castHigh') { A.high = t.checked ? t.dataset.res : ''; renderAttack(); }
     else if (t.id === 'castAlly') { A.ally = +t.value; renderAttack(); }
     else if (t.id === 'importFile' && t.files[0]) importSave(t.files[0]);
   });
@@ -1527,6 +1558,6 @@
     if (FA && FA.ec && !FA.paid) FA.ec.x.econ = FA.ec.was;
     A = null; FA = null; $('dlgBody').innerHTML = ''; render(); });
 
-  window.TrackerApp = { state: () => S, render, toast };
+  window.TrackerApp = { state: () => S, render, toast, log };   // log(html): the Play page's rolls and the journal
   render();
 })();

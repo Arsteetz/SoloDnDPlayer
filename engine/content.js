@@ -44,16 +44,16 @@
   const TRAINING_KEYS = ['simple', 'martial', 'martialLight', 'martialFL', 'martialFLT', 'martialBow', 'light', 'medium', 'heavy', 'shield'];   // engine/features.js trainingOf
   const DAMAGE = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder', 'all'];
   // Effect types the rules understand (engine/features.js). Anything else is kept as text and reported.
-  const FX_TYPES = ['abil', 'abilSet', 'ac', 'acBase', 'adv', 'attacks', 'attackersAdv', 'attune', 'condImmune', 'critRange', 'dmgBonus', 'evasion', 'gwf', 'hp', 'immune', 'init', 'jack',
+  const FX_TYPES = ['abil', 'abilSet', 'ac', 'acBase', 'adv', 'attacks', 'attackersAdv', 'attune', 'condImmune', 'critRange', 'dmgBonus', 'evasion', 'gwf', 'hp', 'immune', 'improvisedProf', 'init', 'jack',
     'martialArts', 'mastery', 'masteryExtra', 'maxHealing', 'minTotal', 'noAdvAgainst', 'pactWeapon', 'passiveBuff', 'reliable', 'resist', 'save', 'saveProf',
     'sense', 'speed', 'spellAtk', 'spellDC', 'toHit', 'twf', 'ignoreResist', 'keepConcentration'];
   // Programmed triggers (engine/features.js rules). A pack can point a feature at one of these.
-  const HOOKS = ['arcaneRecovery', 'archdruid', 'brutalStrike', 'colossusSlayer', 'countercharm', 'crusher', 'cunningStrike', 'cuttingWords', 'darkOnesBlessing',
+  const HOOKS = ['arcaneRecovery', 'archdruid', 'brutalStrike', 'colossusSlayer', 'countercharm', 'cunningStrike', 'cuttingWords', 'darkOnesBlessing',
     'darkOnesLuck', 'deflectAttacks', 'discipleOfLife', 'disciplinedSurvivor', 'divineSmite', 'divineStrike', 'eldritchSmite', 'firesBurn', 'frenzy', 'frostsChill',
-    'grappler', 'guardedMind', 'halflingLuck', 'heavyArmorMaster', 'heavyWeaponMastery', 'heroicWarrior', 'hillsTumble', 'holyNimbus', 'hordeBreaker', 'huntersMark',
-    'hurlThroughHell', 'improveFate', 'indomitable', 'inspiringLeader', 'irresistible', 'lastStand', 'lifedrinker', 'lucky', 'martialArts', 'mindlessRage',
-    'multiattackDefense', 'naturesWard', 'openHand', 'peerlessAim', 'peerlessSkill', 'perfectFocus', 'persistentRage', 'piercer', 'primalKnowledge', 'primalStrike',
-    'radiantStrikes', 'relentlessEndurance', 'relentlessRage', 'retaliation', 'savageAttacker', 'selfRestoration', 'slasher', 'sneakAttack', 'sorcerousRestoration',
+    'grappler', 'halflingLuck', 'heroicWarrior', 'hillsTumble', 'holyNimbus', 'hordeBreaker', 'huntersMark',
+    'hurlThroughHell', 'improveFate', 'indomitable', 'irresistible', 'lifedrinker', 'martialArts', 'mindlessRage',
+    'multiattackDefense', 'naturesWard', 'openHand', 'peerlessAim', 'peerlessSkill', 'perfectFocus', 'persistentRage', 'primalKnowledge', 'primalStrike',
+    'radiantStrikes', 'relentlessEndurance', 'relentlessRage', 'retaliation', 'savageAttacker', 'selfRestoration', 'sneakAttack', 'sorcerousRestoration',
     'spellRecall', 'stonesEndurance', 'stormsThunder', 'strokeOfLuck', 'studiedAttacks', 'stunningStrike', 'superiorDefense', 'superiorInspiration', 'superiorPrey',
     'survivor', 'tacticalMind', 'uncannyDodge', 'uncannyMetabolism'];
   const RECHARGE = ['long', 'short', 'shortOne'];            // features: Long Rest, Short Rest, 1 back on a Short Rest
@@ -151,7 +151,7 @@
   const M_IF = {
     melee: (v, x) => (x.ctx.melee !== undefined ? !!x.ctx.melee : !x.ctx.spell && !(x.ctx.wp || {}).ranged) === v,
     ranged: (v, x) => (!x.ctx.spell && !!(x.ctx.wp || {}).ranged) === v,
-    spell: (v, x) => !!x.ctx.spell === v, crit: (v, x) => !!x.ctx.crit === v, attack: (v, x) => !!x.ctx.attack === v,
+    spell: (v, x) => !!(x.ctx.spell || (x.s && x.s.o && x.s.o.spell)) === v, crit: (v, x) => !!x.ctx.crit === v, attack: (v, x) => !!x.ctx.attack === v,
     natural: (v, x) => (x.s && x.s.d20 !== undefined ? x.s.d20 : x.ctx.natural) >= v,
     on: (v, x) => [].concat(v).every(n => x.h.isOn(n)), off: (v, x) => [].concat(v).every(n => !x.h.isOn(n)),
     armed: (v, x) => !!(x.h.st.armed && x.h.st.armed[x.e.name]) === v,
@@ -160,7 +160,7 @@
     ability: (v, x) => !!x.s && !!x.s.o && [].concat(v).includes(x.s.o.ability), skill: (v, x) => !!x.s && !!x.s.o && [].concat(v).includes(x.s.o.skill),
     missBy: (v, x) => !!x.s && !!x.s.o && x.s.o.dc !== undefined && x.s.o.dc - x.s.total <= v,
     damageType: (v, x) => { const want = [].concat(v).map(t => String(t).toLowerCase()); return x.s && x.s.parts ? x.s.parts.some(q => q.amount > 0 && want.includes(q.type)) : want.includes(String((x.ctx.wp || {}).dmgType || '').toLowerCase()); },
-    hpBelow: (v, x) => x.h.hp() <= (v === 'half' ? x.h.maxHp() / 2 : v),
+    hpBelow: (v, x) => x.h.hp() <= (v === 'half' ? x.h.maxHp() / 2 : v === 'max' ? x.h.maxHp() - 1 : v),
     targetType: (v, x) => [].concat(v).some(t => String((targetIn(x) || {}).type || '').toLowerCase().includes(String(t).toLowerCase())),
     targetHas: (v, x) => !!((targetIn(x) || {}).conditions || {})[v], selfHas: (v, x) => x.h.hasCond(v),
     flag: (v, x) => (isObj(v) ? Object.entries(v).every(([k, n]) => (+flagsOf(x.h)[k] || 0) >= n) : !!flagsOf(x.h)[v]),
@@ -168,10 +168,13 @@
     any: (v, x) => v.some(c => passes(c, x)), not: (v, x) => !passes(v, x)
   };
   const passes = (c, x) => Object.entries(c || {}).every(([k, v]) => M_IF[k](v, x));
-  // A number: 3, 'PB', '1d6+LEVEL', 'WIS', '2d8+$stacks' ($name: a counter), 'DAMAGE' (the damage coming in). Dice are rolled.
+  // A number: 3, 'PB', '1d6+LEVEL', 'WIS', '2d8+$stacks' ($name: a counter), 'DAMAGE' (the damage coming in), 'HALFHP' (half your HP maximum),
+  // '1+3*LEVEL', or dice that grow with level ({ 3: '1d6', 5: '1d8' }). Dice are rolled.
   function amount(v, x, crit) {
     if (typeof v === 'number') return v;
-    const s = F().dice(String(v).replace(/\$(\w+)/g, (_, k) => +flagsOf(x.h)[k] || 0).replace(/\bDAMAGE\b/g, (x.s && x.s.total) || 0), x.dctx).replace(/\s+/g, '');
+    if (isObj(v)) v = F().dice(v, x.dctx);
+    const s = F().dice(String(v).replace(/\$(\w+)/g, (_, k) => +flagsOf(x.h)[k] || 0).replace(/\bDAMAGE\b/g, (x.s && x.s.total) || 0).replace(/\bHALFHP\b/g, Math.floor(x.h.maxHp() / 2)), x.dctx)
+      .replace(/\s+/g, '').replace(/(\d+)\*(\d+)/g, (_, a, b) => a * b);
     return /d\d/.test(s) ? x.h.roll(s, { crit: !!crit }).total : (s.match(/[+-]?\d+/g) || []).reduce((n, t) => n + parseInt(t, 10), 0);
   }
   const M_RUN = {
@@ -195,7 +198,7 @@
     reroll(a, x) { if (!x.s || x.s.d20 === undefined) return; const n = x.h.d20(); x.s.notes.push(`${x.label}: rerolled the ${x.s.d20} → ${n}`); if (a.reroll !== 'higher' || n > x.s.d20) x.s.d20 = n; },
     minRoll(a, x) { if (x.s && x.s.d20 < a.minRoll) { x.s.notes.push(`${x.label}: ${x.s.d20} counts as ${a.minRoll}`); x.s.d20 = a.minRoll; } },
     succeed(a, x) { if (!x.s || !x.s.o || x.s.o.dc === undefined) return; if (x.s.kind !== 'attack' || !x.s.hit()) x.s.total = Math.max(x.s.total, x.s.o.dc); x.s.notes.push(`${x.label}: succeeds instead`); },
-    stayAt(a, x) { x.keep = Math.max(1, amount(a.stayAt, x)); x.h.log(`${x.label}: stays up with ${x.keep} HP.`); }
+    stayAt(a, x) { x.keep = Math.min(x.h.maxHp(), Math.max(1, amount(a.stayAt, x))); x.h.log(`${x.label}: stays up with ${x.keep} HP.`); }
   };
   function run(steps, x, path = '') {
     [].concat(steps || []).forEach((st, i) => {
@@ -320,7 +323,7 @@
           if (!isObj(a) || !(a.any || (Array.isArray(a.options) && a.options.length && a.options.every(x => ABILS.includes(x))))) rep.error('feat: asi needs any: true or options: [abilities]');
           else if (!(Number.isInteger(a.amount || 1) && (a.max === undefined || Number.isInteger(a.max)))) rep.error('feat: asi amount/max must be whole numbers');
         }
-        if (d.prereq !== undefined && !isObj(d.prereq)) rep.error("feat: prereq must be an object ({ any: { str: 13 } }, { caster: true }, { species: 'Dwarf' }, { feat: 'Strike of the Giants' }, { armor: 'medium' })");
+        if (d.prereq !== undefined && !isObj(d.prereq)) rep.error("feat: prereq must be an object ({ any: { str: 13 } }, { caster: true }, { species: 'Dwarf' }, { feat: 'Another Feat' }, { armor: 'medium' })");
         if (d.prereq && d.prereq.any && !Object.entries(d.prereq.any).every(([k, v]) => ABILS.includes(k) && Number.isInteger(v))) rep.error('feat: prereq.any must map abilities to scores');
         if (d.prereq && d.prereq.armor !== undefined && !['light', 'medium', 'heavy', 'shield'].includes(d.prereq.armor)) rep.error('feat: prereq.armor must be light, medium, heavy or shield (the training needed)');
         ['species', 'feat'].forEach(k => { const v = d.prereq && d.prereq[k]; if (v !== undefined && !(typeof v === 'string' ? v.trim() : Array.isArray(v) && v.length && v.every(x => typeof x === 'string' && x.trim()))) rep.error(`feat: prereq.${k} must be a name or a list of names (any one of them)`); });
@@ -334,11 +337,11 @@
         if (!d.cls) return rep.error('subclass: needs cls (the class it belongs to)');
         if (!(F().CLASSES[d.cls] || pending.classes[d.cls])) rep.error(`subclass: class "${d.cls}" isn't loaded`);
         if (F().SUBCLASSES[name] && !F().SUBCLASSES[name].pack) rep.error(`subclass: "${name}" is an SRD subclass; a pack can't replace it`);
-        if (d.caster && !(d.caster.type === 'third' && ABILS.includes(d.caster.ability))) rep.error("subclass: caster must be { type: 'third', ability } (a one-third caster such as the Eldritch Knight)");
+        if (d.caster && !(d.caster.type === 'third' && ABILS.includes(d.caster.ability))) rep.error("subclass: caster must be { type: 'third', ability } (a one-third caster; list: the class whose spells it casts)");
         checkFeatureList(d.features, 'subclass', rep, { level: true });
       },
       add(name, d, pack) {
-        F().SUBCLASSES[name] = Object.assign({ cls: d.cls, features: d.features.map(f => Object.assign({}, f)), pack: pack.name, text: d.text || '' }, d.caster ? { caster: d.caster } : {});
+        F().SUBCLASSES[name] = Object.assign({ cls: d.cls, features: d.features.map(f => Object.assign({}, f)), pack: pack.name, text: d.text || '' }, d.caster ? { caster: d.caster } : {}, d.spellSchools ? { spellSchools: d.spellSchools } : {}, d.desc ? { desc: d.desc } : {});
         // Always-prepared spells (feature.spells = {3: [...], 5: [...]}) go where the builder reads them
         const sp = {}; d.features.forEach(f => Object.entries(f.spells || {}).forEach(([lv, names]) => { sp[lv] = (sp[lv] || []).concat(names); }));
         if (Object.keys(sp).length) { E.ALWAYS_PREPARED = E.ALWAYS_PREPARED || {}; if (!E.ALWAYS_PREPARED[name]) { E.ALWAYS_PREPARED[name] = sp; (preparedBy[pack.name] = preparedBy[pack.name] || []).push(name); } }
@@ -374,7 +377,7 @@
         const CL = G('CLASSES');
         if (CL) CL[name] = { hitDie: d.hitDie, saves: d.saves.slice(), caster: d.caster || null, skillChoices: d.skillChoices || { count: 2, options: [] },
           startWeapon: d.startWeapon || null, subclasses: (CL[name] && CL[name].subclasses) || [], features: d.features.map(f => Object.assign({}, f)), pack: pack.name };
-        if (CL) ['sidekick', 'asi', 'cantrips', 'known', 'spellLists'].forEach(k => { if (d[k] !== undefined) CL[name][k] = d[k]; });
+        if (CL) ['sidekick', 'asi', 'cantrips', 'known', 'spellLists', 'spellSchools', 'desc'].forEach(k => { if (d[k] !== undefined) CL[name][k] = d[k]; });
         if (CL && d.kits) CL[name].kits = d.kits.map(k => ({ items: k.items.map(x => x.slice()), gp: k.gp }));   // the character creator's starting equipment (js/builder.js)
       }
     },
@@ -603,8 +606,9 @@
   // (hero.packData[pack id]) and x.itemData(item) its storage on an inventory item, so two packs never share a name by accident.
   //   hit          x: { hero, weapon, item, target, crit, add(dice, type, label) }      extra damage on a hit (item: the inventory item the attack is named after)
   //   turnStart    x: { hero, say(text) }          rest   x: { hero, kind: 'short' | 'long', say(text) }
+  //   status       x: { hero } -> [text, ...]   short lines shown on the Play page under the hero (a ward's HP, dice held)
   //   itemControls x: { hero, item, isWeapon } -> [{ label, value, options: [names] (none: a text box), set(v) }]   controls on an inventory item
-  const SITE_EVENTS = ['hit', 'turnStart', 'rest', 'itemControls'], plugins = [];
+  const SITE_EVENTS = ['hit', 'turnStart', 'rest', 'itemControls', 'status'], plugins = [];
   const dataOf = (o, id) => { o.packData = o.packData || {}; return (o.packData[id] = o.packData[id] || {}); };
   // Returns [{ id, name, value }]: what each pack's handler gave back. A handler that throws is reported once and skipped.
   function emit(ev, x) {

@@ -152,7 +152,7 @@
     'Pistol': W('1d10', 'Piercing', 'A LD', 'Vex', 'martial', 'ranged'),
     'Unarmed Strike': W('1', 'Bludgeoning', '', null, 'unarmed'),
     // PHB 2024 "Improvised Weapons": an object wielded as a weapon (a sheet weapon named "Improvised ..."): 1d4, no Proficiency
-    // Bonus (Tavern Brawler gives it), thrown 20/60. weaponProfile also treats a melee weapon without Thrown, thrown, as one.
+    // Bonus (an improvisedProf effect gives it), thrown 20/60. weaponProfile also treats a melee weapon without Thrown, thrown, as one.
     'Improvised Weapon': W('1d4', 'Bludgeoning', 'T', null, 'improvised')
   };
   // Firearms are optional in most campaigns: offered for Weapon Mastery only when you carry one
@@ -836,9 +836,8 @@
     Paladin: ['simple martial', 'light medium heavy shield', 'martial light medium shield'], Ranger: ['simple martial', 'light medium shield', 'martial light medium shield'],
     Rogue: ['simple martialFL', 'light', 'light'], Sorcerer: ['simple', '', ''], Warlock: ['simple', 'light', 'light'], Wizard: ['simple', '', '']
   };
-  // Feats, subclass features and options that give training (matched by name; Protector and Warden are Divine and Primal Order choices)
-  const TRAIN_FROM = { 'Martial Weapon Training': 'martial', 'Lightly Armored': 'light shield', 'Moderately Armored': 'medium', 'Heavily Armored': 'heavy',
-    'Martial Training': 'martial medium shield', 'Protector': 'martial heavy', 'Warden': 'martial medium' };
+  // Options that give training (Protector and Warden are the SRD's Divine and Primal Order choices); a pack's feat, feature or option names its own: training: 'light shield'
+  const TRAIN_FROM = { 'Protector': 'martial heavy', 'Warden': 'martial medium' };
   function trainingOf(d, classes, list) {
     const rowOf = cn => TRAIN[cn] || (PACK_CLASSES[cn] || {}).training;
     if (!classes.length || !rowOf(classes[0].className)) return null;
@@ -866,16 +865,14 @@
     return out.filter(c => c.level > 0);
   }
   // Spellcasting of each class: [progression, ability]. js/data.js CLASSES (and content packs) win when loaded.
-  // Eldritch Knight and Arcane Trickster are one-third casters (Intelligence).
+  // A pack subclass can be a one-third caster: caster: { type: 'third', ability, list: 'Wizard' }.
   const CASTERS = { Bard: ['full', 'cha'], Cleric: ['full', 'wis'], Druid: ['full', 'wis'], Sorcerer: ['full', 'cha'], Wizard: ['full', 'int'], Paladin: ['half', 'cha'], Ranger: ['half', 'wis'], Warlock: ['pact', 'cha'] };
-  const THIRD_CASTERS = { 'Eldritch Knight': 'int', 'Arcane Trickster': 'int' };
   // A pack class's caster and training (engine/content.js fills it: this file's own CLASSES holds only feature lists)
   const PACK_CLASSES = F.PACK_CLASSES = F.PACK_CLASSES || {};
   function casterOf(cls, sub) {
     const C = PACK_CLASSES[cls] || null;
     if (C && C.caster) return Object.assign({ type: C.caster.type, ability: C.caster.ability }, C.caster.slots ? { slots: C.caster.slots } : {});   // slots: a class's own table (Tasha's Spellcaster sidekick)
     if (!C && CASTERS[cls]) return { type: CASTERS[cls][0], ability: CASTERS[cls][1] };
-    if (sub && THIRD_CASTERS[sub]) return { type: 'third', ability: THIRD_CASTERS[sub] };
     const sc = sub && SUBCLASSES[sub];   // a pack subclass that casts as a one-third caster (caster: { type: 'third', ability })
     if (sc && sc.caster && sc.cls === cls) return { type: 'third', ability: sc.caster.ability };
     return null;
@@ -1114,7 +1111,7 @@
     // Improvised: an object ("Improvised ..."), or a melee weapon without the Thrown property thrown (1d4, 20/60)
     const thrownOdd = ranged && wi.range === 'melee' && wi.cat !== 'unknown' && wi.cat !== 'unarmed' && wi.cat !== 'improvised' && !hasProp(wi, 'T');
     const improvised = wi.cat === 'improvised' || thrownOdd;
-    const brawler = improvised && ([].concat((p.d && p.d.feats) || []).some(f => /^(Feat:\s*)?Tavern Brawler\b/.test(typeof f === 'string' ? f : (f && f.name) || '')) || ((p.d && p.d.trackers) || []).some(t => /^(Feat:\s*)?Tavern Brawler\b/.test((t && t.name) || '')));
+    const brawler = improvised && p.of('improvisedProf').length > 0;   // fx improvisedProf: proficient with improvised weapons (a pack's feat)
     const finesse = hasProp(wi, 'F') && !thrownOdd;
     let ability = w.ability || (ranged ? 'dex' : 'str');
     const why = [];
@@ -1136,7 +1133,7 @@
     const untrained = !improvised && !weaponTrained(p, wi, ranged);
     let toHit = p.mods[ability] + (w.isProf === false || (improvised && !brawler) || untrained ? 0 : p.pb);
     if (untrained && w.isProf !== false) why.push(`no proficiency with ${wi.cat === 'martial' ? 'this Martial' : 'Simple'} weapon: no Proficiency Bonus`);
-    if (improvised) why.push(thrownOdd ? `thrown ${wi.name}: an improvised weapon (1d4, 20/60)${brawler ? ', Tavern Brawler: proficient' : ', no Proficiency Bonus'}` : brawler ? 'improvised weapon: proficient (Tavern Brawler)' : 'improvised weapon: no Proficiency Bonus');
+    if (improvised) why.push(thrownOdd ? `thrown ${wi.name}: an improvised weapon (1d4, 20/60)${brawler ? ': proficient' : ', no Proficiency Bonus'}` : brawler ? 'improvised weapon: proficient' : 'improvised weapon: no Proficiency Bonus');
     p.of('toHit').forEach(x => { if ((x.target === 'ranged' && ranged) || (x.target === 'melee' && !ranged && x.toggled !== false) || x.target === 'any' || (x.target === 'unarmed' && wi.cat === 'unarmed')) { const v = p.val(x); toHit += v; why.push(`${x.src} +${v}`); } });
     let dmgBonus = p.mods[ability];
     const dmgWhy = [];
@@ -1257,21 +1254,7 @@
       if (x.vs && !([].concat(x.vs).some(v => String(t.type || '').toLowerCase().includes(String(v).toLowerCase())))) return;
       parts.push(part(h, x.dice, x.type === 'weapon' || !x.type ? typeOf : x.type, x.from || 'magic weapon', crit));
     });
-    // Great Weapon Master: a Heavy weapon hit as part of the Attack action deals extra damage equal to PB
-    if (p.hooks.heavyWeaponMastery && weaponHit && wp.heavy && !ctx.bonusAttack) parts.push({ amount: p.pb, type: typeOf.toLowerCase(), text: `${p.pb} (Heavy Weapon Mastery)` });
-    // Piercer / Slasher / Crusher (damage-type feats)
     const dt = typeOf.toLowerCase();
-    if (p.hooks.piercer && dt === 'piercing') {
-      const first = ctx.base ? diceResults(ctx.base.text) : [], size = parseInt(String(wp.dmgDice || '').split('d')[1]) || 0;
-      const low = first.length ? Math.min(...first) : null;
-      if (low !== null && size && low <= size / 2 && turnFlag(h, 'puncture')) { const r = h.roll(`1d${size}`); if (r.total !== low) parts.push({ amount: r.total - low, type: dt, text: `${r.total - low} (Puncture: rerolled a ${low} → ${r.total})` }); }
-      if (crit && size) parts.push(part(h, `1d${size}`, dt, 'Piercer: extra critical die'));
-    }
-    if (p.hooks.slasher && dt === 'slashing') {
-      if (turnFlag(h, 'hamstring')) h.effect(t, 'Hamstring (Slasher)', { speedPenalty: 10, note: 'Speed -10 ft' }, 1);
-      if (crit) h.effect(t, 'Slasher critical', { dis: ['attack'] }, 1);
-    }
-    if (p.hooks.crusher && dt === 'bludgeoning' && crit) h.effect(t, 'Crusher critical', { attackersAdv: true }, 1);
     // Brutal Strike (gave up Reckless Advantage on this attack)
     if (ctx.brutal && weaponHit) {
       h.st.turn.brutal = true;
@@ -1543,15 +1526,6 @@
       if (h.st.heroic) h.st.heroic = false; else h.spend('Heroic Inspiration', 1);
       const n = h.d20(); notes.push(`Heroic Inspiration: rerolled the ${d20} (total ${total}) → ${n} (total ${total - d20 + n})`); total += n - d20; d20 = n;
     }
-    // Lucky: spend a Luck Point for Advantage (a second d20, keep the higher). Same asking rules as Heroic Inspiration.
-    if (fails() && p.hooks.lucky && ['attack', 'check', 'save', 'death'].includes(kind) && left(h, 'Lucky') > 0 && o.dc - (total - d20) <= 20 && o.dc - total <= 10
-        && (!h.askReroll || h.askReroll('Lucky', { kind, d20, total, dc: o.dc, ability: o.ability }))) {
-      h.spend('Lucky', 1); const n = h.d20();
-      notes.push(`Lucky: Advantage, second d20 ${n}${n > d20 ? ` (total ${total - d20 + n})` : ' (no better)'}`);
-      if (n > d20) { total += n - d20; d20 = n; }
-    }
-    // Mage Slayer (Guarded Mind): a failed INT, WIS or CHA save succeeds instead, once per Short or Long Rest
-    if (fails() && kind === 'save' && p.hooks.guardedMind && ['int', 'wis', 'cha'].includes(o.ability) && left(h, 'Mage Slayer') > 0) { h.spend('Mage Slayer', 1); notes.push('Guarded Mind: the failed save succeeds instead'); total = Math.max(total, o.dc); }
     // Peerless Aim: a miss becomes a hit (once per turn)
     if (fails() && kind === 'attack' && p.hooks.peerlessAim && turnFlag(h, 'peerlessAim')) { notes.push('Peerless Aim: the miss becomes a hit'); total = Math.max(total, o.dc); forced = true; }
     // Stroke of Luck: treat the d20 as 20
@@ -1567,12 +1541,6 @@
     if (!total) return { parts, notes };
     const scaleAll = f => { parts = parts.map(x => Object.assign({}, x, { amount: Math.max(0, Math.floor(f(x))) })); total = parts.reduce((s, x) => s + x.amount, 0); };
     const reduceBy = n => { let r = n; parts = parts.map(x => { const cut = Math.min(x.amount, r); r -= cut; return Object.assign({}, x, { amount: x.amount - cut }); }); total = parts.reduce((s, x) => s + x.amount, 0); };
-    // Heavy Armor Master: in Heavy armor, an attack's Bludgeoning/Piercing/Slashing damage is cut by PB
-    if (p.hooks.heavyArmorMaster && ctx.attack && p.armor === 'heavy') {
-      let cut = p.pb; parts = parts.map(x => { if (!BPS.includes(x.type) || !cut) return x; const c = Math.min(cut, x.amount); cut -= c; return Object.assign({}, x, { amount: x.amount - c }); });
-      const was = total; total = parts.reduce((s, x) => s + x.amount, 0); if (was > total) notes.push(`Heavy Armor Master -${was - total}`);
-      if (!total) return { parts, notes };
-    }
     if (p.ext && p.ext.length) {
       const s = { notes, reduceBy, scaleAll, get parts() { return parts; }, set parts(v) { parts = v; total = parts.reduce((a, x) => a + x.amount, 0); }, get total() { return total; } };
       ext(h, 'onDamaged', s, ctx);
@@ -1609,7 +1577,6 @@
       if (ok) return 2 * clv(p, 'Barbarian');
     }
     for (const x of (p.ext || [])) { if (x.code.onDropToZero) { const v = x.code.onDropToZero(h, ctx, null, x.e); if (v > 0) return v; } }
-    if (p.hooks.lastStand && left(h, 'Boon of Recovery') > 0) { h.spend('Boon of Recovery', 1); const n = 1 + Math.floor(h.maxHp() / 2); h.log(`Last Stand: drops to 1 HP instead and regains ${n - 1} HP.`); return Math.min(h.maxHp(), n); }
     if (p.hooks.relentlessEndurance && left(h, 'Relentless Endurance') > 0) { h.spend('Relentless Endurance', 1); h.log('Relentless Endurance: drops to 1 HP instead.'); return 1; }
     return 0;
   }
@@ -1660,7 +1627,6 @@
       });
     }
     if (kind === 'long' && p.species === 'Human') h.st.heroic = true;
-    if (p.hooks.inspiringLeader) { const f = p.hooks.inspiringLeader.feat || {}; const ab = ['wis', 'cha'].includes(f.choice) ? f.choice : (p.mods.cha >= p.mods.wis ? 'cha' : 'wis'); const n = p.level + p.mods[ab]; if (n > 0) { h.tempHp(n); out.push(`Bolstering Performance: ${n} Temporary HP (give the same to up to five allies who watch)`); } }
     h.st.combat = false; h.st.inspiration = h.st.inspiration || null; h.st.armed = {};
     ext(h, 'onRest', kind, out);
     return out;
@@ -1833,7 +1799,7 @@
     VERSION: '1.0.0', FEATS, CLASS_STYLES, SPECIES, CLASSES, SUBCLASSES, INVOCATIONS, METAMAGIC, WEAPONS, MASTERY_TEXT, DRAGON_TYPES,
     scale, dice, diceMax, weaponInfo, classFeatures, subclassFeatures, speciesTraits, featDef, featOptions, featsOf, derive, weaponProfile, addFeats, PACKS, itemDef, itemsOf, weaponItem, ignites,
     attackMods, defenseMods, onHit, onMiss, onD20, onDamaged, onDropToZero, onInitiative, onTurnStart, onTurnEnd, onRest, condImmunities,
-    usable, autoPlan, spellDCOf, spellAttack, left, addHooks, removeHooks, HOOK_CODE: CODE, CUNNING, cunningOptions, dcOf, applyRider, riderFits
+    usable, autoPlan, spellDCOf, spellAttack, left, turnFlag, part, diceResults, addHooks, removeHooks, HOOK_CODE: CODE, CUNNING, cunningOptions, dcOf, applyRider, riderFits
   });
 
   // ------------------------------------------------------------------
@@ -2017,7 +1983,7 @@
         if (name === 'Tactical Mind' && (x.left || 0) < 2) return false;
         const on = (c.control || (c.kind === 'pc' ? 'player' : 'auto')) === 'auto';
         st.rerollHinted = st.rerollHinted || {};
-        if (!on && !st.rerollHinted[name]) { st.rerollHinted[name] = true; api.emit('feature', `🍀 ${c.name} could have used ${name === 'Lucky' ? 'a Luck Point (Lucky) for Advantage on that roll' : name + ' on that check'}. It's kept for you: use the feature "${name}" to let the engine spend it on failed rolls.`, { actor: c.id }); }
+        if (!on && !st.rerollHinted[name]) { st.rerollHinted[name] = true; api.emit('feature', `🍀 ${c.name} could have used ${name} on that roll. It's kept for you: use the feature "${name}" to let the engine spend it on failed rolls.`, { actor: c.id }); }
         return on;
       },
       askHeroic: () => {
@@ -2245,8 +2211,8 @@
     if (!h) throw new Error(`${c.name} has no character features.`);
     const p = h.p;
     if (/^heroic inspiration$/i.test(a.feature)) { const st = c.fx = c.fx || { on: {}, turn: {} }; st.heroicAuto = !heroicOn(c); api.emit('feature', `✨ ${c.name}: Heroic Inspiration is ${st.heroicAuto ? 'used automatically on a failed d20 Test that a reroll could save' : 'kept (not used automatically)'}.`, { actor: c.id }); return; }
-    if (/^(lucky|tactical mind)$/i.test(a.feature)) {
-      const name = /^lucky$/i.test(a.feature) ? 'Lucky' : 'Tactical Mind'; const st = c.fx = c.fx || { on: {}, turn: {} }; st.rerollAuto = st.rerollAuto || {};
+    if (/^tactical mind$/i.test(a.feature) || (c.fx && (c.fx.rerollHinted || {})[a.feature])) {   // a reroll the engine asks about: Tactical Mind, or a pack feature that asked through h.askReroll
+      const name = /^tactical mind$/i.test(a.feature) ? 'Tactical Mind' : a.feature; const st = c.fx = c.fx || { on: {}, turn: {} }; st.rerollAuto = st.rerollAuto || {};
       const auto = (c.control || (c.kind === 'pc' ? 'player' : 'auto')) === 'auto';
       st.rerollAuto[name] = !(st.rerollAuto[name] !== undefined ? st.rerollAuto[name] : auto);
       api.emit('feature', `🍀 ${c.name}: ${name} is ${st.rerollAuto[name] ? 'used automatically on a failed d20 Test it could save' : 'kept (not used automatically)'}.`, { actor: c.id }); return;
