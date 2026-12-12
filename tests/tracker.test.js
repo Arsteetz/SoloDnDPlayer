@@ -49,4 +49,21 @@ assert.ok(T.ridersFor([surge, charger], { spell: true }).includes(surge)); asser
 T.spendRiders([surge], [{ id: 7 }]); assert.ok(!T.ridersFor([surge], { spell: true }).length, 'used this turn');
 T.resetRiders([surge], 'turn'); assert.equal(T.ridersFor([surge], { spell: true }).length, 1); T.spendRiders([surge], [{ id: 7 }]); T.resetRiders([surge], 'turn');
 assert.ok(!T.ridersFor([surge], { spell: true }).length, 'pool empty'); T.resetRiders([surge], 'long'); assert.equal(T.ridersFor([surge], { spell: true }).length, 1);
+// Monsters: damage after resistances, conditional damage, Multiattack plans, limited uses, Spellcasting groups.
+{
+  const M = Object.values(globalThis.SRDEngine.MONSTERS), mon = n => M.find(m => m.name === n);
+  const adj = T.adjustDamage({ resist: ['fire'], vuln: ['cold'], immune: ['poison'] }, [{ amount: 9, type: 'Fire' }, { amount: 3, type: 'cold' }, { amount: 4, type: 'poison' }, { amount: 5, type: 'slashing' }]);
+  assert.deepEqual(adj.parts.map(x => x.amount), [4, 6, 0, 5]); assert.equal(adj.total, 15); assert.equal(adj.notes.length, 3);
+  assert.equal(T.adjustDamage({ resist: ['fire'], vuln: ['fire'] }, [{ amount: 9, type: 'fire' }]).total, 9, 'both cancel out');
+  assert.ok(T.caresAbout({ resist: ['fire'] }, ['slashing', 'fire'])); assert.ok(!T.caresAbout({ resist: ['fire'] }, ['cold']));
+  const gob = mon('Goblin Warrior').actions[0], ch = mon('Chimera'), bite = ch.actions.find(a => a.name === 'Bite');
+  assert.deepEqual(T.foeDamage(gob).map(d => d.dice), ['1d6+2']); assert.deepEqual(T.foeDamage(gob, { extra: [1] }).map(d => d.dice), ['1d6+2', '1d4']);
+  assert.deepEqual(T.foeDamage(bite).map(d => d.dice), ['2d6+4']); assert.deepEqual(T.foeDamage(bite, { alt: true }).map(d => d.dice), ['4d6+4']);
+  assert.deepEqual(T.multiattack(ch).map(i => ch.actions[i].name), ['Ram', 'Bite', 'Claw']);
+  const red = mon('Adult Red Dragon'); assert.deepEqual(T.multiattack(red).map(i => red.actions[i].name), ['Rend', 'Rend', 'Rend']);
+  assert.deepEqual(T.foeLimit(red.actions.find(a => a.name === 'Fire Breath')), { n: 1, per: 'recharge', min: 5 });
+  assert.equal(T.foeLimit(red.traits[0]).n, 3); assert.equal(T.foeLimit(gob), null);
+  assert.equal(T.legendaryCost({ name: 'Wing', text: '(Costs 2 Actions) The dragon beats its wings.' }), 2);
+  assert.deepEqual(T.castGroups(red.actions.find(a => a.name === 'Spellcasting').text).map(g => [g.label, g.n, g.spells.length]), [['At Will', 0, 3], ['1/Day', 1, 1]]);
+}
 console.log('tracker tests passed');
