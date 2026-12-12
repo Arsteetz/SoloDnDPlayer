@@ -12,5 +12,5 @@ const names = list.map(f => flat(f.name));
 if (new Set(names).size !== names.length) { console.error('two sources would get the same file name'); process.exit(1); }
 fs.mkdirSync(OUT, { recursive: true });
 list.forEach((f, i) => fs.writeFileSync(path.join(OUT, names[i]), f.text));
-fs.writeFileSync(path.join(OUT, 'packs.js'), `// Load order for the tracker (tools/split-bundle.js). Add a new source's file here, before spell-classes.json.\nconst TRACKER_PACKS = [\n${names.map(n => `  '${n}',`).join('\n')}\n];\n`);
+fs.writeFileSync(path.join(OUT, 'packs.js'), `// Load order for the tracker (tools/split-bundle.js). Add each new source file here, before spell-classes.json.\nconst TRACKER_PACKS = [\n${names.map(n => `  '${n}',`).join('\n')}\n];\n`);
 console.log(`${names.length} files and packs.js in ${OUT}`);

@@ -15,6 +15,7 @@
 //     backgrounds: { 'Farmer': { abilities: ['str', 'con', 'wis'], skills: ['animal', 'nature'], feat: 'Tough', tool: "Carpenter's Tools",
 //                                kit: { items: [[1, 'Sickle'], [1, 'Shovel']], gp: 30 } } },   // kit: the character creator's starting equipment (A)
 //     spells:     { 'Hex': { level: 1, school: 'Enchantment', classes: ['Warlock'], castTime: 'bonus', text: '...' } },
+//     spellClasses: { 'acid-arrow': ['Magus'] },   // spells already loaded (by slug) that go on this pack's classes' lists too
 //     items:      { 'flame-tongue': { name: 'Flame Tongue', type: 'weapon', rarity: 'rare', attune: true, ... } },
 //                 // also: choices [{name, fx, mods}] (pick kept on the inventory line), attuneBy ['Wizard'] | 'spellcaster', training,
 //                 // weapon.base, options without charges ({uses, recharge:'dawn'} or cost 0), option use { self: {name, mods, rounds},
@@ -276,6 +277,14 @@
       },
       add(name, d, pack) { E.SPELLS = E.SPELLS || {}; E.SPELLS[slug(name)] = Object.assign({ name, castTime: 'action', concentration: false, ritual: false }, d, { slug: slug(name), pack: pack.name }); }
     },
+    spellClasses: {   // { 'acid-arrow': ['Magus'] }: put spells already loaded (SRD or an earlier pack) on this pack's classes' lists
+      label: 'spell list',
+      check(name, d, rep) {
+        if (!(Array.isArray(d) && d.length && d.every(x => typeof x === 'string' && x.trim()))) rep.error('spellClasses: each spell (by slug) lists the classes to add it for');
+        else if (!(E.SPELLS || {})[name] && !Object.keys((pending.spells) || {}).some(n => slug(n) === name)) rep.warn(`spellClasses: no spell "${name}" is loaded`);
+      },
+      add(name, d) { const sp = (E.SPELLS || {})[name]; if (sp) sp.classes = [...new Set((sp.classes || []).concat(d))]; }
+    },
     items: {
       label: 'magic item',
       check(id, d, rep) {
@@ -357,7 +366,7 @@
       }
     }
   };
-  const ORDER = ['hooks', 'classes', 'subclasses', 'species', 'feats', 'backgrounds', 'spells', 'items', 'monsters'];
+  const ORDER = ['hooks', 'classes', 'subclasses', 'species', 'feats', 'backgrounds', 'spells', 'spellClasses', 'items', 'monsters'];
   // Sections that other engine files handle (C.section). LATER lists the ones whose file loads after
   // the packs (engine/setting.js: settings), so a pack's section waits for its handler instead of a warning.
   const EXTRA = {}, LATER = ['settings'], waiting = [];
@@ -371,13 +380,13 @@
     if (!pack.id || !/^[a-z0-9][a-z0-9-]*$/.test(pack.id)) out.push({ type: 'pack', entry: '', level: 'error', message: 'id must be lowercase letters, digits and dashes (e.g. "phb-2024")' });
     if (!pack.name) out.push({ type: 'pack', entry: '', level: 'error', message: 'needs a name' });
     Object.keys(pack).forEach(k => { if (!['id', 'name', 'private', 'version', 'source', 'license', 'notes'].includes(k) && !TYPES[k] && !EXTRA[k] && !LATER.includes(k)) out.push({ type: 'pack', entry: k, level: 'warning', message: `unknown section "${k}" (sections: ${ORDER.join(', ')})` }); });
-    pending = { classes: Object.assign({}, pack.classes || {}), hooks: Object.assign({}, isObj(pack.hooks) ? pack.hooks : {}), feats: Object.assign({}, isObj(pack.feats) ? pack.feats : {}) };
+    pending = { classes: Object.assign({}, pack.classes || {}), hooks: Object.assign({}, isObj(pack.hooks) ? pack.hooks : {}), feats: Object.assign({}, isObj(pack.feats) ? pack.feats : {}), spells: isObj(pack.spells) ? pack.spells : {} };
     ORDER.forEach(type => {
       const sec = pack[type]; if (sec === undefined) return;
       if (!isObj(sec)) { out.push({ type, entry: '', level: 'error', message: `${type} must be an object keyed by name` }); return; }
       Object.entries(sec).forEach(([name, d]) => {
         const rep = { error: m => out.push({ type, entry: name, level: 'error', message: m }), warn: m => out.push({ type, entry: name, level: 'warning', message: m }) };
-        if (!isObj(d)) return rep.error('must be an object');
+        if (!isObj(d) && type !== 'spellClasses') return rep.error('must be an object');   // spellClasses: a list
         try { TYPES[type].check(name, d, rep); } catch (e) { rep.error(`couldn't be checked: ${e.message}`); }
       });
     });
@@ -453,6 +462,7 @@
   // Which pack an entry came from (undefined: SRD or not loaded)
   function ownerOf(type, name) {
     const f = F(), CL = G('CLASSES');
+    if (type === 'spellClasses') return null;   // adds to lists, owns nothing
     const x = type === 'hooks' ? (f.HOOK_CODE || {})[name] : type === 'feats' ? f.FEATS[name] : type === 'subclasses' ? f.SUBCLASSES[name] : type === 'classes' ? CL && CL[name] : type === 'species' ? f.SPECIES[name]
       : type === 'backgrounds' ? (bgPack[name] ? { pack: bgPack[name] } : null)
       : type === 'spells' ? (E.SPELLS || {})[slug(name)] : type === 'monsters' ? (E.MONSTERS || {})[slug(name)] : (E.ITEMS || {})[name];
