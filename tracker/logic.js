@@ -67,8 +67,8 @@
   }
 
   // Attack result against an AC (ac may be null when there is no target).
-  function attackOutcome(nat, total, ac) {
-    if (nat === 20) return 'crit';
+  function attackOutcome(nat, total, ac, critRange = 20) {
+    if (nat >= critRange) return 'crit';
     if (nat === 1) return 'miss';
     if (ac == null || ac === '') return 'hit?';
     return total >= Number(ac) ? 'hit' : 'miss';
@@ -107,11 +107,29 @@
   }
 
   // Damage text for a hit: the weapon's dice + modifier, then each picked rider's dice.
-  function damageParts(c, w, picks) {
-    const m = damageMod(c, w);
-    const parts = [{ label: w.name, dice: resolveDice(w.dmgDice || '1d4', c) + (m ? sign(m) : '') }];
+  // wp (optional): the engine's weapon profile, so features and magic items count: { dmgDice, dmgBonus, extraDamage }.
+  function damageParts(c, w, picks, wp) {
+    const m = wp ? wp.dmgBonus + (Number(w.dmgBonus) || 0) : damageMod(c, w);
+    const parts = [{ label: w.name, dice: resolveDice((wp && wp.dmgDice) || w.dmgDice || '1d4', c) + (m ? sign(m) : '') }];
+    for (const x of (wp && wp.extraDamage) || []) parts.push({ label: x.from || 'extra', dice: resolveDice(x.dice, c) });
     for (const p of picks) if (p.dice) parts.push({ label: p.name, dice: resolveDice(p.dice, c) });
     return parts;
+  }
+
+  // Dice text times n: "1d4+1" x 3 -> "3d4+3" (Magic Missile darts, cantrips at higher levels).
+  const times = (expr, n) => parseDice(expr).map((t, i) => t.k !== undefined ? sign(t.k * n) : `${t.s < 0 ? '-' : (i ? '+' : '')}${t.n * n}d${t.d}`).join('').replace(/^\+/, '');
+
+  // One hit (or heal) of a spell from engine/spells.js, cast by a level-L caster with a slot of level `slot`.
+  // Returns { dice, type, hits } where hits is how many separate attack rolls it makes (rays, beams).
+  function spellDice(def, L, slot) {
+    const tier = L >= 17 ? 4 : L >= 11 ? 3 : L >= 5 ? 2 : 1, up = def.upcast || {}, steps = Math.max(0, (slot || def.level) - def.level);
+    const base = def.heal ? [def.heal] : def.damage || [];
+    let dice = base.map(x => x.dice).join('+');
+    if (!dice) return { dice: '', type: '', hits: 1 };
+    if (def.cantripScale) dice = times(dice, tier);
+    if (up.dice) { const n = Math.floor(steps / (up.per || 1)); if (n) dice += '+' + times(up.dice, n); }
+    if (def.darts) dice = times(dice, def.darts + (up.darts || 0) * steps);
+    return { dice, type: def.heal ? 'healing' : base[0].type || '', hits: def.cantripBeams ? tier : def.rays ? def.rays + steps : 1 };
   }
 
   // HP change on an enemy or the hero: temp HP soaks damage first.
@@ -136,5 +154,5 @@
 
   root.Tracker = { ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
-    resetRiders, damageParts, applyDamage, applyHeal, makeEnemy };
+    resetRiders, damageParts, times, spellDice, applyDamage, applyHeal, makeEnemy };
 })(typeof window !== 'undefined' ? window : globalThis);

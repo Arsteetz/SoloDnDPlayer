@@ -3,13 +3,15 @@
 A phone-first D&D character tracker. Open `index.html` (or the GitHub Pages site); no install or server needed. Everything saves in the browser.
 
 ## What it does
-- **Sheet**: HP, temp HP and death saves, AC, abilities, saves, skills, conditions, feature uses, spell slots, notes, short and long rests.
-- **Fight**: your attacks, an End Turn button, and enemy cards (SRD stat block with traits and actions, an HP bar, and a notes box for anything extra).
-- **Log**: every roll and HP change.
+- **Play**: one page for a fight and the story. Your AC, Initiative, Speed, HP and death saves; weapon attacks and spells side by side; feature uses, switches (Rage) and magic item buttons; spell slots; enemy cards (SRD stat block, HP bar, notes); abilities and saves, conditions, rests; a Story box with the rolls listed under it.
+- **Character**: party, skills, inventory and magic items, situational features, the feature list.
+- **Effects are applied for you**: the old engine's `derive` works out AC, saves, Advantage (marked ▲ and rolled for you in Auto mode), resistances, crit range, attacks per action, and each weapon's to-hit and damage from your features, the switches that are on, and the magic items you have equipped and attuned.
+- **Magic items**: add one from the list on the Character page, tap Equipped and Attune. Items with a use or charges get a button on the Play page; weapon items get an Add attack button. The SRD starter set ships in `modules/srd/items.js`; packs can bring more.
+- **Spells**: tap a spell on the Play page: pick the target and the slot, then it rolls the spell attack or the target's save, the damage or healing (cantrip scaling and higher slots counted), and spends the slot.
 - **Import / Export**: a JSON file. Save files from the old Solo Adventurer's Dashboard import too (see `saves/`).
 
 ## Character Creator
-**New hero** (Sheet, under Party) walks through Species, Class and level, Background, Abilities (standard array, point buy, roll or manual, plus the background bonus and level-up improvements), Skills, feature choices (Fighting Style, Divine Order, lineages...), Equipment, Spells and Name. It fills the sheet: HP, AC from armor, saves, attacks from the weapons, feature uses, spell slots, spells and gear. **Level up** on a hero made this way asks only what the new level adds. Content is the SRD 5.2.1: 12 classes with one subclass each, 9 species, 4 backgrounds.
+**New hero** (Character page, under Party) walks through Species, Class and level, Background, Abilities (standard array, point buy, roll or manual, plus the background bonus and level-up improvements), Skills, feature choices (Fighting Style, Divine Order, lineages...), Equipment, Spells and Name. It fills the sheet: HP, AC from armor, saves, attacks from the weapons, feature uses, spell slots, spells and gear. **Level up** on a hero made this way asks only what the new level adds. Content is the SRD 5.2.1: 12 classes with one subclass each, 9 species, 4 backgrounds.
 
 **Add sidekick** builds a companion from any SRD creature of Challenge Rating 1/2 or lower: its scores, AC, attacks, traits and skills, with Hit Points that grow per level. Sidekick class features come from a content pack (below); without one, add them under Edit.
 
@@ -21,7 +23,7 @@ The site ships with the free SRD rules only. Packs in the format of `engine/cont
 - On a computer: pick your `modules` folder, then **Save bundle** to get one file.
 - On the phone: open Content packs and pick that bundle file.
 
-`node tools/make-bundle.js <path to SoloPlay/modules>` builds the same bundle from the desktop app's pack files, trimmed to the parts the tracker reads (no items, settings or adventures) and checked for errors. Rebuild and re-pick it only when the packs themselves change; a site update keeps the packs already loaded. Content packs lists every loaded pack and any entry the checks skipped.
+`node tools/make-bundle.js <path to SoloPlay/modules>` builds the same bundle from the desktop app's pack files, trimmed to the parts the tracker reads (no settings or adventures) and checked for errors. Rebuild and re-pick it only when the packs themselves change; a site update keeps the packs already loaded. Content packs lists every loaded pack and any entry the checks skipped.
 
 With a pack that brings sidekick classes loaded, **Add sidekick** offers them and adds their features, spell slots and spells.
 
@@ -30,7 +32,7 @@ With a pack that brings sidekick classes loaded, **Add sidekick** offers them an
 - **I roll**: the app tells you which dice to roll. You tap Hit, Miss or Crit, then type in the damage you rolled, and it comes off the enemy.
 
 ## Situational features ("riders")
-Feats like Charger depend on things the app can't see (did you move 10 ft?). Add them on the Sheet under **Situational features**. When an attack hits, each one that fits the weapon shows up with its question and its choices (Charger: +1d8 damage, or push 10 ft). Using a once-a-turn rider hides it until you tap **End turn**; rest-limited ones come back on a rest.
+Feats like Charger depend on things the app can't see (did you move 10 ft?). Add them on the Character page under **Situational features**. When an attack hits, each one that fits the weapon shows up with its question and its choices (Charger: +1d8 damage, or push 10 ft). Using a once-a-turn rider hides it until you tap **End turn**; rest-limited ones come back on a rest.
 
 Ready-made: Charger, Sneak Attack, Great Weapon Master, Hunter's Mark, Divine Smite. Custom riders take a name, a question, melee/ranged/any, a limit, extra damage dice and/or a text effect. Dice can use `PB`, `LVL`, `HALFLVL` and `STR`..`CHA`.
 
@@ -40,5 +42,5 @@ Ready-made: Charger, Sneak Attack, Great Weapon Master, Hunter's Mark, Divine Sm
 - `tracker/creator.js`: the creator's screens.
 - `tracker/packs.js`: loads content packs from the device (IndexedDB); `engine/content.js` checks and registers them.
 - `tracker/app.js`, `tracker/app.css`: the page.
-- `js/data.js`, `engine/features.js`, `engine/spells.js`: SRD species, backgrounds, classes, features, weapons and spells, kept from the old dashboard.
+- `js/data.js`, `engine/features.js`, `engine/rules.js`, `engine/spells.js`, `modules/srd/items.js`: SRD species, backgrounds, classes, features, weapons and spells, kept from the old dashboard.
 - `engine/monsters.js`: SRD 5.2.1 monsters (System Reference Document 5.2.1 by Wizards of the Coast, CC-BY-4.0).
