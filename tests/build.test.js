@@ -131,7 +131,7 @@ console.log('class audit tests passed');
 {
   const el = { species: 'Elf', cls: 'Fighter', level: 5, bg: 'Soldier', base: B.suggestScores('Fighter'), kit: 0, picks: { 'Elven Lineage': 'High Elf' }, cantrips: [], spells: [] };
   const sp = B.derive(el).spells; assert.ok(sp.find(x => x.name === 'Misty Step').free, 'species spell gets a free cast'); assert.ok(!sp.find(x => x.name === 'Prestidigitation').free);
-  assert.deepEqual(B.multiOf({ ...el, bg: 'Acolyte' }).filter(m => /Magic Initiate/.test(m.key)).map(m => m.count), [2, 1]);
+  assert.deepEqual(B.multiOf({ ...el, bg: 'Acolyte' }).filter(m => /Magic Initiate: spells/.test(m.key)).map(m => m.count), [2, 1]);
   assert.equal(B.multiOf({ ...el, feats: ['Skilled'] }).find(m => m.key === 'Skilled: skills').count, 3);
   assert.equal(B.asiCount('Fighter', 19), 7);
   assert.equal(B.derive({ ...el, species: 'Dragonborn', picks: { 'Draconic Ancestry': 'Red' } }).trackers.find(t => t.name === 'Breath Weapon').max, 3);
@@ -194,3 +194,90 @@ console.log('spell and item audit tests passed');
   assert.equal(F.spellDamageBonusFor(ps, { level: 3, spell: sp('Fireball') }), 3); assert.equal(F.spellDamageBonusFor(ps, { level: 1, spell: sp('Inflict Wounds') }), 0);
 }
 console.log('monster and companion fix tests passed');
+
+// Interaction fixes: a feature's option taken from another pick (choiceFrom), option-level grants, free casts, spell abilities.
+{
+  const C = globalThis.SRDEngine.content, E = globalThis.SRDEngine, ab = o => ({ name: o, text: o + '.' });
+  const reg = C.register({ id: 'tix', name: 'Interaction test', version: 1,
+    classes: { Thaumaturge: { hitDie: 6, saves: ['int', 'wis'], caster: { type: 'full', ability: 'int' }, skillChoices: { count: 2, options: ['arcana', 'history', 'insight'] }, features: [
+      { name: 'Spellcasting', level: 1, text: 'Schools.' },
+      { name: 'Thread', level: 1, text: 'Primary.', distinct: 'Thread', choiceFrom: { key: 'Spell schools', index: 0 }, choices: [
+        Object.assign(ab('Enchantment'), { skillChoice: { count: 1, options: ['deception', 'persuasion'] } }), Object.assign(ab('Evocation'), { spellPick: [{ count: 1, level: 0, schools: ['Evocation'] }] }),
+        Object.assign(ab('Necromancy'), { fx: [{ type: 'sense', value: 'Deathsense 30ft' }], spells: { 1: ['False Life'] } }), ab('Abjuration')] },
+      { name: 'Thread (Secondary)', level: 1, text: 'Second.', distinct: 'Thread', choiceFrom: { key: 'Spell schools', index: 1 }, choices: [ab('Enchantment'), ab('Necromancy'), ab('Abjuration')] },
+      { name: 'Mastery', level: 1, text: 'One.', pick: { key: 'Mastery Spell', count: 1 }, options: [{ name: 'Big Boom', school: 'Evocation', text: 'x' }, { name: 'Big Charm', school: 'Enchantment', text: 'x' }] },
+      { name: 'Surge', level: 1, uses: 1, recharge: 'long', spellsCard: true, text: 'Free.', spellPick: [{ count: { 1: 1, 3: 2 }, names: ['Fireball', 'Fly'] }] },
+      { name: 'Pool', level: 1, text: 'Two free casts.', spells: { 1: ['Shield'] }, spellsFree: { uses: 2, recharge: 'long' } },
+      { name: 'Shared', level: 1, text: 'One among them.', spells: { 1: ['Sleep', 'Bless'] }, spellsShare: 'Shared cast', spellCost: { Bless: 2 } },
+      { name: 'Later Slots', level: 1, text: 'With slots.', spells: { 1: ['Cone of Cold', 'Mage Armor'] }, spellsNeedSlot: true },
+      { name: 'Gifts', level: 1, text: 'Gear.', skills: ['stealth'], skillOrExpertise: ['arcana'], items: [[1, "Poisoner's Kit"]], weapon: { name: 'Mind Blade', dmgDice: '1d6', dmgType: 'Psychic', ability: 'finesse' }, unarmed: { dice: '1d4', type: 'Slashing' } },
+      { name: 'Lore', level: 1, text: 'Two of these, Expertise in them.', skillChoice: { count: 1, options: ['history', 'nature'] }, expertise: 1, expertiseFrom: 'self' },
+      { name: 'Or Else', level: 1, text: 'Arcana, or another.', skillChoice: { count: 1, options: ['arcana'], orElse: ['religion', 'medicine'] } },
+      { name: 'Choose Ability', level: 1, text: 'INT, WIS or CHA.', spells: { 1: ['Guidance'] }, spellAbility: 'choose' },
+      { name: 'Ritualist', level: 1, text: 'PB rituals.', spellPick: [{ count: 'pb', level: 1, ritual: true }] },
+      { name: 'Spell Rider', level: 1, text: 'On a spell hit.', rider: { dice: '1d6', type: 'necrotic', spell: true } },
+      { name: 'Peak', level: 5, text: 'INT +4.', fx: [{ type: 'abil', target: 'int', value: 4, max: 22 }] }] } },
+    subclasses: { 'Surge Plus': { cls: 'Thaumaturge', features: [{ name: 'More Surge', level: 3, text: 'Surge can also cast Haste.', addSpellPick: { to: 'Surge', names: ['Haste'] } }] } },
+    species: { Mimic: { speed: 30, senses: 'Darkvision 60ft', traits: [{ name: 'Trait (1st)', text: 'Pick.', distinct: 'Trait', choices: [Object.assign(ab('Snooze'), { spells: { 1: ['Sleep'] }, uses: 1, recharge: 'short', spellAbility: 'choose' }), ab('Tough Hide'), ab('Sneaky')] }] } },
+    feats: { 'More Traits': { cat: 'general', level: 4, text: 'Two more.', extraTraits: { from: 'Trait', count: 2 } }, 'Snooze Master': { cat: 'general', level: 4, text: 'Needs Snooze.', prereq: { choice: 'Snooze' } },
+      'Connoisseur': { cat: 'general', text: 'From your Magic Initiate list.', spellPick: [{ count: 1, level: 1, lists: '$pick:Magic Initiate' }] },
+      'Casting Feat': { cat: 'origin', text: 'A spell, own cast.', uses: 3, recharge: 'long', spells: { 1: ['Sleep', 'Bless'] } } } });
+  assert.deepEqual(reg.problems.filter(x => x.level === 'error'), []);
+  const th = { species: 'Mimic', cls: 'Thaumaturge', level: 1, bg: 'Soldier', base: B.suggestScores('Thaumaturge'), kit: 0, cantrips: [], spells: [], feats: [],
+    picks: { 'Spell schools': ['Necromancy', 'Enchantment'], 'Trait (1st)': 'Snooze', 'Lore: skills': ['history'], 'Lore: expertise': ['history'] } };
+  assert.equal(B.suggestScores('Thaumaturge').int, 15, 'a pack class: its casting ability first');
+  const ch = B.choicesOf(th), thr = ch.find(c => c.name === 'Thread');
+  assert.ok(thr.fixed && thr.options[0].name === 'Necromancy' && ch.find(c => c.name === 'Thread (Secondary)').options[0].name === 'Enchantment', 'Thread follows the schools in tap order');
+  const mo = B.multiOf(th); assert.ok(mo.find(m => m.key === 'Spell schools').ordered);
+  assert.ok(!mo.some(m => m.key === 'Mastery Spell'), 'no option of the primary school (Necromancy)');
+  assert.deepEqual(B.multiOf({ ...th, picks: { ...th.picks, 'Spell schools': ['Enchantment'] } }).find(m => m.key === 'Mastery Spell').options.map(o => o.name), ['Big Charm']);
+  assert.equal(B.multiOf({ ...th, picks: { ...th.picks, 'Spell schools': ['Enchantment'] } }).find(m => m.key === 'Thread: skills').count, 1, "the option's skillChoice is asked");
+  assert.equal(mo.find(m => m.key === 'Ritualist: spells').count, 2, "count 'pb'"); assert.equal(mo.find(m => m.key === 'Surge: spells').count, 1);
+  assert.deepEqual(mo.find(m => m.key === 'Lore: expertise').options.map(o => o.name), ['history'], 'Expertise only in what this feature gave');
+  assert.deepEqual(mo.find(m => m.key === 'Or Else: skills').options.map(o => o.name).sort(), ['medicine', 'religion'], 'Arcana is known: another skill');
+  assert.ok(mo.some(m => m.key === 'Choose Ability: ability') && mo.some(m => m.key === 'Trait (1st): ability'));
+  const L3 = { ...th, level: 5, sub: 'Surge Plus', picks: { ...th.picks, 'Surge: spells': ['Haste'], 'Choose Ability: ability': ['wis'], 'Trait (1st): ability': ['cha'] } };
+  assert.ok(B.multiOf(L3).find(m => m.key === 'Surge: spells').options.some(o => o.name === 'Haste'), 'addSpellPick');
+  const c = B.derive(L3), row = n => c.spells.find(x => x.name === n);
+  assert.equal(c.senses, 'Darkvision 60ft', "an option's sense doesn't replace the species' (the engine adds it)"); assert.ok(F.derive(c).senses.includes('Deathsense 30ft'));
+  assert.ok(row('False Life'), "the option's spells"); assert.equal(c.choices.Thread, 'Necromancy');
+  assert.equal(row('Haste').free.res, 'Surge'); assert.equal(row('Shield').free.res, 'Pool'); assert.equal(c.trackers.find(t => t.name === 'Pool').max, 2);
+  assert.equal(row('Bless').free.res, 'Shared cast'); assert.equal(row('Bless').free.cost, 2); assert.equal(c.trackers.find(t => t.name === 'Shared cast').max, 1);
+  assert.equal(row('Sleep').free.res, 'Trait (1st): Snooze', 'the species option counts its own casts'); assert.equal(row('Sleep').ability, 'cha'); assert.equal(row('Guidance').ability, 'wis');
+  assert.ok(row('Mage Armor') && !row('Mage Armor').free && !row('Cone of Cold'), 'spellsNeedSlot: only up to your slots');
+  assert.equal(c.stats.int, 19, 'abil fx'); assert.ok(c.skills.stealth && c.skills.arcana && !c.expertise.arcana && c.expertise.history);
+  assert.ok(B.derive({ ...L3, bg: 'Sage', skillsClass: ['arcana', 'insight'] }).expertise.arcana, 'skillOrExpertise: Expertise when proficient');
+  assert.ok(c.inventory.some(i => i.name === "Poisoner's Kit")); assert.equal(c.weapons.find(w => w.name === 'Mind Blade').dmgType, 'Psychic');
+  assert.deepEqual(['dmgDice', 'dmgType'].map(k => c.weapons.find(w => w.name === 'Unarmed Strike')[k]), ['1d4', 'Slashing']);
+  // a feat's casts: its own once per Long Rest, not its unrelated uses; a feat that adds species trait picks; a choice prerequisite
+  const fe = B.derive({ ...L3, bgFeat: 'Casting Feat', feats: ['More Traits'] });
+  assert.equal(fe.spells.find(x => x.name === 'Bless').free.res, 'Shared cast'); assert.ok(B.grantedSpells({ ...th, species: 'Human', cls: 'Fighter', bgFeat: 'Casting Feat' }).Sleep.res === '');
+  assert.deepEqual(B.choicesOf({ ...th, feats: ['More Traits'], level: 4 }).filter(x => /^Trait/.test(x.name)).map(x => x.name), ['Trait (1st)', 'Trait (2nd)', 'Trait (3rd)']);
+  assert.ok(B.featAllowed(th, 'Snooze Master') && !B.featAllowed({ ...th, picks: {} }, 'Snooze Master'));
+  assert.ok(B.multiOf({ ...th, bg: 'Sage', feats: ['Connoisseur'] }).find(m => m.key === 'Connoisseur: spells').options.every(o => E.findSpell(o.name).classes.includes('Wizard')), "lists '$pick:Magic Initiate'");
+  assert.equal(B.ridersFor(th).find(r => r.name === 'Spell Rider').appliesTo, 'spell');
+  assert.deepEqual(B.alwaysPrepared({ ...L3, cls: 'Wizard', sub: '' }).filter(n => n === 'Haste'), [], 'a pick of a feature you no longer have is dropped');
+}
+// SRD: Life Domain 2024 table, Fighting Style per class, a style's cantrips, Fighting Initiate, Eldritch Adept, Mystic Arcanum, Magical Secrets, extra cantrip, Primal Champion.
+{
+  const base = { species: 'Human', bg: 'Soldier', kit: 0, cantrips: [], spells: [] }, mk2 = (cls, level, picks, more) => Object.assign({ cls, level, base: B.suggestScores(cls), picks: picks || {} }, base, more);
+  assert.ok(B.alwaysPrepared(mk2('Cleric', 9, {}, { sub: 'Life Domain' })).includes('Aura of Life'));
+  assert.ok(B.choicesOf(mk2('Paladin', 2)).find(x => x.name === 'Fighting Style').options.some(o => o.name === 'Blessed Warrior'));
+  assert.ok(!B.choicesOf(mk2('Fighter', 1)).find(x => x.name === 'Fighting Style').options.some(o => o.name === 'Blessed Warrior'));
+  assert.ok(!B.choicesOf(mk2('Fighter', 7, { 'Fighting Style': 'Defense' }, { sub: 'Champion' })).find(x => x.name === 'Additional Fighting Style').options.some(o => o.name === 'Defense'));
+  const pal = B.derive(mk2('Paladin', 2, { 'Fighting Style': 'Blessed Warrior', 'Fighting Style: spells': ['Guidance', 'Sacred Flame'] }));
+  assert.equal(pal.spells.find(x => x.name === 'Guidance').ability, 'cha'); assert.equal(pal.spells.find(x => x.name === 'Divine Smite').free.res, "Paladin's Smite");
+  assert.ok(!B.derive(mk2('Wizard', 1, { 'Fighting Style': 'Archery' })).choices['Fighting Style'], 'a stale pick is not on the sheet');
+  F.FEATS['Test Initiate'] = { cat: 'general', text: 'A style.', style: true }; F.FEATS['Test Adept'] = { cat: 'general', text: 'An invocation.', invocations: 1 };
+  const wz = B.derive(mk2('Wizard', 4, { 'Test Initiate': 'Defense', 'Test Adept: invocations': ['Armor of Shadows'] }, { feats: ['Test Initiate', 'Test Adept'] }));
+  assert.ok(F.derive(wz).has('Defense') && F.derive(wz).has('Armor of Shadows')); assert.ok(wz.spells.find(x => x.name === 'Mage Armor').atWill);
+  assert.ok(!B.multiOf(mk2('Wizard', 4, {}, { feats: ['Test Adept'] })).find(m => m.key === 'Test Adept: invocations').options.some(o => F.INVOCATIONS[o.name].needs || F.INVOCATIONS[o.name].min > 1));
+  const wl = B.derive(mk2('Warlock', 11, { 'Mystic Arcanum: spells': ['Eyebite'] }));
+  assert.ok(wl.spells.find(x => x.name === 'Eyebite').free && !wl.spells.find(x => x.name === 'Eyebite').free.res);
+  assert.ok(B.spellList('Bard', '', 5, null, 10).some(x => x.name === 'Fireball') && !B.spellList('Bard', '', 5, null, 9).some(x => x.name === 'Fireball'));
+  assert.equal(B.cantripCount('Cleric', 1, '', { 'Divine Order': 'Thaumaturge' }), 4);
+  assert.deepEqual([B.derive(mk2('Barbarian', 20, {}, { asi: { str: 3, con: 3 } })).stats.str], [22], 'Primal Champion: +4 to 22 (base 15 + 3)');
+  const ea = B.derive(mk2('Wizard', 8, { 'Elemental Adept': 'Fire', 'Elemental Adept #2': 'Cold' }, { feats: ['Elemental Adept', 'Elemental Adept'] }));
+  if (F.FEATS['Elemental Adept']) assert.deepEqual(F.derive(ea).list.filter(e => e.name === 'Elemental Adept').map(e => e.choice && e.choice.name), ['Fire', 'Cold']);
+}
+console.log('interaction fix tests passed');

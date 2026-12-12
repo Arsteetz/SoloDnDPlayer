@@ -184,7 +184,7 @@
   const FEATS = {
     // Origin
     'Alert': { cat: 'origin', text: 'Add your Proficiency Bonus to Initiative. After rolling Initiative you can swap Initiative with a willing ally.', fx: [{ type: 'init', value: 'pb' }] },
-    'Magic Initiate': { cat: 'origin', repeatable: true, text: 'Learn two cantrips and one level 1 spell from the Cleric, Druid or Wizard list. Cast the spell once per Long Rest without a slot.', choose: { list: ['Cleric', 'Druid', 'Wizard'] }, uses: 1, recharge: 'long', act: 'magic' },
+    'Magic Initiate': { cat: 'origin', repeatable: true, text: 'Learn two cantrips and one level 1 spell from the Cleric, Druid or Wizard list. Cast the spell once per Long Rest without a slot.', choose: { list: ['Cleric', 'Druid', 'Wizard'] }, spellsCard: true, uses: 1, recharge: 'long', act: 'magic' },
     'Savage Attacker': { cat: 'origin', text: 'Once per turn when you hit with a weapon, roll its damage dice twice and use the higher roll. Applied automatically.', hook: 'savageAttacker' },
     'Skilled': { cat: 'origin', repeatable: true, text: 'Gain proficiency in any three skills or tools.', choose: { skills: 3 } },
     // General
@@ -206,8 +206,8 @@
   };
   // Class-only Fighting Style options (not feats).
   const CLASS_STYLES = {
-    'Blessed Warrior': { cls: 'Paladin', text: 'Learn two Cleric cantrips (CHA is your spellcasting ability for them).' },
-    'Druidic Warrior': { cls: 'Ranger', text: 'Learn two Druid cantrips (WIS is your spellcasting ability for them).' }
+    'Blessed Warrior': { cls: 'Paladin', text: 'Learn two Cleric cantrips (CHA is your spellcasting ability for them).', spellPick: [{ count: 2, level: 0, lists: ['Cleric'] }], spellAbility: 'cha' },
+    'Druidic Warrior': { cls: 'Ranger', text: 'Learn two Druid cantrips (WIS is your spellcasting ability for them).', spellPick: [{ count: 2, level: 0, lists: ['Druid'] }], spellAbility: 'wis' }
   };
 
   // ------------------------------------------------------------------
@@ -234,7 +234,7 @@
     ],
     Gnome: [
       { name: 'Gnomish Cunning', text: 'Advantage on INT, WIS and CHA saves. Applied automatically.', fx: [{ type: 'adv', target: 'save_int' }, { type: 'adv', target: 'save_wis' }, { type: 'adv', target: 'save_cha' }] },
-      { name: 'Gnomish Lineage', text: 'Forest Gnome (Minor Illusion, Speak with Animals) or Rock Gnome (Mending, Prestidigitation, clockwork devices).', choices: [{ name: 'Forest Gnome', text: 'Minor Illusion; Speak with Animals PB times per Long Rest.' }, { name: 'Rock Gnome', text: 'Mending and Prestidigitation; tiny clockwork devices.' }] }
+      { name: 'Gnomish Lineage', text: 'Forest Gnome (Minor Illusion, Speak with Animals) or Rock Gnome (Mending, Prestidigitation, clockwork devices).', choices: [{ name: 'Forest Gnome', text: 'Minor Illusion; Speak with Animals PB times per Long Rest.', uses: 'pb', recharge: 'long' }, { name: 'Rock Gnome', text: 'Mending and Prestidigitation; tiny clockwork devices.' }] }
     ],
     Goliath: [
       { name: 'Giant Ancestry', uses: 'pb', recharge: 'long', text: 'Your giant boon, PB times per Long Rest.', choices: [
@@ -309,14 +309,14 @@
       { name: 'Jack of All Trades', level: 2, text: 'Add half your PB to checks you aren\'t proficient in. Applied automatically.', fx: [{ type: 'jack' }] },
       { name: 'Font of Inspiration', level: 5, act: 'free', text: 'Bardic Inspiration recharges on a Short Rest. Press to spend a spell slot (no action) and regain one use.', use: { slotToRes: 'Bardic Inspiration' } },
       { name: 'Countercharm', level: 7, act: 'reaction', text: 'Reaction: you or an ally within 30 ft rerolls a failed save against Charmed or Frightened with Advantage. Used automatically for you.', hook: 'countercharm' },
-      { name: 'Magical Secrets', level: 10, text: 'Prepare spells from the Bard, Cleric, Druid and Wizard lists.' },
+      { name: 'Magical Secrets', level: 10, text: 'Prepare spells from the Bard, Cleric, Druid and Wizard lists.', spellLists: ['Cleric', 'Druid', 'Wizard'] },
       { name: 'Superior Inspiration', level: 18, text: 'When you roll Initiative, regain Bardic Inspiration up to 2 uses. Applied automatically.', hook: 'superiorInspiration' },
       { name: 'Words of Creation', level: 20, text: 'Power Word Heal and Power Word Kill always prepared; can target a second creature.', spells: { 20: ['Power Word Heal', 'Power Word Kill'] }, spellsFree: false }
     ],
     Cleric: [
       { name: 'Divine Order', level: 1, text: 'Choose a sacred role.', choices: [
         { name: 'Protector', text: 'Martial weapons and Heavy armor training.', note: 'Proficiencies: Martial Weapons, Heavy Armor' },
-        { name: 'Thaumaturge', text: 'One extra cantrip. Add WIS (min +1) to Arcana and Religion checks.', note: 'Extra Cleric Cantrip', fx: [{ type: 'passiveBuff', target: 'skill_arcana', mod: 'wis' }, { type: 'passiveBuff', target: 'skill_religion', mod: 'wis' }] }] },
+        { name: 'Thaumaturge', text: 'One extra cantrip. Add WIS (min +1) to Arcana and Religion checks.', note: 'Extra Cleric Cantrip', cantrips: 1, fx: [{ type: 'passiveBuff', target: 'skill_arcana', mod: 'wis' }, { type: 'passiveBuff', target: 'skill_religion', mod: 'wis' }] }] },
       { name: 'Channel Divinity', level: 2, uses: { 2: 2, 6: 3, 18: 4 }, recharge: 'shortOne', act: 'magic', text: 'Divine Spark (heal or deal Necrotic/Radiant, CON save for half) or Turn Undead (Undead make a WIS save or are Frightened and Incapacitated for 1 minute).',
         options: [
           { name: 'Divine Spark (heal)', use: { heal: { 2: '1d8+WIS', 7: '2d8+WIS', 13: '3d8+WIS', 18: '4d8+WIS' }, ally: true } },
@@ -331,9 +331,9 @@
       { name: 'Greater Divine Intervention', level: 20, text: 'Divine Intervention can cast Wish (then 2d4 Long Rests before using it again).' }
     ],
     Druid: [
-      { name: 'Druidic', level: 1, text: 'Secret language; Speak with Animals always prepared.' },
+      { name: 'Druidic', level: 1, text: 'Secret language; Speak with Animals always prepared.', spells: { 1: ['Speak with Animals'] } },
       { name: 'Primal Order', level: 1, text: 'Choose a sacred role.', choices: [
-        { name: 'Magician', text: 'One extra cantrip. Add WIS (min +1) to Arcana and Nature checks.', note: 'Extra Druid Cantrip', fx: [{ type: 'passiveBuff', target: 'skill_arcana', mod: 'wis' }, { type: 'passiveBuff', target: 'skill_nature', mod: 'wis' }] },
+        { name: 'Magician', text: 'One extra cantrip. Add WIS (min +1) to Arcana and Nature checks.', note: 'Extra Druid Cantrip', cantrips: 1, fx: [{ type: 'passiveBuff', target: 'skill_arcana', mod: 'wis' }, { type: 'passiveBuff', target: 'skill_nature', mod: 'wis' }] },
         { name: 'Warden', text: 'Martial weapons and Medium armor training.', note: 'Proficiencies: Martial Weapons, Medium Armor' }] },
       { name: 'Wild Shape', level: 2, uses: { 2: 2, 6: 3, 17: 4 }, recharge: 'shortOne', act: 'bonus', text: 'Bonus Action: take a Beast form you know for half your level in hours; gain Temp HP equal to your Druid level. You know 4 forms of CR 1/4 or lower without a Fly Speed (6 forms up to CR 1/2 at level 4; 8 forms up to CR 1, Fly Speed allowed, at level 8). You keep your HP, Hit Dice, INT, WIS, CHA, class features and proficiencies; you can\'t cast spells in the form.', use: { tempHp: 'LEVEL' } },
       { name: 'Wild Companion', level: 2, text: 'Spend a slot or a Wild Shape use to cast Find Familiar.', spells: { 2: ['Find Familiar'] }, spellsFree: false },
@@ -392,10 +392,10 @@
       { name: 'Lay on Hands', level: 1, uses: '5*level', recharge: 'long', pool: true, heals: true, act: 'bonus', text: 'Bonus Action: restore HP from this pool. 5 points also end Poisoned (done automatically when the creature you touch is Poisoned).', auto: 'lowHp' },
       { name: 'Weapon Mastery', level: 1, text: 'Use the mastery properties of 2 kinds of weapons. Applied automatically.', fx: [{ type: 'mastery', value: 2 }] },
       { name: 'Fighting Style', level: 2, text: 'Gain a Fighting Style feat or Blessed Warrior.', style: true },
-      { name: "Paladin's Smite", level: 2, uses: 1, recharge: 'long', text: 'Divine Smite always prepared; cast it once per Long Rest without a slot. Divine Smite: after a melee hit, +2d8 Radiant (+1d8 per slot level above 1, +1d8 vs Fiends and Undead).', hook: 'divineSmite', armable: 'Divine Smite' },
+      { name: "Paladin's Smite", level: 2, uses: 1, recharge: 'long', text: 'Divine Smite always prepared; cast it once per Long Rest without a slot. Divine Smite: after a melee hit, +2d8 Radiant (+1d8 per slot level above 1, +1d8 vs Fiends and Undead).', spells: { 2: ['Divine Smite'] }, spellsCard: true, hook: 'divineSmite', armable: 'Divine Smite' },
       { name: 'Channel Divinity', level: 3, uses: { 3: 2, 11: 3 }, recharge: 'shortOne', act: 'magic', text: 'Divine Sense, or your Oath\'s option.', options: [{ name: 'Divine Sense', act: 'bonus', use: { sense: 'Celestial|Fiend|Undead', range: 60, note: 'For 10 minutes (or until Incapacitated) you know where Celestials, Fiends and Undead within 60 ft are, and their type; you also sense consecrated or desecrated places and objects.' } }] },
       { name: 'Extra Attack', level: 5, text: 'Attack twice with the Attack action.', fx: [{ type: 'attacks', value: 2 }] },
-      { name: 'Faithful Steed', level: 5, uses: 1, recharge: 'long', text: 'Find Steed always prepared; cast it once per Long Rest without a slot. Press the card to cast it.', use: { cast: 'Find Steed' } },
+      { name: 'Faithful Steed', level: 5, uses: 1, recharge: 'long', text: 'Find Steed always prepared; cast it once per Long Rest without a slot. Press the card to cast it.', spells: { 5: ['Find Steed'] }, spellsCard: true, use: { cast: 'Find Steed' } },
       { name: 'Aura of Protection', level: 6, text: 'You and allies within 10 ft (30 ft at 18) add your CHA (min +1) to saving throws. Applied automatically.', fx: [{ type: 'save', target: 'all', value: 'chaMod' }], aura: { save: 'chaMod' } },
       { name: 'Abjure Foes', level: 9, text: 'Channel Divinity (Magic action): up to CHA-mod creatures (minimum 1) within 60 ft make a WIS save or are Frightened for 1 minute or until they take damage; while Frightened this way they can only move, or take an action, or take a Bonus Action on their turns.',
         cdOption: { name: 'Abjure Foes', use: { save: { abil: 'wis', dc: 'spell' }, conditions: ['frightened'], turns: 10, area: true, maxTargets: 'chaMod' } } },
@@ -405,7 +405,7 @@
       { name: 'Aura Expansion', level: 18, text: 'Your Aura of Protection reaches 30 ft.' }
     ],
     Ranger: [
-      { name: 'Favored Enemy', level: 1, uses: { 1: 2, 5: 3, 9: 4, 13: 5, 17: 6 }, recharge: 'long', act: 'bonus', text: "Hunter's Mark always prepared; cast it without a slot. Hunter's Mark: mark a creature; your weapon hits deal +1d6 Force to it (1d10 at 20).", use: { mark: true }, hook: 'huntersMark', auto: 'mark' },
+      { name: 'Favored Enemy', level: 1, uses: { 1: 2, 5: 3, 9: 4, 13: 5, 17: 6 }, recharge: 'long', act: 'bonus', text: "Hunter's Mark always prepared; cast it without a slot. Hunter's Mark: mark a creature; your weapon hits deal +1d6 Force to it (1d10 at 20).", spells: { 1: ["Hunter's Mark"] }, spellsCard: true, use: { mark: true }, hook: 'huntersMark', auto: 'mark' },
       { name: 'Weapon Mastery', level: 1, text: 'Use the mastery properties of 2 kinds of weapons. Applied automatically.', fx: [{ type: 'mastery', value: 2 }] },
       { name: 'Deft Explorer', level: 2, text: 'Expertise in one skill you are proficient in; two languages. You choose the skill when you gain this feature (or tick the E box).', expertise: { 2: 1 } },
       { name: 'Fighting Style', level: 2, text: 'Gain a Fighting Style feat or Druidic Warrior.', style: true },
@@ -452,7 +452,8 @@
       { name: 'Pact Magic', level: 1, text: 'Your spell slots are all the same level and come back on a Short Rest.' },
       { name: 'Magical Cunning', level: 2, uses: 1, recharge: 'long', act: 'free', text: '1-minute rite: regain up to half your Pact slots, rounded up (all of them at level 20).', use: { pactRecover: true } },
       { name: 'Contact Patron', level: 9, uses: 1, recharge: 'long', text: 'Cast Contact Other Plane without a slot to reach your patron; you succeed on its save. Press the card to cast it.', spells: { 9: ['Contact Other Plane'] }, spellsCard: true, use: { cast: 'Contact Other Plane' } },
-      { name: 'Mystic Arcanum', level: 11, text: 'One spell each of level 6 (11), 7 (13), 8 (15) and 9 (17), each castable once per Long Rest without a slot.' },
+      { name: 'Mystic Arcanum', level: 11, text: 'One spell each of level 6 (11), 7 (13), 8 (15) and 9 (17), each castable once per Long Rest without a slot.', spellsFree: true,
+        spellPick: [[6, 11], [7, 13], [8, 15], [9, 17]].map(([level, from]) => ({ count: 1, level, lists: ['Warlock'], from })) },
       { name: 'Eldritch Master', level: 20, text: 'Magical Cunning restores all your Pact slots.' }
     ],
     Wizard: [
@@ -460,8 +461,8 @@
       { name: 'Arcane Recovery', level: 1, uses: 1, recharge: 'long', text: 'On a Short Rest, recover spell slots totaling up to half your level (rounded up), none above level 5. Applied automatically.', hook: 'arcaneRecovery' },
       { name: 'Scholar', level: 2, text: 'Expertise in one of Arcana, History, Investigation, Medicine, Nature or Religion that you are proficient in. You choose it when you gain this feature (or tick the E box).', expertise: { 2: 1 }, expertiseFrom: ['arcana', 'history', 'investigation', 'medicine', 'nature', 'religion'] },
       { name: 'Memorize Spell', level: 5, text: 'On a Short Rest, swap one prepared spell for another in your spellbook.' },
-      { name: 'Spell Mastery', level: 18, text: 'Pick a level 1 and a level 2 spell: cast them at will at their lowest level.' },
-      { name: 'Signature Spells', level: 20, uses: 2, recharge: 'short', text: 'Two level 3 spells always prepared; cast each once per Short Rest without a slot.' }
+      { name: 'Spell Mastery', level: 18, text: 'Pick a level 1 and a level 2 spell: cast them at will at their lowest level.', spellsAtWill: true, spellPick: [{ count: 1, level: 1, lists: ['Wizard'] }, { count: 1, level: 2, lists: ['Wizard'] }] },
+      { name: 'Signature Spells', level: 20, uses: 2, recharge: 'short', text: 'Two level 3 spells always prepared; cast each once per Short Rest without a slot.', spellPick: [{ count: 2, level: 3, lists: ['Wizard'] }], spellsCard: true }
     ]
   };
 
@@ -552,32 +553,32 @@
   // Warlock Eldritch Invocations (SRD). minLevel and needs (another invocation/pact).
   const INVOCATIONS = {
     'Agonizing Blast': { min: 2, text: 'Add CHA to the damage of Eldritch Blast (your chosen Warlock cantrip).', fx: [{ type: 'dmgBonus', target: 'cantrip', spells: ['Eldritch Blast'], value: 'chaRaw' }] },
-    'Armor of Shadows': { min: 1, text: 'Cast Mage Armor on yourself at will (AC 13 + DEX without armor).', fx: [{ type: 'acBase', add: ['dex'], base: 13, shield: true }] },
-    'Ascendant Step': { min: 5, text: 'Cast Levitate on yourself at will.' },
+    'Armor of Shadows': { min: 1, spells: { 1: ['Mage Armor'] }, spellsAtWill: true, text: 'Cast Mage Armor on yourself at will (AC 13 + DEX without armor).', fx: [{ type: 'acBase', add: ['dex'], base: 13, shield: true }] },
+    'Ascendant Step': { min: 5, spells: { 5: ['Levitate'] }, spellsAtWill: true, text: 'Cast Levitate on yourself at will.' },
     "Devil's Sight": { min: 2, text: 'See normally in magical and nonmagical Darkness within 120 ft.', fx: [{ type: 'sense', value: "Devil's Sight 120ft" }] },
     'Devouring Blade': { min: 12, needs: 'Thirsting Blade', text: 'Extra Attack from Thirsting Blade gives two extra attacks.', fx: [{ type: 'attacks', value: 3 }] },
     'Eldritch Mind': { min: 1, text: 'Advantage on CON saves to keep Concentration.', fx: [{ type: 'adv', target: 'save_vs_concentration' }] },
     'Eldritch Smite': { min: 5, needs: 'Pact of the Blade', act: 'free', text: 'Once per turn on a pact-weapon hit, spend a Pact slot: +1d8 Force + 1d8 per slot level, and knock a Huge or smaller target Prone. Press to arm it for your next hit; it is also used automatically on a critical hit.', hook: 'eldritchSmite', use: { arm: true } },
     'Eldritch Spear': { min: 2, text: 'A damage cantrip\'s range becomes 30 ft x Warlock level.' },
-    'Fiendish Vigor': { min: 2, text: 'Cast False Life on yourself at will; you get the highest number on its dice (12 Temp HP).', act: 'magic', use: { tempHp: '12' } },
+    'Fiendish Vigor': { min: 2, spells: { 2: ['False Life'] }, spellsAtWill: true, text: 'Cast False Life on yourself at will; you get the highest number on its dice (12 Temp HP).', act: 'magic', use: { tempHp: '12' } },
     'Gaze of Two Minds': { min: 5, text: 'Perceive through a willing creature\'s senses.' },
-    'Gift of the Depths': { min: 5, text: 'Breathe underwater, Swim Speed; Water Breathing once per Long Rest.' },
+    'Gift of the Depths': { min: 5, spells: { 5: ['Water Breathing'] }, spellsFree: true, text: 'Breathe underwater, Swim Speed; Water Breathing once per Long Rest.' },
     'Gift of the Protectors': { min: 9, needs: 'Pact of the Tome', text: 'Creatures named in your Book of Shadows drop to 1 HP instead of 0 (once each per Long Rest).' },
     'Investment of the Chain Master': { min: 5, needs: 'Pact of the Chain', text: 'Your familiar gains a fly or swim speed, uses your save DC, and can attack as a Bonus Action.' },
     'Lessons of the First Ones': { min: 2, repeatable: true, text: 'Gain an Origin feat.' },
     'Lifedrinker': { min: 9, needs: 'Pact of the Blade', text: 'Once per turn on a pact-weapon hit, +1d6 Necrotic, Psychic or Radiant damage, and you can spend a Hit Die to heal.', hook: 'lifedrinker' },
-    'Mask of Many Faces': { min: 2, text: 'Cast Disguise Self at will.' },
-    'Master of Myriad Forms': { min: 5, text: 'Cast Alter Self at will.' },
-    'Misty Visions': { min: 2, text: 'Cast Silent Image at will.' },
-    'One with Shadows': { min: 5, text: 'In Dim Light or Darkness, cast Invisibility on yourself without a slot.' },
-    'Otherworldly Leap': { min: 2, text: 'Cast Jump on yourself at will.' },
+    'Mask of Many Faces': { min: 2, spells: { 2: ['Disguise Self'] }, spellsAtWill: true, text: 'Cast Disguise Self at will.' },
+    'Master of Myriad Forms': { min: 5, spells: { 5: ['Alter Self'] }, spellsAtWill: true, text: 'Cast Alter Self at will.' },
+    'Misty Visions': { min: 2, spells: { 2: ['Silent Image'] }, spellsAtWill: true, text: 'Cast Silent Image at will.' },
+    'One with Shadows': { min: 5, spells: { 5: ['Invisibility'] }, spellsAtWill: true, text: 'In Dim Light or Darkness, cast Invisibility on yourself without a slot.' },
+    'Otherworldly Leap': { min: 2, spells: { 2: ['Jump'] }, spellsAtWill: true, text: 'Cast Jump on yourself at will.' },
     'Pact of the Blade': { min: 1, text: 'Conjure a pact weapon; use CHA for its attack and damage rolls; it can deal Necrotic, Psychic or Radiant damage.', fx: [{ type: 'pactWeapon' }] },
-    'Pact of the Chain': { min: 1, text: 'Find Familiar with special forms; the familiar can attack with its Reaction.' },
+    'Pact of the Chain': { min: 1, spells: { 1: ['Find Familiar'] }, spellsAtWill: true, text: 'Find Familiar with special forms; the familiar can attack with its Reaction.' },
     'Pact of the Tome': { min: 1, text: 'Book of Shadows: three cantrips and two level 1 rituals.' },
     'Repelling Blast': { min: 2, text: 'A Warlock cantrip hit can push a Large or smaller creature 10 ft.' },
     'Thirsting Blade': { min: 5, needs: 'Pact of the Blade', text: 'Attack twice with your pact weapon with the Attack action.', fx: [{ type: 'attacks', value: 2 }] },
-    'Visions of Distant Realms': { min: 9, text: 'Cast Arcane Eye at will.' },
-    'Whispers of the Grave': { min: 7, text: 'Cast Speak with Dead at will.' },
+    'Visions of Distant Realms': { min: 9, spells: { 9: ['Arcane Eye'] }, spellsAtWill: true, text: 'Cast Arcane Eye at will.' },
+    'Whispers of the Grave': { min: 7, spells: { 7: ['Speak with Dead'] }, spellsAtWill: true, text: 'Cast Speak with Dead at will.' },
     'Witch Sight': { min: 15, text: 'Truesight 30 ft.', fx: [{ type: 'sense', value: 'Truesight 30ft' }] }
   };
   const METAMAGIC = {
@@ -692,7 +693,7 @@
     const seen = new Set();
     const add = (name, extra) => {
       const def = featDef(name); if (!def) return;
-      const key = def.repeatable ? name + '|' + (extra.level || '') : def.name;
+      const key = def.repeatable ? name + '|' + (extra.level || '') + '|' + (extra.n || '') : def.name;
       if (seen.has(key) || (!def.repeatable && out.some(f => f.name === def.name))) return;
       seen.add(key); out.push(Object.assign({ name: def.name, full: name, def }, extra));
     };
@@ -946,7 +947,7 @@
       // "the ability you raised with this feat" ($choice in a DC, $choiceMod in uses): the ability picked with it
       const def = ABILS.includes(f.choice) && /"\$choice(Mod)?"/.test(JSON.stringify(f.def)) ? JSON.parse(JSON.stringify(f.def).replace(/"\$choice"/g, `"${f.choice}"`).replace(/"\$choiceMod"/g, `"${f.choice}Mod"`)) : f.def;
       const e = { name: f.name, source: 'feat', def, choice: null, feat: f };
-      if (def.choices) e.choice = def.choices.find(c => c.name === choices[f.name]) || null;   // picked at Sync
+      if (def.choices) e.choice = def.choices.find(c => c.name === choices[f.n > 1 ? `${f.name} #${f.n}` : f.name]) || null;   // picked at Sync (a second copy: "Name #2")
       if (e.choice) e.def = withOpt(def, e.choice);
       list.push(e);
     });
