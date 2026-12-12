@@ -14,10 +14,14 @@
   let st = null;   // { b: the build, prev: sheet being levelled up (or null), steps, i, pool, assign, method, bonusMode, done }
   const b = () => st.b;
   const L = () => Math.max(1, Math.min(20, +b().level || 1));
+  const sub = () => (L() >= 3 ? b().sub : '');
+  const nC = () => B.cantripCount(b().cls, L(), sub()), nS = () => B.preparedCount(b().cls, L(), sub());
+  // the valid picks for a feature that makes you pick several (B.multiOf)
+  const mine = m => [].concat(b().picks[m.key] || []).filter(x => m.options.some(o => o.name === x));
 
   // ---------- which steps apply ----------
   function steps() {
-    const caster = !!B.casterOf(b().cls), ch = B.choicesOf(b()).length || (b().species === 'Human');
+    const caster = B.maxSpellLevel(b().cls, L(), sub()) > 0, ch = B.choicesOf(b()).length || B.multiOf(b()).length || (b().species === 'Human');
     if (st.only) return st.only;
     if (st.prev) return ['class'].concat(B.asiCount(b().cls, L()) ? ['abilities'] : [], ch ? ['features'] : [], caster ? ['spells'] : []);
     return ['species', 'class', 'background', 'abilities', 'skills'].concat(ch ? ['features'] : [], ['equipment'], caster ? ['spells'] : [], ['name']);
@@ -92,6 +96,9 @@
 
     features: () => B.choicesOf(b()).map(c => `<h3>${esc(c.name)} <span class="muted small">${esc(c.source || '')}</span></h3>` +
         c.options.map(o => `<button class="pickcard" data-c="pick" data-f="${esc(c.name)}" data-v="${esc(o.name)}" aria-pressed="${b().picks[c.name] === o.name}"><b>${esc(o.name)}</b><span>${esc(o.text || '')}</span></button>`).join('')).join('') +
+      B.multiOf(b()).map(m => { const got = mine(m); return `<h3>${esc(/: expertise$/.test(m.key) ? (m.name === 'Expertise' ? m.name : m.name + ': Expertise') : m.key)}: pick ${m.count} <span class="muted small">(${got.length} picked) ${esc(m.source || '')}</span></h3>` +
+        (m.options[0].label ? `<div class="chips">${m.options.map(o => `<button class="chip ${got.includes(o.name) ? 'on' : ''}" data-c="multi" data-k="${esc(m.key)}" data-v="${esc(o.name)}" aria-pressed="${got.includes(o.name)}">${esc(o.label)}</button>`).join('')}</div>`
+          : m.options.map(o => `<button class="pickcard" data-c="multi" data-k="${esc(m.key)}" data-v="${esc(o.name)}" aria-pressed="${got.includes(o.name)}"><b>${esc(o.name)}</b><span>${esc(o.text || '')}</span></button>`).join('')); }).join('') +
       (b().species === 'Human' ? `<h3>Versatile <span class="muted small">Human: an Origin feat</span></h3>` + Object.keys(F.FEATS).filter(k => F.FEATS[k].cat === 'origin')
         .map(k => card('originFeat', k, b().originFeat === k, k, F.FEATS[k].text)).join('') : ''),
 
@@ -105,14 +112,17 @@
     },
 
     spells: () => {
-      const cls = b().cls, maxL = B.maxSpellLevel(cls, L()), nC = B.cantripCount(cls, L()), nS = B.preparedCount(cls, L());
-      const all = E.spellsFor(cls, maxL), q = (st.q || '').toLowerCase(), always = B.alwaysPrepared(b().sub, L());
+      const cls = b().cls, maxL = B.maxSpellLevel(cls, L(), sub());
+      // b.schools: the schools you limit the list to (a class whose list is "the spells of your chosen schools"); picked spells always stay visible
+      const every = B.spellList(cls, sub(), maxL), SCH = [...new Set(every.map(s => s.school).filter(Boolean))].sort(), lim = (b().schools || []).filter(x => SCH.includes(x));
+      const all = lim.length ? every.filter(s => lim.includes(s.school) || b().cantrips.includes(s.name) || b().spells.includes(s.name)) : every, q = (st.q || '').toLowerCase(), always = B.alwaysPrepared(b());
       const list = lv => all.filter(s => s.level === lv && (!q || s.name.toLowerCase().includes(q)));
       const grp = (lv, key, title) => { const xs = list(lv); return xs.length ? `<details ${lv <= 1 || q ? 'open' : ''}><summary>${title} <span class="muted small">(${xs.filter(s => b()[key].includes(s.name)).length} picked)</span></summary><div class="chips">${
         xs.map(s => always.includes(s.name) ? chip('', s.name, true, s.name + ' ✓', 'disabled') : chip(key, s.name, b()[key].includes(s.name), s.name, `title="${esc(s.text || '')}"`)).join('')}</div></details>` : ''; };
-      return `<p class="small">${nC ? `Cantrips: <b>${b().cantrips.length}/${nC}</b> · ` : ''}Prepared spells: <b>${b().spells.length}/${nS}</b>${always.length ? ` · Always prepared (✓): ${always.length}` : ''}</p>
-        <div class="row gap"><input id="crQ" placeholder="Search spells" value="${esc(st.q || '')}" data-in="q" aria-label="Search spells"><button class="small" data-c="suggest">Suggest</button></div>` +
-        (nC ? grp(0, 'cantrips', 'Cantrips') : '') + Array.from({ length: maxL }, (_, i) => grp(i + 1, 'spells', `Level ${i + 1}`)).join('');
+      return `<p class="small">${nC() ? `Cantrips: <b>${b().cantrips.length}/${nC()}</b> · ` : ''}Prepared spells: <b>${b().spells.length}/${nS()}</b>${always.length ? ` · Always prepared (✓): ${always.length}` : ''}</p>
+        <div class="row gap"><input id="crQ" placeholder="Search spells" value="${esc(st.q || '')}" data-in="q" aria-label="Search spells"><button class="small" data-c="suggest">Suggest</button></div>
+        <details ${lim.length ? 'open' : ''}><summary class="small">Only show some schools of magic${lim.length ? ` (${lim.length} on)` : ''}</summary><div class="chips">${SCH.map(x => chip('school', x, lim.includes(x), x)).join('')}</div></details>` +
+        (nC() ? grp(0, 'cantrips', 'Cantrips') : '') + Array.from({ length: maxL }, (_, i) => grp(i + 1, 'spells', `Level ${i + 1}`)).join('');
     },
 
     name: () => { const c = B.derive(b()); return `<label>Name<input id="crName" value="${esc(b().name || '')}" data-in="name" placeholder="Your hero's name"></label>
@@ -137,8 +147,9 @@
       if (b().skillsClass.length !== C.skillChoices.count) return `Pick ${C.skillChoices.count} ${b().cls} skills.`;
       if (sp && b().skillsSpecies.length !== sp.count) return `Pick ${sp.count} skill for ${sp.label}.`;
     }
-    if (s === 'features') { const miss = B.choicesOf(b()).find(c => !b().picks[c.name]); if (miss) return `Choose an option for ${miss.name}.`; if (b().species === 'Human' && !b().originFeat) return 'Choose an Origin feat.'; }
-    if (s === 'spells') { if (b().cantrips.length > B.cantripCount(b().cls, L())) return 'Too many cantrips.'; if (b().spells.length > B.preparedCount(b().cls, L())) return 'Too many prepared spells.'; }
+    if (s === 'features') { const miss = B.choicesOf(b()).find(c => !b().picks[c.name]); if (miss) return `Choose an option for ${miss.name}.`; const few = B.multiOf(b()).find(m => mine(m).length < m.count); if (few) return `Pick ${few.count} for ${few.name} (${mine(few).length} picked).`;
+      if (b().species === 'Human' && !b().originFeat) return 'Choose an Origin feat.'; }
+    if (s === 'spells') { if (b().cantrips.length > nC()) return 'Too many cantrips.'; if (b().spells.length > nS()) return 'Too many prepared spells.'; }
     return '';
   }
 
@@ -185,14 +196,16 @@
       case 'skillsClass': toggle('skillsClass', v, C.skillChoices.count); break;
       case 'skillsSpecies': toggle('skillsSpecies', v, SPECIES[b().species].skillChoice.count); break;
       case 'pick': b().picks[el.dataset.f] = v; break;
+      case 'multi': { const m = B.multiOf(b()).find(x => x.key === el.dataset.k), got = mine(m); b().picks[m.key] = got.includes(v) ? got.filter(x => x !== v) : got.length < m.count ? got.concat(v) : got; break; }
       case 'originFeat': b().originFeat = v; break;
       case 'kit': b().kit = +v; break;
       case 'bgKit': b().bgKit = v; break;
-      case 'cantrips': toggle('cantrips', v, B.cantripCount(b().cls, L())); break;
-      case 'spells': toggle('spells', v, B.preparedCount(b().cls, L())); break;
-      case 'suggest': { const ok = new Set(E.spellsFor(b().cls, B.maxSpellLevel(b().cls, L())).map(s => s.name)), always = B.alwaysPrepared(b().sub, L());
+      case 'school': b().schools = (b().schools || []).includes(v) ? b().schools.filter(x => x !== v) : (b().schools || []).concat(v); break;
+      case 'cantrips': toggle('cantrips', v, nC()); break;
+      case 'spells': toggle('spells', v, nS()); break;
+      case 'suggest': { const ok = new Set(B.spellList(b().cls, sub(), B.maxSpellLevel(b().cls, L(), sub())).map(s => s.name)), always = B.alwaysPrepared(b());
         (B.STAPLES[b().cls] || []).filter(n => ok.has(n) && !always.includes(n)).forEach(n => { const s = E.findSpell(n), key = s.level ? 'spells' : 'cantrips';
-          if (!b()[key].includes(n)) toggle(key, n, s.level ? B.preparedCount(b().cls, L()) : B.cantripCount(b().cls, L())); }); break; }
+          if (!b()[key].includes(n)) toggle(key, n, s.level ? nS() : nC()); }); break; }
       default: return;
     }
     const y = $('dlg').scrollTop; render(); $('dlg').scrollTop = c === 'next' || c === 'back' ? 0 : y;
@@ -218,7 +231,7 @@
     const sheet = st.prev && st.prev.sidekick ? Object.assign({}, st.prev, { spells: B.spellRows(b().cantrips.concat(b().spells)), picked: { cantrips: b().cantrips, spells: b().spells } })
       : B.derive(b(), st.prev || undefined);
     $('dlg').close();
-    st.onDone(sheet, st.prev ? null : B.ridersFor(b()));
+    st.onDone(sheet, sheet.sidekick || st.only ? null : B.ridersFor(b(), sheet));
   }
 
   const fresh = () => ({ species: '', cls: '', sub: '', level: 1, bg: '', base: Object.fromEntries(T.ABILS.map(a => [a, 10])), bgBonus: {}, asi: {}, picks: {}, skillsClass: [], skillsSpecies: [], originFeat: '', kit: 0, bgKit: 'A', cantrips: [], spells: [], name: '' });
