@@ -320,7 +320,7 @@
       { name: 'Sear Undead', level: 5, text: 'Turn Undead also deals WIS-mod d8 Radiant damage to Undead that fail. Applied automatically.' },
       { name: 'Blessed Strikes', level: 7, text: 'Choose Divine Strike or Potent Spellcasting.', choices: [
         { name: 'Divine Strike', text: 'Once per turn, a weapon hit deals +1d8 Necrotic or Radiant (2d8 at 14). Applied automatically.', hook: 'divineStrike' },
-        { name: 'Potent Spellcasting', text: 'Add WIS to Cleric cantrip damage (and at 14, cantrips grant Temp HP = 2x WIS). Applied automatically.', fx: [{ type: 'dmgBonus', target: 'cantrip', value: 'wisRaw' }] }] },
+        { name: 'Potent Spellcasting', text: 'Add WIS to Cleric cantrip damage (and at 14, cantrips grant Temp HP = 2x WIS). Applied automatically.', fx: [{ type: 'dmgBonus', target: 'cantrip', cls: 'Cleric', value: 'wisRaw' }] }] },
       { name: 'Divine Intervention', level: 10, uses: 1, recharge: 'long', act: 'magic', text: 'Cast any Cleric spell of level 5 or lower without a slot or Material components.' },
       { name: 'Improved Blessed Strikes', level: 14, text: 'Divine Strike becomes 2d8, or Potent Spellcasting cantrips also give Temp HP. Applied automatically.' },
       { name: 'Greater Divine Intervention', level: 20, text: 'Divine Intervention can cast Wish (then 2d4 Long Rests before using it again).' }
@@ -336,7 +336,7 @@
         options: [{ name: 'Spell slot to Wild Shape use', free: true, text: 'Needs no Wild Shape uses left. Once per turn.', use: { slotToRes: 'Wild Shape', whenEmpty: true, once: 'turn' } },
           { name: 'Wild Shape use to a level 1 slot', text: 'Once per Long Rest.', use: { resToSlot: { res: 'Wild Shape', level: 1 } } }] },
       { name: 'Elemental Fury', level: 7, text: 'Choose Potent Spellcasting or Primal Strike.', choices: [
-        { name: 'Potent Spellcasting', text: 'Add WIS to Druid cantrip damage. Applied automatically.', fx: [{ type: 'dmgBonus', target: 'cantrip', value: 'wisRaw' }] },
+        { name: 'Potent Spellcasting', text: 'Add WIS to Druid cantrip damage. Applied automatically.', fx: [{ type: 'dmgBonus', target: 'cantrip', cls: 'Druid', value: 'wisRaw' }] },
         { name: 'Primal Strike', text: 'Once per turn, a weapon or Beast-form hit deals +1d8 Cold, Fire, Lightning or Thunder (2d8 at 15). Applied automatically.', hook: 'primalStrike' }] },
       { name: 'Improved Elemental Fury', level: 15, text: 'Primal Strike becomes 2d8, or Potent Spellcasting cantrips reach 300 ft farther.' },
       { name: 'Beast Spells', level: 18, text: 'Cast spells in Beast form.' },
@@ -540,13 +540,13 @@
       { name: 'Evocation Savant', level: 3, text: 'Add two Evocation spells to your spellbook for free (one more each time you gain a spell level).' },
       { name: 'Potent Cantrip', level: 3, text: 'Your damaging cantrips deal half damage on a miss or a successful save.' },
       { name: 'Sculpt Spells', level: 6, text: 'Protect 1 + spell level creatures from your Evocation spells: they succeed on the save and take no damage.' },
-      { name: 'Empowered Evocation', level: 10, text: 'Add INT to one damage roll of your Wizard Evocation spells. Applied automatically to Evocation spells that deal damage.', fx: [{ type: 'dmgBonus', target: 'spell', school: 'Evocation', value: 'intRaw' }] },
+      { name: 'Empowered Evocation', level: 10, text: 'Add INT to one damage roll of your Wizard Evocation spells. Applied automatically to Evocation spells that deal damage.', fx: [{ type: 'dmgBonus', target: 'spell', school: 'Evocation', cls: 'Wizard', value: 'intRaw' }] },
       { name: 'Overchannel', level: 14, text: 'A level 1-5 damage spell deals maximum damage; repeated use before a Long Rest costs 2d12 Necrotic per slot level (rising).' }] }
   };
 
   // Warlock Eldritch Invocations (SRD). minLevel and needs (another invocation/pact).
   const INVOCATIONS = {
-    'Agonizing Blast': { min: 2, text: 'Add CHA to the damage of a Warlock damage cantrip.', fx: [{ type: 'dmgBonus', target: 'cantrip', value: 'chaRaw' }] },
+    'Agonizing Blast': { min: 2, text: 'Add CHA to the damage of Eldritch Blast (your chosen Warlock cantrip).', fx: [{ type: 'dmgBonus', target: 'cantrip', spells: ['Eldritch Blast'], value: 'chaRaw' }] },
     'Armor of Shadows': { min: 1, text: 'Cast Mage Armor on yourself at will (AC 13 + DEX without armor).', fx: [{ type: 'acBase', add: ['dex'], base: 13, shield: true }] },
     'Ascendant Step': { min: 5, text: 'Cast Levitate on yourself at will.' },
     "Devil's Sight": { min: 2, text: 'See normally in magical and nonmagical Darkness within 120 ft.', fx: [{ type: 'sense', value: "Devil's Sight 120ft" }] },
@@ -759,6 +759,7 @@
     if (m.immune) out.push({ type: 'immune', value: [].concat(m.immune) });
     [].concat(m.advSaves || []).forEach(a => out.push({ type: 'adv', target: `save_${a}` }));
     [].concat(m.advSkills || []).forEach(k => out.push({ type: 'adv', target: `skill_${k}` }));
+    [].concat(m.advChecks || []).forEach(a => out.push({ type: 'adv', target: `check_${a}` }));   // Enhance Ability
     // "+N to spell attack rolls" (Rod of the Pact Keeper, Wand of the War Mage): the item's DC bonus, its +N name, or its text
     if (/spell attack rolls/i.test(def.text || '')) { const v = (out.find(x => x.type === 'spellDC') || {}).value || +((/\+(\d)\b/.exec(def.name || '') || [])[1]) || +((/\+(\d) bonus to spell attack/i.exec(def.text) || [])[1]) || 0; if (v && !out.some(x => x.type === 'spellAtk')) out.push({ type: 'spellAtk', value: v }); }
     if (def.type === 'armor' && def.bonus) out.push({ type: 'ac', value: def.bonus, when: 'armor' });
@@ -2420,17 +2421,20 @@
   function spellInfo(sp) {
     const o = sp && typeof sp === 'object' ? sp : {}, lib = (E.SPELLS || {})[spellSlug(o.name || sp)] || {};
     const dmg = Array.isArray(o.damage) ? o.damage : (lib.damage || []);
-    return { school: String(o.school || lib.school || '').toLowerCase(), types: [].concat(dmg).map(d => String((d && d.type) || '').toLowerCase()).filter(Boolean) };
+    return { name: o.name || lib.name || String(sp || ''), school: String(o.school || lib.school || '').toLowerCase(), types: [].concat(dmg).map(d => String((d && d.type) || '').toLowerCase()).filter(Boolean), classes: o.classes || lib.classes || [] };
   }
   // Extra damage on a spell: [{src, amount}]. dmgBonus effects with target 'cantrip' (damage cantrips), or target
-  // 'spell' limited by school (Empowered Evocation) and/or dmgType (Elemental Affinity), for spells of any level.
+  // 'spell' limited by school (Empowered Evocation) and/or dmgType (Elemental Affinity), for spells of any level. Either kind can be
+  // limited to a class's spell list (cls: Potent Spellcasting) or to named spells (spells: Agonizing Blast's Eldritch Blast).
   function spellDamageParts(p, o = {}) {
     if (!p) return [];
     const out = []; let info = null;
     p.of('dmgBonus').forEach(x => {
-      if (x.target === 'cantrip') { if (!(o.level > 0)) out.push({ src: x.src, amount: p.val(x) }); return; }
-      if (x.target !== 'spell') return;
+      if (x.target !== 'cantrip' && x.target !== 'spell') return;
       info = info || spellInfo(o.spell);
+      if (x.cls && !info.classes.includes(x.cls)) return;
+      if (x.spells && !x.spells.some(n => spellSlug(n) === spellSlug(info.name))) return;
+      if (x.target === 'cantrip') { if (!(o.level > 0)) out.push({ src: x.src, amount: p.val(x) }); return; }
       if (!info.types.length) return;
       if (x.school && info.school !== String(x.school).toLowerCase()) return;
       if (x.dmgType && !info.types.includes(String(x.dmgType).toLowerCase())) return;

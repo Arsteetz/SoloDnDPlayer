@@ -6,6 +6,17 @@ for (const f of ['js/data.js', 'engine/monsters.js', 'engine/spells.js', 'engine
 const B = globalThis.Build, F = globalThis.SRDEngine.features, H = globalThis.TrackerHost;
 const make = (o) => B.derive(Object.assign({ bg: 'Soldier', base: B.suggestScores(o.cls), kit: 0, name: 'T' }, o));
 
+// Spell damage bonuses keep to their spells: Agonizing Blast to Eldritch Blast, Potent Spellcasting to Cleric cantrips, Empowered Evocation to Evocation.
+{
+  const S = globalThis.SRDEngine.findSpell, bonus = (s, sp) => F.spellDamageBonusFor(F.derive(s), { spell: S(sp), level: S(sp).level });
+  const wl = make({ species: 'Human', cls: 'Warlock', level: 5, sub: 'Fiend Patron', picks: { 'Eldritch Invocations': ['Agonizing Blast', 'Pact of the Tome'] } });
+  assert.ok(bonus(wl, 'Eldritch Blast') > 0); assert.equal(bonus(wl, 'Fire Bolt'), 0, 'a Magic Initiate cantrip gets no CHA');
+  const cl = make({ species: 'Human', cls: 'Cleric', level: 7, sub: 'Life Domain', picks: { 'Blessed Strikes': 'Potent Spellcasting' } });
+  assert.ok(bonus(cl, 'Sacred Flame') > 0); assert.equal(bonus(cl, 'Fire Bolt'), 0);
+  const wz = make({ species: 'Human', cls: 'Wizard', level: 10, sub: 'Evoker' });
+  assert.ok(bonus(wz, 'Fireball') > 0); assert.equal(bonus(wz, 'Fire Bolt') > 0, true); assert.equal(bonus(wz, 'Chill Touch'), 0, 'Necromancy');
+}
+
 // Halfling Luck rerolls a natural 1 on a check.
 const hal = make({ species: 'Halfling', cls: 'Rogue', level: 1, skillsClass: ['stealth', 'acrobatics', 'perception', 'insight'] });
 let r = H.onD20(hal, F.derive(hal), { rollD20: () => ({ nat: 15, total: 15 }) }, 'check', { nat: 1, total: 4 }, { ability: 'dex' });
