@@ -662,6 +662,7 @@
   // Which feats a character may take at a given level (category rules + prerequisites).
   function featOptions(d, level, opts = {}) {
     const lvl = level || 1, scores = abilScores(d), has = new Set(featsOf(d).map(f => f.name));
+    let training;
     const epic = lvl >= 19 && opts.epic;
     return Object.entries(FEATS).filter(([name, f]) => {
       if (!f.repeatable && has.has(name)) return false;
@@ -670,6 +671,8 @@
       if (f.level && lvl < f.level) return false;
       if (f.prereq && f.prereq.any && !Object.entries(f.prereq.any).some(([a, v]) => scores[a] >= v)) return false;
       if (f.prereq && f.prereq.caster && !d.spellAbility) return false;
+      // armor: training needed first (Heavily Armored needs Medium); no class table (homebrew) means nothing is checked
+      if (f.prereq && f.prereq.armor && (training = training === undefined ? derive(d).training : training) && !training[f.prereq.armor]) return false;
       // species: one of these names as a word of d.race ('Elf' takes 'Wood Elf'); feat: one of these feats taken (Strike of the Giants)
       const anyOf = v => [].concat(v === undefined ? [] : v);
       const words = x => ` ${String(x || '').toLowerCase().trim().replace(/\s+/g, ' ')} `;
