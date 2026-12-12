@@ -36,7 +36,7 @@ The site ships with the free SRD rules only. Packs in the format of `engine/cont
 - On a computer: pick your `modules` folder, then **Save bundle** to get one file.
 - On the phone: open Content packs and pick that bundle file.
 
-`node tools/make-bundle.js <path to SoloPlay/modules>` builds the same bundle from the desktop app's pack files, trimmed to the parts the tracker reads (no settings or adventures) and checked for errors. Rebuild and re-pick it only when the packs themselves change; a site update keeps the packs already loaded. Content packs lists every loaded pack and any entry the checks skipped.
+`node tools/make-bundle.js <path to SoloPlay/modules>` builds the same bundle from the desktop app's pack files, trimmed to the parts the tracker reads (no settings or adventures) and checked for errors. Rebuild and re-pick it only when the packs themselves change; a site update keeps the packs already loaded. Content packs lists every loaded pack and any entry the checks skipped. A private `modules/private/interaction-fixes/pack.js`, if present, is added last: it patches the loaded packs (links between choices, grants) without editing them.
 
 With a pack that brings sidekick classes loaded, **Add sidekick** offers them and adds their features, spell slots and spells.
 
