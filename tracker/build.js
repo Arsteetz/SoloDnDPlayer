@@ -88,7 +88,16 @@
   const preparedCount = (cls, L, sub) => (third(cls, sub) ? THIRD_PREPARED : PREPARED[cls] || (CLASSES[cls] || {}).known || [])[clampL(L) - 1] || 0;
   // The spells a build picks from. A one-third caster's Spellcasting feature names the class whose list it uses
   // ("Wizard spells with INT"); when it names none (a list made of schools), every spell is offered and the school filter narrows it.
-  function spellList(cls, sub, maxL) {
+  // Classes whose list is "every spell of your chosen schools": how many schools by level, and cantrips any of them may take.
+  const SCHOOL_LISTS = { Thaumaturge: { count: { 1: 2, 3: 3, 5: 4, 9: 5 }, also: ['Elementalism', 'Prestidigitation', 'Thaumaturgy'] }, 'Weave Dancer': { count: { 3: 1, 7: 2, 13: 3 }, also: [] } };
+  const SCHOOLS = ['Abjuration', 'Conjuration', 'Divination', 'Enchantment', 'Evocation', 'Illusion', 'Necromancy', 'Transmutation'];
+  const schoolList = (cls, sub) => SCHOOL_LISTS[sub] || SCHOOL_LISTS[cls] || null;
+  // schools: the build's picks['Spell schools'], for a class above (others ignore it)
+  function spellList(cls, sub, maxL, schools) {
+    const sl = schoolList(cls, sub), all = spellListAll(cls, sub, maxL);
+    return sl && (schools || []).length ? all.filter(x => schools.includes(x.school) || sl.also.includes(x.name)) : all;
+  }
+  function spellListAll(cls, sub, maxL) {
     if (!third(cls, sub)) return E.spellsFor(cls, maxL);
     const m = /^(\w+) spells/.exec((F.subclassFeatures(sub).find(f => f.name === 'Spellcasting') || {}).text || ''), from = m && CLASSES[m[1]] ? m[1] : /Eldritch Knight|Arcane Trickster/.test(sub) ? 'Wizard' : '';
     return from ? E.spellsFor(from, maxL) : Object.entries(E.SPELLS).filter(([, x]) => x.level <= maxL).map(([slug, x]) => Object.assign({ slug }, x));
@@ -96,7 +105,8 @@
   const kitsOf = cls => CLASS_KITS[cls] || (CLASSES[cls] || {}).kits || [];   // a content pack's class brings its own
   // Spells a build always has prepared: the table above, and any feature that brings spells (a pack's "Light Domain Spells": spells: { level: [names] }).
   const alwaysPrepared = b => { const L = clampL(b.level), at = o => Object.entries(o || {}).filter(([lv]) => +lv <= L).flatMap(([, s]) => s);
-    return [...new Set(at(L >= 3 && SUBCLASS_SPELLS[b.sub]).concat(b.cls ? featuresOf(b).flatMap(f => at(f.spells)) : []))].filter(n => E.findSpell(n)); };
+    const picked = Object.keys(b.picks || {}).filter(k => /: spells( \d+)?$/.test(k)).flatMap(k => [].concat(b.picks[k]));
+    return [...new Set(at(L >= 3 && SUBCLASS_SPELLS[b.sub]).concat(b.cls ? featuresOf(b).flatMap(f => at(f.spells)) : [], featsOfBuild(b).flatMap(n => at((F.FEATS[n] || {}).spells)), picked))].filter(n => E.findSpell(n)); };
   const byLevel = (spec, L) => { if (spec === null || typeof spec !== 'object') return spec; let v; Object.keys(spec).map(Number).sort((a, b) => a - b).forEach(k => { if (L >= k) v = spec[k]; }); return v; };
 
   // Every feature the build has at its level, each with the option picked for it (b.picks[feature name]).
@@ -114,6 +124,13 @@
   }
   // The features that make you pick several things: maneuvers and the like (pick), extra skills, Expertise, Metamagic,
   // Eldritch Invocations, Weapon Mastery. Picks are lists in b.picks[key]; the engine reads the same keys from sheet.choices.
+  // Spells a spellPick spec offers: { count, level, lists, schools, names, ritual } (Fey-Touched, Mystic Insights, Spell Surge, Pact of the Tome).
+  const spellsFor = spec => Object.values(E.SPELLS).filter(x => (spec.level == null || x.level === spec.level) && (!spec.lists || spec.lists.some(l => (x.classes || []).includes(l)))
+    && (!spec.schools || spec.schools.includes(x.school)) && (!spec.names || spec.names.includes(x.name)) && (!spec.ritual || x.ritual)).map(x => ({ name: x.name, label: `${x.name}${x.level ? '' : ' (cantrip)'}` })).sort((x, y) => x.name.localeCompare(y.name));
+  // Pact of the Tome's Book of Shadows: three cantrips and two level 1 rituals from any class
+  const TOME = [{ count: 3, level: 0, label: 'Book of Shadows cantrips' }, { count: 2, level: 1, ritual: true, label: 'Book of Shadows rituals' }];
+  // The feats the build has: the background's (or its swap), Human Versatile, those taken at improvements, and Lessons of the First Ones.
+  const featsOfBuild = b => [b.bgFeat || (BACKGROUNDS[b.bg] || {}).feat, b.originFeat].concat(b.feats || [], [].concat((b.picks || {})['Lessons of the First Ones'] || [])).filter(Boolean).map(n => String(n).replace(/\s*\(.*\)$/, ''));
   function multiOf(b) {
     const L = clampL(b.level), n = v => byLevel(v, L) || 0, picks = b.picks || {};
     const named = o => Object.entries(o).map(([name, v]) => ({ name, text: v.text || v }));
@@ -122,15 +139,26 @@
     const got = (end, not) => Object.keys(picks).filter(k => k.endsWith(end) && k !== not).flatMap(k => picks[k]);
     return featuresOf(b).flatMap(f => {
       const out = [], add = (key, count, options) => { if (count > 0 && options.length) out.push({ name: f.name, source: f.source, key, count: Math.min(count, options.length), options }); };
-      if (f.pick) add(f.pick.key, n(f.pick.count), (f.options || []).filter(o => (o.level || 1) <= L));
+      if (f.pick) add(f.pick.key, n(f.pick.count), (f.options || []).filter(o => (o.level || o.min || 1) <= L));
+      if (f.name === 'Spellcasting' && schoolList(b.cls, f.sub ? b.sub : '')) add('Spell schools', n(schoolList(b.cls, f.sub ? b.sub : '').count), SCHOOLS.map(x => ({ name: x, label: x })));
       if (f.skillChoice) add(f.name + ': skills', n(f.skillChoice.count), skill(f.skillChoice.options === 'all' ? Object.keys(T.SKILLS) : f.skillChoice.options).filter(o => !base.includes(o.name) && !got(': skills', f.name + ': skills').includes(o.name)));
       if (f.expertise) add(f.name + ': expertise', n(f.expertise), skill([...new Set(base.concat(got(': skills')))].filter(k => (!f.expertiseFrom || f.expertiseFrom.includes(k)) && !got(': expertise', f.name + ': expertise').includes(k))));
       if (f.metamagic) add('Metamagic', n(f.metamagic), named(F.METAMAGIC));
-      if (f.invocations) add('Eldritch Invocations', n(f.invocations), named(F.INVOCATIONS).filter(o => (F.INVOCATIONS[o.name].min || 1) <= L).map(o => Object.assign(o, F.INVOCATIONS[o.name].needs ? { text: `Needs ${F.INVOCATIONS[o.name].needs}. ${o.text}` } : {})));
+      if (f.invocations) { const inv = [].concat(picks['Eldritch Invocations'] || []);   // a prerequisite (Pact of the Blade, Thirsting Blade) must be picked too
+        add('Eldritch Invocations', n(f.invocations), named(F.INVOCATIONS).filter(o => (F.INVOCATIONS[o.name].min || 1) <= L && (!F.INVOCATIONS[o.name].needs || inv.includes(F.INVOCATIONS[o.name].needs) || inv.includes(o.name)))
+          .map(o => Object.assign(o, F.INVOCATIONS[o.name].needs ? { text: `Needs ${F.INVOCATIONS[o.name].needs}. ${o.text}` } : {})));
+        if (inv.includes('Pact of the Tome')) TOME.forEach((x, i) => add(`Pact of the Tome: spells ${i + 1}`, x.count, spellsFor(x)));
+        const lessons = inv.filter(x => x === 'Lessons of the First Ones').length;
+        if (lessons) add('Lessons of the First Ones', lessons, Object.keys(F.FEATS).filter(k => F.FEATS[k].cat === 'origin').map(k => ({ name: k, text: F.FEATS[k].text }))); }
+      // a feature (or the option picked for it) that asks which spell(s): Mystic Insights, Spell Surge
+      const opt = (f.choices || []).find(o => o.name === picks[f.name]);
+      [].concat(f.spellPick || [], (opt && opt.spellPick) || []).filter(x => (x.from || 1) <= L).forEach((x, i) => add(`${f.name}: spells${i ? ' ' + (i + 1) : ''}`, x.count, spellsFor(x)));
       const m = (f.fx || []).find(x => x.type === 'mastery');
       if (m) add('Weapon Mastery', n(m.value), Object.keys(F.WEAPONS).filter(k => F.WEAPONS[k].mastery && (!/melee/.test(f.text) || F.WEAPONS[k].range === 'melee')).map(k => ({ name: k, label: `${k} (${F.WEAPONS[k].mastery})` })));
       return out;
-    });
+    }).concat(featsOfBuild(b).flatMap(name => {   // a feat that asks which spell(s): Fey-Touched, Shadow-Touched, Artificer Initiate
+      const d = F.FEATS[name] || {}; return [].concat(d.spellPick || []).filter(x => (x.from || 1) <= L).map((x, i) => ({ name, source: 'Feat', key: `${name}: spells${i ? ' ' + (i + 1) : ''}`, count: x.count, options: spellsFor(x) })).filter(m => m.options.length).map(m => Object.assign(m, { count: Math.min(m.count, m.options.length) }));
+    }));
   }
   const pointBuyCost = base => T.ABILS.reduce((n, a) => n + (PB_COST[base[a]] === undefined ? 99 : PB_COST[base[a]]), 0);
   const suggestScores = cls => Object.fromEntries((PRIORITY[cls] || T.ABILS).map((a, i) => [a, ARRAY[i]]));
@@ -163,6 +191,7 @@
     if (b.bgFeat || bg.feat) feat(b.bgFeat || bg.feat, `Origin feat from the ${b.bg} background.`);
     (b.feats || []).forEach(n => feat(n, 'Feat taken in place of an Ability Score Improvement.'));
     if (b.originFeat) feat(b.originFeat, 'Origin feat from Human (Versatile).');
+    [].concat(picks['Lessons of the First Ones'] || []).forEach(n => feat(n, 'Origin feat from Lessons of the First Ones.'));
     (prev ? prev.trackers : []).filter(t => t.custom).forEach(t => trackers.push(t));
 
     const skills = {}, expertise = Object.assign({}, prev && prev.expertise), ends = e => multi.filter(m => m.key.endsWith(e)).flatMap(mine);
@@ -225,6 +254,10 @@
     Object.keys(T.HOOK_RIDERS).filter(h => p.hooks[h]).forEach(h => { const r = T.HOOK_RIDERS[h]; const e = p.hooks[h], dice = o => String(F.dice(o.dice, e.ctx || p.ctx));
       out.push(Object.assign({ limit: 'turn', appliesTo: 'any' }, r, { name: e.choice ? e.choice.name : e.name, ask: String((e.choice || e.def).text || '').replace(/ ?(Applied|Used) automatically[^.]*\./, ''),
         options: r.options.map(o => Object.assign({}, o, o.dice ? { label: `${o.label} +${dice(o)}`.trim(), dice: dice(o) } : {})) })); });
+    // Cunning Strike: trade Sneak Attack dice for an effect (two at Rogue 11), DC 8 + DEX + PB
+    if (p.hooks.cunningStrike) { const dc = 8 + p.pb + p.mods.dex, rl = p.classLevel ? p.classLevel('Rogue') : L;
+      out.push({ name: 'Cunning Strike', appliesTo: 'any', limit: 'none', multi: rl >= 11 ? 2 : 1, ask: `With Sneak Attack only: each effect costs Sneak Attack dice. Save DC ${dc}.${rl >= 11 ? ' Up to two effects.' : ''}`,
+        options: F.cunningOptions(p).map(o => ({ label: `${o.name} (-${o.cost}d6)`, sneakCost: o.cost, note: `${o.text} DC ${dc}.` })) }); }
     p.riders.forEach(({ e, r, name, option }) => {
       const ctx = e.ctx || p.ctx, dice = r.dice ? String(F.dice(r.dice, ctx)) : '', type = r.type && r.type !== 'weapon' ? ' ' + r.type : '';
       const dc = r.save && 8 + p.pb + (r.save.dc === 'spell' ? p.mods[(casterOf(b.cls, b.sub) || {}).ability] || 0 : Math.max(...String(r.save.dc).split('|').map(a => p.mods[a] || 0)));
@@ -257,14 +290,27 @@
     }));
     c.spellSlots = slotsFor(K.caster, L, c); c.spellAbility = K.caster ? K.caster.ability : '';
   }
+  // Wild Shape: the highest CR of beast form at this Druid level (Circle of the Moon: a third of the level, at least 1).
+  const wildShapeCR = (L, moon) => moon ? Math.max(1, Math.floor(L / 3)) : L >= 8 ? 1 : L >= 4 ? 0.5 : 0.25;
+  // A Wild Shape form on a druid's sheet (2024): the beast's body (STR, DEX, CON, AC, Speed, attacks, senses), your own
+  // mind (INT, WIS, CHA, skill and save proficiencies, HP), and Temporary HP equal to your Druid level.
+  function wildShape(key, druid) {
+    const L = clampL(druid.level), f = sidekick(key, { any: true, cls: 'Wild Shape', level: 1, name: `${druid.name || 'Druid'} (${(E.MONSTERS[key] || {}).name || 'form'})` }); if (!f) return null;
+    ['int', 'wis', 'cha'].forEach(a => { f.stats[a] = druid.stats[a]; });
+    Object.assign(f, { level: String(L), hp: druid.hp, maxHp: druid.maxHp, tempHp: String(Math.max(+druid.tempHp || 0, L)), saves: Object.assign({}, f.saves, druid.saves),
+      skills: Object.assign({}, f.skills, druid.skills), expertise: Object.assign({}, druid.expertise), conditions: Object.assign({}, druid.conditions), form: { of: druid.name || 'Druid' } });
+    f.trackers = f.trackers.concat((druid.trackers || []).filter(t => +t.max > 0));   // your uses stay yours (the same objects: spending one in form spends it)
+    return f;
+  }
   const crNum = cr => { const m = /^(\d+)\/(\d+)$/.exec(String(cr)); return m ? m[1] / m[2] : +cr; };
   const speaks = M => { const l = String(M.languages || '').trim(); return !!l && !/^(none|—|-)$/i.test(l) && !/can.?t speak|cannot speak/i.test(l); };
   const sidekickCreatures = cls => Object.entries(E.MONSTERS).map(([key, M]) => Object.assign({ key }, M))
     .filter(M => crNum(M.cr) <= 0.5 && (/Warrior/.test(cls) || speaks(M))).sort((a, b) => crNum(b.cr) - crNum(a.cr) || a.name.localeCompare(b.name));
 
   // o: { cls, level, name }. Stat block at level 1; each level after adds the Hit Die's average + CON.
+  // o.any: any creature, at its stat block (a familiar, a Primal Companion, a summon, a Wild Shape form): no CR limit, no class.
   function sidekick(key, o) {
-    const M = E.MONSTERS[key]; if (!M || crNum(M.cr) > 0.5) return null;
+    const M = E.MONSTERS[key]; if (!M || (!o.any && crNum(M.cr) > 0.5)) return null;
     const L = clampL(o.level), ab = Object.assign({ str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, M.abilities), md = a => T.mod(ab[a]), pb0 = M.pb || 2;
     const hd = /^(\d+)d(\d+)/.exec(String(M.hpDice || '')) || [0, 1, 8];
     const skills = {}, expertise = {};
@@ -287,8 +333,8 @@
       hp: String(hp), maxHp: String(hp), tempHp: '0', weapons, spells: [], inventory: [], currency: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 },
       trackers: [].concat(M.traits || [], (M.actions || []).filter(a => a.toHit == null), M.bonusActions || [], M.reactions || []).map(feature),
       spellSlots: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => [n, { max: 0, used: 0 }])), spellAbility: '',
-      notes: [`Sidekick: ${o.cls}, built on the ${M.name} stat block (${M.size} ${M.type}, CR ${M.cr}).`, M.languages && `Languages: ${M.languages}.`, M.gear && `Gear: ${M.gear}.`,
-        line([].concat(M.resist || []).map(x => ({ name: 'Resist', text: x })), ''), !(CLASSES[o.cls] || {}).sidekick && 'Add the sidekick class features for its level under Edit (Uses) or here.'].filter(Boolean).join('\n'),
+      notes: [o.any ? `${o.cls}: the ${M.name} stat block (${M.size} ${M.type}, CR ${M.cr}).` : `Sidekick: ${o.cls}, built on the ${M.name} stat block (${M.size} ${M.type}, CR ${M.cr}).`, M.languages && `Languages: ${M.languages}.`, M.gear && `Gear: ${M.gear}.`,
+        line([].concat(M.resist || []).map(x => ({ name: 'Resist', text: x })), ''), !o.any && !(CLASSES[o.cls] || {}).sidekick && 'Add the sidekick class features for its level under Edit (Uses) or here.'].filter(Boolean).join('\n'),
       deathSaves: { successes: 0, failures: 0 }, conditions: {}, choices: Object.assign({}, o.picks),
     };
     sidekickClassBits(sheet); return sheet;
@@ -299,6 +345,6 @@
     c.maxHp = String(Math.max(1, +c.maxHp + d * per)); c.hp = String(Math.max(0, Math.min(+c.maxHp, +c.hp + d * per))); c.level = String(clampL(L)); sidekickClassBits(c);
   }
 
-  root.Build = { ARRAY, PB_COST, PB_BUDGET, PRIORITY, kitsOf, STAPLES, sidekickClasses, spellRows, asiCount, casterOf, maxSpellLevel, cantripCount, preparedCount, spellList, multiOf,
+  root.Build = { wildShape, wildShapeCR, crNum, SCHOOLS, schoolList, ARRAY, PB_COST, PB_BUDGET, PRIORITY, kitsOf, STAPLES, sidekickClasses, spellRows, asiCount, casterOf, maxSpellLevel, cantripCount, preparedCount, spellList, multiOf,
     alwaysPrepared, featuresOf, choicesOf, pointBuyCost, suggestScores, finalScores, derive, ridersFor, sidekickCreatures, sidekickChoices, sidekick, sidekickLevel };
 })(typeof window !== 'undefined' ? window : globalThis);
