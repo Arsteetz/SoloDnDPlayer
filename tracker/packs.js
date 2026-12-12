@@ -10,17 +10,18 @@
   const db = () => new Promise((ok, no) => { const r = indexedDB.open('trackerPacks', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
   const kv = (mode, fn) => db().then(d => new Promise((ok, no) => { const t = d.transaction('kv', mode), q = fn(t.objectStore('kv')); t.oncomplete = () => ok(q.result); t.onerror = () => no(t.error); }));
 
-  // A pack file is a script that calls SRDEngine.content.register (or a JSON pack). One broken pack doesn't stop the rest.
-  function run(f) {
-    const before = new Set(C.packs().map(p => p.id));
+  // A pack file is a .json pack, or a script that calls SRDEngine.content.register. Every file is read into its packs first,
+  // then they load in whatever order works (C.registerAll): no load-order file. One broken file doesn't stop the rest.
+  function read(f) {
+    const got = [];
     try {
       const j = /\.json$/i.test(f.name) ? JSON.parse(f.text) : null;
-      // an older bundle's last file: which classes' lists existing spells are on (a pack's own spellClasses section now does this)
-      if (j && j.spellClasses && !j.id) Object.entries(j.spellClasses).forEach(([k, v]) => { const sp = window.SRDEngine.SPELLS[k]; if (sp && Array.isArray(v)) sp.classes = v.map(String); });
-      else if (j) { const bad = C.register(j).problems.find(p => p.type === 'pack' && p.level === 'error'); if (bad) throw new Error(bad.message); }
-      else (0, eval)(f.text);   // the user's own pack file, picked by them on this device
+      if (j && j.spellClasses && !j.id) got.patch = j.spellClasses;   // an older bundle's last file: which classes' lists existing spells are on
+      else if (j) got.push(j);
+      else { const reg = C.register; C.register = p => { got.push(p); return { id: p && p.id, counts: {}, problems: [] }; };
+        try { (0, eval)(f.text); } finally { C.register = reg; } }   // the user's own pack file, picked by them on this device
     } catch (e) { failed.push(`${f.name}: ${e.message}`); }
-    made[f.name] = C.packs().filter(p => !before.has(p.id));
+    return got;
   }
   // One row per source (book) in the bundle; the spell-list patch is not a source and always loads.
   const isSource = f => !/(^|\/)spell-classes\.json$/.test(f.name);
@@ -30,14 +31,15 @@
     const m = f.text.match(/\bid:\s*(['"])[^'"]+\1,\s*name:\s*(['"`])((?:(?!\2).)+)\2/);   // a .js pack that is turned off was never run: read its name from the source
     return m ? m[3] : f.name;
   }
-  // Order: as modules/packs.js lists them when that file was picked too (some packs build on earlier ones), else as given.
-  function sort(list) {
-    const idx = list.find(f => /(^|\/)packs\.js$/.test(f.name));
-    const order = idx ? [...idx.text.matchAll(/'([^']+(?:pack\.js|\.json))'/g)].map(m => m[1]) : [];   // .json too: tools/split-bundle.js
-    const rank = f => { const i = order.findIndex(o => f.name.endsWith(o)); return i < 0 ? order.length : i; };
-    return list.filter(f => f !== idx && !/\.test\.js$/.test(f.name) && /(pack\.js|\.json)$/i.test(f.name)).sort((a, b) => rank(a) - rank(b));   // stable: a bundle keeps its own order
+  const sort = list => list.filter(f => !/\.test\.js$/.test(f.name) && /(pack\.js|\.json)$/i.test(f.name));   // a packs.js load-order file from an older folder is not a pack: left out
+  function apply(list) {
+    files = list; failed = [];
+    const got = files.filter(f => !off.has(f.name)).map(f => [f, read(f)]);
+    C.registerAll(got.flatMap(([, ps]) => ps));
+    got.forEach(([f, ps]) => { const ids = ps.map(p => p && p.id); made[f.name] = C.packs().filter(p => ids.includes(p.id)); const bad = C.problems().find(x => ids.includes(x.pack) && x.type === 'pack' && x.level === 'error'); if (bad) failed.push(`${f.name}: ${bad.message}`); });
+    got.forEach(([, ps]) => Object.entries(ps.patch || {}).forEach(([k, v]) => { const sp = window.SRDEngine.SPELLS[k]; if (sp && Array.isArray(v)) sp.classes = v.map(String); }));
+    if (window.TrackerApp) window.TrackerApp.render();
   }
-  function apply(list) { files = list; failed = []; files.filter(f => !off.has(f.name)).forEach(run); if (window.TrackerApp) window.TrackerApp.render(); }
 
   async function add(fileList) {
     const picked = await Promise.all([...fileList].map(async f => ({ name: f.webkitRelativePath || f.name, text: await f.text() })));
@@ -62,7 +64,7 @@
       <p class="small muted">The site ships with the free SRD rules only. Packs you made from books you own stay on your device: load them here and they are kept in this browser, not uploaded anywhere. Only load pack files you trust, because a pack is a script.</p>
       <label class="button">Pick the packs folder (computer)<input type="file" id="pkDir" webkitdirectory multiple hidden></label>
       <label class="button">Pick pack files or a bundle<input type="file" id="pkFiles" accept=".js,.json" multiple hidden></label>
-      <p class="small muted">On a computer, pick your <b>modules</b> folder, then tap Save bundle and send that one file to your phone. On the phone, pick the bundle.</p>
+      <p class="small muted">Each source is one file. To add one, put its file in your packs folder and pick the folder again (or pick the files): nothing else to edit, and the order doesn't matter. For a phone, tap Save bundle on a computer and pick that one file on the phone.</p>
       ${srcs.length ? `<h3>Sources (${srcs.filter(f => !off.has(f.name)).length} of ${srcs.length} on)</h3>
         <p class="small muted">Untick a book to leave it out of the creator and the lists. Heroes already made keep their sheets.</p>
         <div class="row gap"><button class="ghost" data-pk="all">All on</button><button class="ghost" data-pk="none">All off</button></div>

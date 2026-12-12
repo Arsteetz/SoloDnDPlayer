@@ -80,6 +80,15 @@ assert.equal(B.kindOf(B.sidekick('wolf', { any: true, cls: 'Companion', level: 1
   assert.equal(T.attackBonus(sp, sp.weapons[0]), v.ATK, 'the summoner\'s spell attack bonus'); assert.equal(T.damageParts(sp, sp.weapons[0], [])[0].dice, '2d6+8');
   assert.equal(E.MONSTERS['test-spirit'].ac, 11, 'the pack entry is left alone'); assert.ok(!B.sidekickCreatures('Anyone').some(m => m.key === 'test-spirit'), 'not offered as a sidekick');
   C.unregister('test-summon'); assert.ok(!E.SUMMONS['Find Steed']); }
+// Packs load in any order: the one that builds on another waits for it (no load-order file).
+{ const C = globalThis.SRDEngine.content, feat = { cat: 'origin', text: 'x' };
+  const sub = { id: 'order-sub', name: 'Order sub', version: 1, subclasses: { 'Way of Order': { cls: 'Orderly', features: [{ name: 'A', level: 3, text: 'x', hook: 'orderMech' }] } }, backgrounds: { 'Clerk': { abilities: ['str', 'dex', 'con'], skills: ['history', 'insight'], feat: 'Filing' } } };
+  const base = { id: 'order-base', name: 'Order base', version: 1, classes: { 'Orderly': { hitDie: 8, saves: ['str', 'con'], caster: null, features: [] } }, feats: { 'Filing': feat }, mechanics: { orderMech: { onTurnStart: [{ say: 'x' }] } } };
+  const lost = { id: 'order-lost', name: 'Order lost', version: 1, subclasses: { 'Way of Nothing': { cls: 'No Such Class', features: [] } }, feats: { 'Kept': feat } };
+  C.registerAll([lost, sub, base]);
+  assert.deepEqual(C.problems('order-sub'), [], 'loaded after the pack it builds on'); assert.ok(F.SUBCLASSES['Way of Order'] && F.FEATS['Kept'], 'and a pack missing its class still loads the rest');
+  assert.equal(C.problems('order-lost').filter(x => x.level === 'error').length, 1);
+  ['order-sub', 'order-base', 'order-lost'].forEach(C.unregister); }
 globalThis.SRDEngine.content.unregister('test-rule');
 console.log('build tests passed');
 

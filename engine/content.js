@@ -31,7 +31,7 @@
 //
 // Features (in feats, classes, subclasses, species) use the format described
 // at the top of engine/features.js: uses/recharge/act/fx/toggle/use/hook/choices.
-// Drop-in loading: list pack files in modules/packs.js (see that file).
+// Loading: the site's own SRD pack is a script tag in index.html; your packs are picked in the app (tracker/packs.js), in any order.
 // =====================================================================
 (function (root) {
   const E = root.SRDEngine = root.SRDEngine || {};
@@ -591,6 +591,16 @@
     if (root.FX && root.FX.invalidate) root.FX.invalidate();
     return { id: pack.id, counts, problems };
   }
+  // Loads several packs whatever order they come in: a pack that builds on another (a subclass for its class, a background's
+  // feat, a spell list, a mechanic a feature names) waits until what it needs is loaded. No load-order file is needed.
+  const waitsOn = p => /isn't loaded|no spell "|has no code|isn't a hook with code/.test(p.message);
+  function registerAll(list, meta) {
+    let left = list.slice();
+    while (left.length) {
+      const ready = left.filter(p => !validate(p).some(waitsOn)), go = ready.length ? ready : left;   // nothing ready: load the rest as they are, with their problems reported
+      go.forEach(p => register(p, meta)); left = left.filter(p => !go.includes(p));
+    }
+  }
   function record(pack, problems, counts, meta) {
     const id = (pack && pack.id) || '(no id)';
     for (let i = allProblems.length - 1; i >= 0; i--) if (allProblems[i].pack === id) allProblems.splice(i, 1);
@@ -688,7 +698,7 @@
     try { root.localStorage.setItem(ON_KEY, JSON.stringify(on)); } catch (e) {}
   }
   const listedFiles = [];
-  // Pack files listed in modules/packs.js: written as <script> tags while the page loads, in order.
+  // Pack files written as <script> tags while the page loads, in order (the desktop app's own list).
   function load(paths) {
     if (typeof document === 'undefined' || document.readyState !== 'loading') return false;
     [].concat(paths || []).forEach(p => { if (!listedFiles.includes(clean(p))) listedFiles.push(clean(p)); });
@@ -699,7 +709,7 @@
 
   Object.assign(C, {
     VERSION: '1.0.0', FX_TYPES, HOOKS, ITEM_MODS, ITEM_TYPES, RECHARGE, ACTS, FEAT_CATS, TYPES: ORDER.slice(),
-    summoned, register, validate, unregister, importJSON, removeImported, load, section,
+    summoned, register, registerAll, validate, unregister, importJSON, removeImported, load, section,
     missing: p => missingFiles.push(p),
     isPrivate, enabled, setEnabled,
     listed: () => listedFiles.concat(listedFiles.includes('solo/tables-private.js') ? [] : ['solo/tables-private.js']).map(p => ({ path: p, private: isPrivate(p), on: enabled(p) })),
@@ -709,7 +719,6 @@
     summary: () => packs.map(p => `${p.name}: ${Object.entries(p.counts).map(([k, n]) => `${n} ${k}`).join(', ') || 'nothing loaded'}${p.problems ? ` (${p.problems} problem${p.problems > 1 ? 's' : ''})` : ''}`).join('; ')
   });
 
-  // JSON packs you imported before, then the pack files listed in modules/packs.js
+  // JSON packs you imported before
   if (root.localStorage && F()) stored().forEach(p => { try { register(p, { from: 'imported', keep: true }); } catch (e) { /* reported */ } });
-  if (typeof document !== 'undefined' && document.readyState === 'loading') document.write('<script src="modules/packs.js" onerror="this.remove()"><\/script>');
 })(typeof window !== 'undefined' ? window : globalThis);
