@@ -85,7 +85,8 @@ console.log('build tests passed');
 
 // A content pack (engine/content.js) feeds the same tables the creator reads: a sidekick class brings features and slots.
 globalThis.SRDEngine.content.register({ id: 'test', name: 'Test pack', version: 1,
-  feats: { 'Hardy': { cat: 'origin', text: 'More Hit Points.', fx: [{ type: 'hp', value: '2*level' }] } },
+  feats: { 'Hardy': { cat: 'origin', text: 'More Hit Points.', fx: [{ type: 'hp', value: '2*level' }] },
+    'Plated': { cat: 'general', level: 4, prereq: { armor: 'heavy' }, text: 'Needs Heavy armor training.' } },
   backgrounds: { 'Tester': { abilities: ['str', 'dex', 'con'], skills: ['athletics', 'stealth'], feat: 'Hardy', tool: 'Dice' } },
   classes: { 'Helper': { sidekick: true, hitDie: 8, saves: [], caster: { type: 'half', ability: 'wis', slots: Array.from({ length: 20 }, (_, i) => [i < 2 ? 2 : 3]) }, skillChoices: { count: 1, options: ['insight'] },
     features: [{ name: 'Helping Hand', level: 1, uses: 2, recharge: 'short', text: 'Help as a Bonus Action.' }, { name: 'Later', level: 9, text: 'Not yet.' }] } } });
@@ -93,6 +94,8 @@ assert.deepEqual(B.sidekickClasses(), ['Helper']);
 const h = B.sidekick('guard', { cls: 'Helper', level: 3 });
 assert.equal(h.trackers.find(t => t.name === 'Helping Hand').max, 2); assert.ok(!h.trackers.some(t => t.name === 'Later')); assert.equal(h.spellSlots[1].max, 3); assert.equal(h.spellAbility, 'wis');
 const hardy = B.derive({ ...fighter, bg: 'Tester', bgKit: 'A' });
+// prereq.armor: the training must come first (a Fighter has Heavy armor training, a Wizard none)
+assert.ok(F.featOptions(B.derive(fighter), 5).some(f => f.name === 'Plated')); assert.ok(!F.featOptions(B.derive({ ...fighter, cls: 'Wizard', sub: '' }), 5).some(f => f.name === 'Plated'));
 assert.equal(hardy.maxHp, '59', 'pack feat with an hp effect: +2 per level'); assert.ok(hardy.skills.stealth); assert.equal(hardy.currency.gp, 54, 'a background without a kit gives 50 GP');
 // A pack subclass: a one-third caster with its own always-prepared spells, and maneuvers to pick.
 globalThis.SRDEngine.content.register({ id: 'test3', name: 'Test 3', version: 1, subclasses: { 'Spell Blade': { cls: 'Fighter', caster: { type: 'third', ability: 'int' }, features: [

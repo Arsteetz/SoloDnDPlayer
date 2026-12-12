@@ -320,8 +320,9 @@
           if (!isObj(a) || !(a.any || (Array.isArray(a.options) && a.options.length && a.options.every(x => ABILS.includes(x))))) rep.error('feat: asi needs any: true or options: [abilities]');
           else if (!(Number.isInteger(a.amount || 1) && (a.max === undefined || Number.isInteger(a.max)))) rep.error('feat: asi amount/max must be whole numbers');
         }
-        if (d.prereq !== undefined && !isObj(d.prereq)) rep.error("feat: prereq must be an object ({ any: { str: 13 } }, { caster: true }, { species: 'Dwarf' }, { feat: 'Strike of the Giants' })");
+        if (d.prereq !== undefined && !isObj(d.prereq)) rep.error("feat: prereq must be an object ({ any: { str: 13 } }, { caster: true }, { species: 'Dwarf' }, { feat: 'Strike of the Giants' }, { armor: 'medium' })");
         if (d.prereq && d.prereq.any && !Object.entries(d.prereq.any).every(([k, v]) => ABILS.includes(k) && Number.isInteger(v))) rep.error('feat: prereq.any must map abilities to scores');
+        if (d.prereq && d.prereq.armor !== undefined && !['light', 'medium', 'heavy', 'shield'].includes(d.prereq.armor)) rep.error('feat: prereq.armor must be light, medium, heavy or shield (the training needed)');
         ['species', 'feat'].forEach(k => { const v = d.prereq && d.prereq[k]; if (v !== undefined && !(typeof v === 'string' ? v.trim() : Array.isArray(v) && v.length && v.every(x => typeof x === 'string' && x.trim()))) rep.error(`feat: prereq.${k} must be a name or a list of names (any one of them)`); });
         if (F().FEATS[name] && !F().FEATS[name].pack) rep.error(`feat: "${name}" is an SRD feat; a pack can't replace it`);
       },
