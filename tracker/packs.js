@@ -33,7 +33,7 @@
   // Order: as modules/packs.js lists them when that file was picked too (some packs build on earlier ones), else as given.
   function sort(list) {
     const idx = list.find(f => /(^|\/)packs\.js$/.test(f.name));
-    const order = idx ? [...idx.text.matchAll(/'([^']+pack\.js)'/g)].map(m => m[1]) : [];
+    const order = idx ? [...idx.text.matchAll(/'([^']+(?:pack\.js|\.json))'/g)].map(m => m[1]) : [];   // .json too: tools/split-bundle.js
     const rank = f => { const i = order.findIndex(o => f.name.endsWith(o)); return i < 0 ? order.length : i; };
     return list.filter(f => f !== idx && !/\.test\.js$/.test(f.name) && /(pack\.js|\.json)$/i.test(f.name)).sort((a, b) => rank(a) - rank(b));   // stable: a bundle keeps its own order
   }
