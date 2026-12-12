@@ -203,6 +203,8 @@
     if (o.alt && alt.length) out = alt.concat(base.slice(1));
     return out.concat(dm.filter(d => d.if && !d.alt && (o.extra || []).includes(d.i)));
   }
+  const hits = a => !!a && (a.toHit != null || !!a.save || !!(a.damage && a.damage.length));
+  const reEsc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
   // A Multiattack as a list of action indexes, in order ("one Claws attack and one Tail attack" -> [Claws, Tail]); -1 = any attack.
   // Only the first option counts ("..., or it makes two Hurl Flame attacks" is offered as a swap in the dialog).
@@ -212,11 +214,14 @@
     const plan = [], names = acts.map((a, i) => [a.name, i]).filter(([n]) => n !== 'Multiattack').sort((x, y) => y[0].length - x[0].length);
     let rest = main;
     for (const [n, i] of names) {
-      const re = new RegExp(`\\b(one|two|three|four|five|six|\\d+|uses(?: either)?)\\s+(?:(?:of its|\\w+ )\\s*)?${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi');
-      rest = rest.replace(re, (all, k, at) => { const c = NUM[k.toLowerCase()] || +k || 1; for (let j = 0; j < c; j++) plan.push([at, i]); return ' '.repeat(all.length); });
+      const re = new RegExp(`\\b(one|two|three|four|five|six|\\d+|uses(?: either)?)\\s+(?:(?:of its|\\w+ )\\s*)?${reEsc(n)}\\b`, 'gi');
+      rest = rest.replace(re, (all, k, at) => { const c = NUM[k.toLowerCase()] || +k || 1; for (let j = 0; j < c; j++) plan.push([at, i, /^uses/i.test(k)]); return ' '.repeat(all.length); });
     }
+    // "N attacks, using A or B" (or "N other attacks") left after the named ones: that many free picks (-1), less the named attacks it counts (not a "uses X")
+    const g = /\b(one|two|three|four|five|six|\d+) (other )?attacks\b/i.exec(rest), n = g ? NUM[g[1].toLowerCase()] || +g[1] : 0;
+    const k = g ? (g[2] ? n : n - plan.filter(x => !x[2]).length) : plan.length ? 0 : ma.count || 0;
+    for (let j = 0; j < k; j++) plan.push([g ? g.index : 0, -1]);
     plan.sort((x, y) => x[0] - y[0]).splice(0, plan.length, ...plan.map(x => x[1]));
-    if (!plan.length) { const k = (/(one|two|three|four|five|six|\d+) attacks/i.exec(main) || [])[1]; const c = (k && (NUM[k.toLowerCase()] || +k)) || ma.count || 0; for (let j = 0; j < c; j++) plan.push(-1); }
     return plan;
   }
   // How many uses a limited entry has, and when they come back: { n, per: 'day'|'rest'|'recharge', min }.
@@ -226,14 +231,48 @@
     const d = a.perDay || +((/(\d+)\/Day/i.exec(a.tag || '') || [])[1]); return d ? { n: d, per: 'day' } : null;
   }
   const legendaryCost = a => +((/Costs (\d+) Actions/i.exec(`${a.name} ${a.text}`) || [])[1]) || 1;
-  // "1/Day Each: Fireball, Fly" groups in a Spellcasting text: [{ label, n, spells }].
+  // "1/Day Each: Fireball, Fly" groups in a Spellcasting text: [{ label, n, spells }]. Commas inside parentheses stay in the spell
+  // ("Shapechange (Beast or Humanoid form only, ...)"); the list ends at its sentence (a note or a merged action may follow).
   function castGroups(text) {
-    const out = []; String(text || '').replace(/(At Will|(\d+)\/Day(?: Each)?):\s*([^]*?)(?=\s*(?:At Will|\d+\/Day)|$)/gi, (m, label, n, list) => { out.push({ label, n: +n || 0, spells: list.replace(/\.$/, '').split(/,\s*/).filter(Boolean) }); return m; });
+    const out = []; String(text || '').replace(/(At Will|(\d+)\/Day(?: Each)?):\s*([^]*?)(?=\s*(?:At Will|\d+\/Day)|$)/gi, (m, label, n, list) => {
+      out.push({ label, n: +n || 0, spells: list.split(/\.\s+(?=[A-Z(])(?![^()]*\))/)[0].split(/,(?![^()]*\))/).map(x => x.trim().replace(/[.;]+$/, '')).filter(Boolean) }); return m; });
     return out;
+  }
+  // A monster's Proficiency Bonus: its stat block's, else from its Challenge Rating.
+  const foePB = m => +m.pb || 2 + Math.floor((Math.max(1, String(m.cr).includes('/') ? 0 : +m.cr || 0) - 1) / 4);
+  // A monster's spell save DC and spell attack: from its Spellcasting text, else 8 + PB + the ability the text names (to hit: DC - 8).
+  function foeCasting(m, a) {
+    const t = String((a && a.text) || ''), ab = /\b(Intelligence|Wisdom|Charisma)\b/.exec(t), k = ab ? ab[1].slice(0, 3).toLowerCase() : 'cha';
+    const dc = +((/spell save DC (\d+)/i.exec(t) || /\bDC (\d+)/.exec(t) || [])[1]) || 8 + foePB(m) + mod((m.abilities || {})[k]), hit = (/([+-]\d+) to hit/i.exec(t) || [])[1];
+    return { dc, hit: hit != null ? +hit : dc - 8 };
+  }
+  // "Shatter (level 3 version)", "(6th-level version)", "as a 5th-level spell": the slot level it is cast at, or 0.
+  const castLevel = s => +(/level (\d) version|(\d)(?:st|nd|rd|th)[- ]level|at (\d)(?:st|nd|rd|th) level/i.exec(s || '') || []).slice(1).find(Boolean) || 0;
+  // What a non-attack entry points to ("makes one Rend attack", "uses Spellcasting to cast Fear", "makes one weapon attack"):
+  // { spell } a spell it casts, { i } an action of the same creature (-1: any of its attacks), or null.
+  function foeRef(m, a) {
+    const t = String((a && a.text) || ''), acts = m.actions || [];
+    const sp = /\b(?:to cast|casts?) (?:the )?([A-Z][\w'’/-]*(?: (?:of|the|to|from|[A-Z][\w'’/-]*))*(?: \([^)]*\))?)/.exec(t);
+    if (sp) return { spell: sp[1].replace(/ (?:of|the|to|from)$/, '') };
+    const named = acts.map((x, i) => [x.name, i]).filter(([n, i]) => n !== 'Multiattack' && hits(acts[i])).sort((x, y) => y[0].length - x[0].length)
+      .find(([n]) => new RegExp(`\\b(?:makes?|uses?)\\b[^.]*?\\b${reEsc(n)}\\b`, 'i').test(t));
+    if (named) return { i: named[1] };
+    return /\bmakes? (?:one|an?) (?:\w+ )?attack\b/i.test(t) && acts.some(hits) ? { i: -1 } : null;
+  }
+  // Traits that add damage to its hits (Sneak Attack, Martial Advantage, Dark Advantage...), offered as ticks on its attacks: [{ i, name, dice, type, once }].
+  const foeExtras = (m, a) => !a || a.toHit == null ? [] : ((m && m.traits) || []).map((t, i) => { const x = /\bextra \d+ \((\d+d\d+(?: ?[+-] ?\d+)?)\)(?: (\w+))? damage/i.exec(t.text || '');
+    return x && { i, name: t.name, dice: x[1].replace(/\s/g, ''), type: (x[2] || ((a.damage || [])[0] || {}).type || '').toLowerCase(), once: /once per turn|first time/i.test(t.text) }; }).filter(Boolean);
+  // A reaction that adds to its AC against a hit (Parry, Warp Reality, Shield): { name, n, melee } (melee: only against melee attacks).
+  function foeParry(m) {
+    for (const r of (m && m.reactions) || []) { const t = String(r.text || ''); if (/wearer|another creature/i.test(t)) continue;
+      const x = /adds (\d+) to its AC|\+(\d+) (?:bonus )?(?:to (?:its )?)?AC/i.exec(t) || (/\bcasts? Shield\b/i.test(t) && [0, 5]);
+      if (x) return { name: r.name, n: +(x[1] || x[2]), melee: /melee/i.test(t) && !/ranged/i.test(t) }; }
+    return null;
   }
 
   root.Tracker = { ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
-    adjustDamage, caresAbout, foeDamage, multiattack, foeLimit, legendaryCost, castGroups };
+    adjustDamage, caresAbout, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
+    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry };
 })(typeof window !== 'undefined' ? window : globalThis);

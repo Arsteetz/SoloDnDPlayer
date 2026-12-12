@@ -170,3 +170,27 @@ console.log('monster and sidekick audit tests passed');
   assert.equal(sp('Hold Person').condition, 'paralyzed'); assert.equal(sp('Banishment').condition, 'incapacitated'); assert.equal(sp('Chain Lightning').upcastTargets, 1);
 }
 console.log('spell and item audit tests passed');
+
+// ---- Monsters and companions fixes: a companion's own PB, Goat, Wild Shape (beast PB, Circle Forms, formCast, class features), sidekick class riders ----
+{
+  const M = globalThis.SRDEngine.MONSTERS, key = n => Object.keys(M).find(k => M[k].name === n);
+  const ab = B.sidekick('aboleth', { any: true, cls: 'Companion', level: 1 }), ten = ab.weapons.find(w => w.name === 'Tentacle');
+  assert.equal(T.attackBonus(ab, ten), M.aboleth.actions.find(a => a.name === 'Tentacle').toHit); assert.equal(+ab.hp, M.aboleth.hp);
+  assert.equal(B.sidekick('goat', { any: true, cls: 'Companion', level: 1 }).weapons[0].dmgDice, '1');
+  globalThis.SRDEngine.content.register({ id: 'test-moon', name: 'Test Moon', version: 1, subclasses: { 'Test Circle': { cls: 'Druid', features: [{ name: 'Circle Forms', level: 3, text: 'Forms.' },
+    { name: 'Test Circle Spells', level: 3, formCast: true, spells: { 3: ['Cure Wounds'] }, text: 'Castable in a form.' }] } } });
+  const dru = B.derive({ species: 'Human', cls: 'Druid', sub: 'Test Circle', level: 9, bg: 'Sage', base: B.suggestScores('Druid'), kit: 0, picks: {}, cantrips: [], spells: ['Moonbeam'] });
+  const bb = key('Brown Bear'), f = B.wildShape(bb, dru), pf = F.derive(f);
+  assert.equal(T.attackBonus(f, f.weapons.find(w => w.name === 'Bite')), M[bb].actions.find(a => a.name === 'Bite').toHit, "the beast's own PB");
+  assert.equal(+f.tempHp, 27); assert.equal(+f.ac, Math.max(M[bb].ac, 13 + pf.mods.wis)); assert.ok(pf.has('Circle Forms'));
+  assert.deepEqual(f.spells.map(x => x.name), ['Cure Wounds']); assert.equal(f.spellAbility, 'wis');
+  globalThis.SRDEngine.content.register({ id: 'test-sk', name: 'Test SK', version: 1, classes: { 'Test Expert': { sidekick: true, hitDie: 8, saves: [], caster: { type: 'full', ability: 'int' },
+    features: [{ name: 'Coordinated', level: 1, rider: { dice: '2d6', type: 'weapon', once: 'turn' }, text: 'Extra damage.' },
+      { name: 'Empowered', level: 1, text: 'Evocation with a slot.', fx: [{ type: 'dmgBonus', target: 'spell', school: 'Evocation', value: 3, slotOnly: true }] }] } } });
+  const sk = B.sidekick(key('Guard'), { cls: 'Test Expert', level: 2 });
+  assert.ok(sk.sidekick.riders.some(r => r.name === 'Coordinated' && r.options[0].dice === '2d6'));
+  const ps = F.derive(sk); assert.ok(ps.of('dmgBonus').some(x => x.slotOnly));
+  const S = globalThis.SRDEngine.SPELLS, sp = n => Object.values(S).find(x => x.name === n);
+  assert.equal(F.spellDamageBonusFor(ps, { level: 3, spell: sp('Fireball') }), 3); assert.equal(F.spellDamageBonusFor(ps, { level: 1, spell: sp('Inflict Wounds') }), 0);
+}
+console.log('monster and companion fix tests passed');
