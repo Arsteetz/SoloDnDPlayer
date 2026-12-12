@@ -71,3 +71,5 @@ dialog { background:var(--card); color:var(--text); border:1px solid var(--line)
 .order li.on { background:var(--line); font-weight:700; } .order li.down { opacity:.5; text-decoration:line-through; }
 .turnbar { margin-top:8px; } .turnbar .chip { text-transform:none; }
 #tab-solo .chip { text-transform:none; } .solo-last { margin:8px 0; padding:8px 10px; border-left:3px solid var(--accent); background:#2a303c; border-radius:6px; }
+/* Small phones (320px): card headers wrap instead of pushing buttons off screen; the HP box keeps room for a number. */
+.card > .row { flex-wrap:wrap; } #hpAmt { flex:1 1 5rem; min-width:5rem; }
