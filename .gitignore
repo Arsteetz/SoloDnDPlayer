@@ -1,3 +1,5 @@
 node_modules/
 *.bak
 .env*
+# Packs made from books: never commit (the repo and its Pages site are public)
+modules/private/

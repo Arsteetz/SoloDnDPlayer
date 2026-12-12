@@ -74,12 +74,14 @@
   const casterOf = cls => (CLASSES[cls] || {}).caster || null;
   function maxSpellLevel(cls, L) {
     const c = casterOf(cls); if (!c) return 0;
+    if (Array.isArray(c.slots)) return (c.slots[clampL(L) - 1] || []).length;   // a pack class's own slot table (sidekick Spellcaster)
     if (c.type === 'full') return Math.min(9, Math.ceil(L / 2));
     if (c.type === 'pact') return Math.min(5, Math.ceil(L / 2));
     return Math.min(5, Math.ceil(L / 4));   // half casters (2024: slots from level 1)
   }
-  const cantripCount = (cls, L) => { const t = CANTRIPS[cls]; return t ? t[0] + (L >= t[1] ? 1 : 0) + (L >= t[2] ? 1 : 0) : 0; };
-  const preparedCount = (cls, L) => (PREPARED[cls] || [])[clampL(L) - 1] || 0;
+  const cantripCount = (cls, L) => { const t = CANTRIPS[cls] || (CLASSES[cls] || {}).cantrips; return t ? t[0] + (L >= t[1] ? 1 : 0) + (L >= t[2] ? 1 : 0) : 0; };
+  const preparedCount = (cls, L) => (PREPARED[cls] || (CLASSES[cls] || {}).known || [])[clampL(L) - 1] || 0;
+  const kitsOf = cls => CLASS_KITS[cls] || (CLASSES[cls] || {}).kits || [];   // a content pack's class brings its own
   const alwaysPrepared = (sub, L) => Object.entries(SUBCLASS_SPELLS[sub] || {}).filter(([lv]) => +lv <= L).flatMap(([, s]) => s);
   const byLevel = (spec, L) => { if (spec === null || typeof spec !== 'object') return spec; let v; Object.keys(spec).map(Number).sort((a, b) => a - b).forEach(k => { if (L >= k) v = spec[k]; }); return v; };
 
@@ -107,24 +109,26 @@
     const L = clampL(b.level), cls = CLASSES[b.cls] || {}, sp = SPECIES[b.species] || {}, bg = BACKGROUNDS[b.bg] || {};
     const stats = finalScores(b), mods = Object.fromEntries(T.ABILS.map(a => [a, T.mod(stats[a])])), pb = Math.ceil(L / 4) + 1;
     const ctx = { level: L, pb, mods }, picks = b.picks || {};
-    let speed = parseInt(sp.speed, 10) || 30, senses = sp.senses || '';
+    let speed = parseInt(sp.speed, 10) || 30, senses = sp.senses || '', hpBonus = 0;
+    const fxHp = fx => (fx || []).forEach(x => { if (x.type === 'hp') hpBonus += F.scale(x.value, ctx) || 0; });   // Tough and the like
     const old = Object.fromEntries(((prev && prev.trackers) || []).map(t => [t.name, t]));
     const tracker = (name, o) => Object.assign({ id: (old[name] || {}).id || uid(), name, max: 0, used: Math.min((old[name] || {}).used || 0, o.max || 0), recharge: null, desc: '' }, o);
     const trackers = featuresOf(b).map(f => {
       const opts = f.choices || (f.style ? choicesOf(b).find(c => c.name === f.name).options : null);
       const pick = opts && opts.find(o => o.name === picks[f.name]);
       ((pick && pick.fx) || []).forEach(x => { if (x.type === 'speed') speed += x.value; if (x.type === 'sense') senses = x.value; });
+      fxHp(f.fx); fxHp(pick && pick.fx);
       const roll = byLevel(f.roll, L);
       return tracker(pick ? `${f.name}: ${pick.name}` : f.name, { max: f.uses ? F.scale(f.uses, ctx) : 0, recharge: byLevel(f.recharge, L) || null,
         desc: [f.text, pick && pick.text, roll && `Roll ${roll}.`].filter(Boolean).join(' '), source: f.source });
     });
-    const feat = (name, why) => { const d = F.FEATS[String(name).replace(/\s*\(.*\)$/, '')]; trackers.push(tracker(`Feat: ${name}`, { desc: [(d || {}).text, why].filter(Boolean).join(' '), source: why })); };
+    const feat = (name, why) => { const d = F.FEATS[String(name).replace(/\s*\(.*\)$/, '')]; fxHp((d || {}).fx); trackers.push(tracker(`Feat: ${name}`, { desc: [(d || {}).text, why].filter(Boolean).join(' '), source: why })); };
     if (bg.feat) feat(bg.feat, `Origin feat from the ${b.bg} background.`);
     if (b.originFeat) feat(b.originFeat, 'Origin feat from Human (Versatile).');
     (prev ? prev.trackers : []).filter(t => t.custom).forEach(t => trackers.push(t));
 
     const skills = {}; [].concat(bg.skills || [], b.skillsClass || [], b.skillsSpecies || []).forEach(s => { skills[s] = true; });
-    const kit = (CLASS_KITS[b.cls] || [])[b.kit || 0] || { items: [], gp: 0 };
+    const kit = kitsOf(b.cls)[b.kit || 0] || { items: [], gp: 0 };
     const bgKit = b.bgKit === 'gp' || !bg.kit ? { items: [], gp: 50 } : bg.kit;
     const items = prev ? null : kit.items.concat(bgKit.items);
     const inventory = prev ? prev.inventory : items.map(([qty, name]) => ({ id: uid(), name, qty }));
@@ -138,15 +142,9 @@
     if (armor && Object.values(picks).includes('Defense')) ac += 1;
 
     const hd = cls.hitDie || 8;
-    const maxHp = Math.max(L, hd + mods.con + (L - 1) * (hd / 2 + 1 + mods.con) + (sp.hpPerLevel || 0) * L);
-    const spellSlots = Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => [n, { max: 0, used: 0 }]));
-    const c = cls.caster;
-    if (c && c.type === 'pact') { const [n, lv] = PACT_SLOTS[L - 1]; spellSlots[lv].max = n; }
-    else if (c) (FULL_CASTER_SLOTS[(c.type === 'full' ? L : Math.ceil(L / 2)) - 1] || []).forEach((n, i) => { spellSlots[i + 1].max = n; });
-    if (prev) Object.keys(spellSlots).forEach(n => { spellSlots[n].used = Math.min((prev.spellSlots[n] || {}).used || 0, spellSlots[n].max); });
-    const names = [...new Set([].concat(b.cantrips || [], b.spells || [], alwaysPrepared(b.sub, L)))];
-    const spells = names.map(n => E.findSpell(n)).filter(Boolean).sort((x, y) => x.level - y.level || x.name.localeCompare(y.name))
-      .map(s => ({ id: uid(), name: s.name, level: String(s.level), damage: (s.damage || []).map(d => `${d.dice} ${d.type || ''}`.trim()).join(' + ') }));
+    const maxHp = Math.max(L, hd + mods.con + (L - 1) * (hd / 2 + 1 + mods.con) + (sp.hpPerLevel || 0) * L + hpBonus);
+    const c = cls.caster, spellSlots = slotsFor(c, L, prev);
+    const spells = spellRows([].concat(b.cantrips || [], b.spells || [], alwaysPrepared(b.sub, L)));
 
     const lost = prev ? Math.max(0, (+prev.maxHp || 0) - (+prev.hp || 0)) : 0;
     return Object.assign({}, prev || {}, {
@@ -159,6 +157,16 @@
       deathSaves: (prev && prev.deathSaves) || { successes: 0, failures: 0 }, conditions: (prev && prev.conditions) || {}, build: JSON.parse(JSON.stringify(b)),
     });
   }
+  function slotsFor(c, L, prev) {
+    const slots = Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => [n, { max: 0, used: 0 }]));
+    if (c && Array.isArray(c.slots)) (c.slots[L - 1] || []).forEach((n, i) => { slots[i + 1].max = n; });
+    else if (c && c.type === 'pact') { const [n, lv] = PACT_SLOTS[L - 1]; slots[lv].max = n; }
+    else if (c) (FULL_CASTER_SLOTS[(c.type === 'full' ? L : Math.ceil(L / 2)) - 1] || []).forEach((n, i) => { slots[i + 1].max = n; });
+    if (prev && prev.spellSlots) Object.keys(slots).forEach(n => { slots[n].used = Math.min((prev.spellSlots[n] || {}).used || 0, slots[n].max); });
+    return slots;
+  }
+  const spellRows = names => [...new Set(names)].map(n => E.findSpell(n)).filter(Boolean).sort((x, y) => x.level - y.level || x.name.localeCompare(y.name))
+    .map(s => ({ id: uid(), name: s.name, level: String(s.level), damage: (s.damage || []).map(d => `${d.dice} ${d.type || ''}`.trim()).join(' + ') }));
   let seq = 0; const uid = () => Date.now() * 1000 + (seq++ % 1000);
 
   function weapon(name, mods, cls) {
@@ -171,7 +179,20 @@
     .map(n => T.RIDER_PRESETS.find(p => p.name === n)).filter(Boolean);
 
   // ---------- Sidekicks: a creature of CR 1/2 or lower that takes levels ----------
-  const SIDEKICK_CLASSES = ['Warrior Sidekick', 'Expert Sidekick', 'Spellcaster Sidekick'];
+  // With a content pack that brings sidekick classes loaded, those (and their features) are used; otherwise plain labels.
+  const sidekickClasses = () => { const xs = Object.keys(CLASSES).filter(k => CLASSES[k].sidekick); return xs.length ? xs : ['Warrior Sidekick', 'Expert Sidekick', 'Spellcaster Sidekick']; };
+  // The sidekick class's features for the level, as sheet rows; options a feature offers are listed in its text.
+  function sidekickClassBits(c) {
+    const K = CLASSES[c.className], L = clampL(c.level); if (!K || !K.sidekick) return;
+    const ctx = { level: L, pb: Math.ceil(L / 4) + 1, mods: Object.fromEntries(T.ABILS.map(a => [a, T.mod(c.stats[a])])) };
+    const old = Object.fromEntries(c.trackers.map(t => [t.name, t]));
+    c.trackers = c.trackers.filter(t => t.source !== c.className).concat(F.classFeatures(c.className).filter(f => (f.level || 1) <= L).map(f => {
+      const max = f.uses ? F.scale(f.uses, ctx) : 0;
+      return { id: (old[f.name] || {}).id || uid(), name: f.name, max, used: Math.min((old[f.name] || {}).used || 0, max), recharge: byLevel(f.recharge, L) || null, source: c.className,
+        desc: [f.text, f.choices && `Options: ${f.choices.map(o => `${o.name} (${o.text || ''})`).join('; ')}`].filter(Boolean).join(' ') };
+    }));
+    c.spellSlots = slotsFor(K.caster, L, c); c.spellAbility = K.caster ? K.caster.ability : '';
+  }
   const crNum = cr => { const m = /^(\d+)\/(\d+)$/.exec(String(cr)); return m ? m[1] / m[2] : +cr; };
   const speaks = M => { const l = String(M.languages || '').trim(); return !!l && !/^(none|—|-)$/i.test(l) && !/can.?t speak|cannot speak/i.test(l); };
   const sidekickCreatures = cls => Object.entries(E.MONSTERS).map(([key, M]) => Object.assign({ key }, M))
@@ -195,7 +216,7 @@
     const line = (xs, label) => (xs || []).length ? `${label}: ${xs.map(x => `${x.name}. ${x.text || ''}`.trim()).join(' ')}` : '';
     const feature = x => ({ id: uid(), name: x.name, max: 0, used: 0, recharge: null, desc: x.text || '', source: M.name });
     const hp = M.hp + (L - 1) * Math.max(1, hd[2] / 2 + 1 + md('con'));
-    return {
+    const sheet = {
       version: 3, sidekick: { key, creature: M.name }, name: o.name || M.name, className: o.cls, subClass: '', race: M.name, bg: '', level: String(L),
       stats: ab, saves: Object.fromEntries(Object.keys(M.saves || {}).map(a => [a, true])), skills, expertise,
       ac: String(M.ac), speed: Object.entries(M.speed || {}).map(([k, v]) => k === 'walk' ? `${v}ft` : `${k} ${v}ft`).join(', '), senses: M.senses || '', hitDice: `d${hd[2]}`,
@@ -203,16 +224,17 @@
       trackers: [].concat(M.traits || [], (M.actions || []).filter(a => a.toHit == null), M.bonusActions || [], M.reactions || []).map(feature),
       spellSlots: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => [n, { max: 0, used: 0 }])), spellAbility: '',
       notes: [`Sidekick: ${o.cls}, built on the ${M.name} stat block (${M.size} ${M.type}, CR ${M.cr}).`, M.languages && `Languages: ${M.languages}.`, M.gear && `Gear: ${M.gear}.`,
-        line([].concat(M.resist || []).map(x => ({ name: 'Resist', text: x })), ''), 'Add the sidekick class features for its level under Edit (Uses) or here.'].filter(Boolean).join('\n'),
+        line([].concat(M.resist || []).map(x => ({ name: 'Resist', text: x })), ''), !(CLASSES[o.cls] || {}).sidekick && 'Add the sidekick class features for its level under Edit (Uses) or here.'].filter(Boolean).join('\n'),
       deathSaves: { successes: 0, failures: 0 }, conditions: {},
     };
+    sidekickClassBits(sheet); return sheet;
   }
   // A sidekick's level-up: more Hit Points only (its class features are typed in by hand).
   function sidekickLevel(c, L) {
     const d = clampL(L) - clampL(c.level), per = Math.max(1, (parseInt(String(c.hitDice).slice(1), 10) || 8) / 2 + 1 + T.mod(c.stats.con));
-    c.maxHp = String(Math.max(1, +c.maxHp + d * per)); c.hp = String(Math.max(0, Math.min(+c.maxHp, +c.hp + d * per))); c.level = String(clampL(L));
+    c.maxHp = String(Math.max(1, +c.maxHp + d * per)); c.hp = String(Math.max(0, Math.min(+c.maxHp, +c.hp + d * per))); c.level = String(clampL(L)); sidekickClassBits(c);
   }
 
-  root.Build = { ARRAY, PB_COST, PB_BUDGET, PRIORITY, CLASS_KITS, STAPLES, SIDEKICK_CLASSES, asiCount, casterOf, maxSpellLevel, cantripCount, preparedCount,
+  root.Build = { ARRAY, PB_COST, PB_BUDGET, PRIORITY, kitsOf, STAPLES, sidekickClasses, spellRows, asiCount, casterOf, maxSpellLevel, cantripCount, preparedCount,
     alwaysPrepared, featuresOf, choicesOf, pointBuyCost, suggestScores, finalScores, derive, ridersFor, sidekickCreatures, sidekick, sidekickLevel };
 })(typeof window !== 'undefined' ? window : globalThis);

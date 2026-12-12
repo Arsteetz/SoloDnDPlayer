@@ -44,3 +44,17 @@ const g = B.sidekick('guard', { cls: 'Warrior Sidekick', level: 3 });
 assert.equal(g.maxHp, '23'); assert.equal(T.attackBonus(g, g.weapons[0]), 3); assert.equal(T.damageParts(g, g.weapons[0], [])[0].dice, '1d6+1'); assert.ok(g.skills.perception);
 B.sidekickLevel(g, 4); assert.equal(g.maxHp, '29');
 console.log('build tests passed');
+
+// A content pack (engine/content.js) feeds the same tables the creator reads: a sidekick class brings features and slots.
+vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'engine/content.js'), 'utf8'));
+globalThis.SRDEngine.content.register({ id: 'test', name: 'Test pack', version: 1,
+  feats: { 'Hardy': { cat: 'origin', text: 'More Hit Points.', fx: [{ type: 'hp', value: '2*level' }] } },
+  backgrounds: { 'Tester': { abilities: ['str', 'dex', 'con'], skills: ['athletics', 'stealth'], feat: 'Hardy', tool: 'Dice' } },
+  classes: { 'Helper': { sidekick: true, hitDie: 8, saves: [], caster: { type: 'half', ability: 'wis', slots: Array.from({ length: 20 }, (_, i) => [i < 2 ? 2 : 3]) }, skillChoices: { count: 1, options: ['insight'] },
+    features: [{ name: 'Helping Hand', level: 1, uses: 2, recharge: 'short', text: 'Help as a Bonus Action.' }, { name: 'Later', level: 9, text: 'Not yet.' }] } } });
+assert.deepEqual(B.sidekickClasses(), ['Helper']);
+const h = B.sidekick('guard', { cls: 'Helper', level: 3 });
+assert.equal(h.trackers.find(t => t.name === 'Helping Hand').max, 2); assert.ok(!h.trackers.some(t => t.name === 'Later')); assert.equal(h.spellSlots[1].max, 3); assert.equal(h.spellAbility, 'wis');
+const hardy = B.derive({ ...fighter, bg: 'Tester', bgKit: 'A' });
+assert.equal(hardy.maxHp, '59', 'pack feat with an hp effect: +2 per level'); assert.ok(hardy.skills.stealth); assert.equal(hardy.currency.gp, 54, 'a background without a kit gives 50 GP');
+console.log('pack tests passed');

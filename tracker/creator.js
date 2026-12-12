@@ -35,8 +35,8 @@
     class: () => {
       const C = CLASSES[b().cls], subs = C ? C.subclasses || [] : [];
       return `<label>Level <span class="stepper"><button data-c="lvl" data-v="-1" aria-label="Level down">−</button><b id="crLevel">${L()}</b><button data-c="lvl" data-v="1" aria-label="Level up">+</button></span></label>` +
-        (st.prev ? '' : Object.keys(CLASSES).map(n => card('cls', n, b().cls === n, n, CLASS_BLURBS[n])).join('')) +
-        (C && L() >= 3 ? `<h3>Subclass</h3>` + subs.map(n => card('sub', n, b().sub === n, n, SUBCLASS_BLURBS[n])).join('') : C ? `<p class="muted small">You choose a subclass at level 3.</p>` : '');
+        (st.prev ? '' : Object.keys(CLASSES).filter(n => !CLASSES[n].sidekick).map(n => card('cls', n, b().cls === n, n, CLASS_BLURBS[n] || CLASSES[n].desc)).join('')) +
+        (C && L() >= 3 ? `<h3>Subclass</h3>` + subs.map(n => card('sub', n, b().sub === n, n, SUBCLASS_BLURBS[n] || (F.SUBCLASSES[n] || {}).desc)).join('') : C ? `<p class="muted small">You choose a subclass at level 3.</p>` : '');
     },
 
     background: () => `<p class="muted small">Your background gives two skills, an Origin feat, a tool and ability score increases.</p>` +
@@ -87,11 +87,11 @@
         .map(k => card('originFeat', k, b().originFeat === k, k, F.FEATS[k].text)).join('') : ''),
 
     equipment: () => {
-      const kits = B.CLASS_KITS[b().cls] || [], bg = BACKGROUNDS[b().bg];
+      const kits = B.kitsOf(b().cls), bg = BACKGROUNDS[b().bg];
       const txt = k => (k.items.map(([q, n]) => q > 1 ? `${q} ${n}` : n).concat(k.gp ? [`${k.gp} GP`] : []).join(', '));
       return `<h3>${esc(b().cls)} starting equipment</h3>` + kits.map((k, i) => `<button class="pickcard" data-c="kit" data-v="${i}" aria-pressed="${(b().kit || 0) === i}"><b>Option ${'ABC'[i]}</b><span>${esc(txt(k))}</span></button>`).join('') +
-        `<h3>${esc(b().bg)} equipment</h3><button class="pickcard" data-c="bgKit" data-v="A" aria-pressed="${b().bgKit !== 'gp'}"><b>Option A</b><span>${esc(txt(bg.kit))}</span></button>
-         <button class="pickcard" data-c="bgKit" data-v="gp" aria-pressed="${b().bgKit === 'gp'}"><b>Option B</b><span>50 GP</span></button>
+        `<h3>${esc(b().bg)} equipment</h3>${bg.kit ? `<button class="pickcard" data-c="bgKit" data-v="A" aria-pressed="${b().bgKit !== 'gp'}"><b>Option A</b><span>${esc(txt(bg.kit))}</span></button>` : ''}
+         <button class="pickcard" data-c="bgKit" data-v="gp" aria-pressed="${b().bgKit === 'gp' || !bg.kit}"><b>Option B</b><span>50 GP</span></button>
          <p class="muted small">Weapons become attacks, and armor and a Shield set your AC.</p>`;
     },
 
@@ -198,7 +198,9 @@
     render();
   }
   function finish() {
-    const sheet = B.derive(b(), st.prev || undefined);
+    // a sidekick's spells: only the list changes
+    const sheet = st.prev && st.prev.sidekick ? Object.assign({}, st.prev, { spells: B.spellRows(b().cantrips.concat(b().spells)), picked: { cantrips: b().cantrips, spells: b().spells } })
+      : B.derive(b(), st.prev || undefined);
     $('dlg').close();
     st.onDone(sheet, st.prev ? null : B.ridersFor(b()));
   }
@@ -217,7 +219,7 @@
     const q = (sk.q || '').toLowerCase(), xs = B.sidekickCreatures(sk.cls).filter(M => !q || M.name.toLowerCase().includes(q) || M.type.toLowerCase().includes(q));
     $('dlgBody').innerHTML = `<div data-sidekick><h2>Add a sidekick</h2>
       <p class="muted small">A creature of Challenge Rating 1/2 or lower joins you and takes levels in a sidekick class. An Expert or Spellcaster must speak a language.</p>
-      <label>Class<select data-ch="skCls">${B.SIDEKICK_CLASSES.map(c => `<option ${sk.cls === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+      <label>Class<select data-ch="skCls">${B.sidekickClasses().map(c => `<option ${sk.cls === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
       <div class="grid2"><label>Level<input type="number" min="1" max="20" value="${sk.level}" data-in="skLevel"></label><label>Name<input value="${esc(sk.name)}" placeholder="(the creature's)" data-in="skName"></label></div>
       <input placeholder="Search creatures" value="${esc(sk.q || '')}" data-in="skQ" id="skQ" aria-label="Search creatures">
       <div id="skList">${xs.map(M => `<button class="pickcard" data-c="skPick" data-v="${esc(M.key)}"><b>${esc(M.name)}</b><span>CR ${esc(M.cr)} · ${esc(M.size)} ${esc(M.type)} · AC ${M.ac} · ${M.hp} HP${M.languages ? ' · ' + esc(M.languages) : ''}</span></button>`).join('') || '<p class="muted">No creature fits.</p>'}</div>
@@ -249,7 +251,7 @@
     // Level up a hero the creator made: new level, subclass at 3, improvements, new choices, spells.
     levelUp: (c, onDone) => { const nb = again(c); nb.level = Math.min(20, +c.level + 1); start({ b: nb, prev: c, title: 'Level up', done: 'Level up', onDone }); },
     // Change the cantrips and prepared spells only.
-    spells: (c, onDone) => start({ b: again(c), prev: c, only: ['spells'], title: 'Spells', done: 'Save spells', onDone }),
-    sidekick: (level, onDone) => { sk = { cls: B.SIDEKICK_CLASSES[0], level: level || 1, name: '', q: '', onDone }; sidekickRender(); $('dlg').showModal(); $('dlg').scrollTop = 0; },
+    spells: (c, onDone) => start({ b: c.sidekick ? Object.assign(fresh(), { cls: c.className, level: +c.level }, c.picked || {}) : again(c), prev: c, only: ['spells'], title: 'Spells', done: 'Save spells', onDone }),
+    sidekick: (level, onDone) => { sk = { cls: B.sidekickClasses()[0], level: level || 1, name: '', q: '', onDone }; sidekickRender(); $('dlg').showModal(); $('dlg').scrollTop = 0; },
   };
 })();

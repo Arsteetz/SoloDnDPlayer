@@ -101,7 +101,7 @@
       ${resources.length ? `<section class="card"><h2>Uses</h2>${resources.map(t => `<div class="res"><div><b>${esc(t.name)}</b><small class="muted">${esc({ long: 'Long Rest', short: 'Short Rest', shortOne: '1 back on Short Rest' }[t.recharge] || '')}</small></div>
         <div class="pips">${Array.from({ length: +t.max }, (_, i) => `<button class="pip ${i < (+t.max - (+t.used || 0)) ? 'on' : ''}" data-act="use" data-id="${t.id}" data-i="${i}" aria-label="${esc(t.name)} use ${i + 1}"></button>`).join('')}</div></div>`).join('')}</section>` : ''}
       ${slots.length ? `<section class="card"><h2>Spell slots</h2>${slots.map(([lv, s]) => `<div class="res"><b>Level ${lv}</b><div class="pips">${Array.from({ length: +s.max }, (_, i) => `<button class="pip ${i < (+s.max - (+s.used || 0)) ? 'on' : ''}" data-act="slot" data-lv="${lv}" data-i="${i}" aria-label="Level ${lv} slot ${i + 1}"></button>`).join('')}</div></div>`).join('')}</section>` : ''}
-      ${(c.spells || []).length || (c.build && c.spellAbility) ? `<section class="card"><div class="row"><h2>Spells</h2>${c.build && c.spellAbility ? '<button class="ghost small" data-act="pickSpells">Choose spells</button>' : ''}</div>
+      ${(c.spells || []).length || ((c.build || c.sidekick) && c.spellAbility) ? `<section class="card"><div class="row"><h2>Spells</h2>${(c.build || c.sidekick) && c.spellAbility ? '<button class="ghost small" data-act="pickSpells">Choose spells</button>' : ''}</div>
         ${c.spellAbility ? `<p class="small">Save DC <b>${8 + pb + T.abilMod(c, c.spellAbility)}</b> · Spell attack <b>${T.sign(pb + T.abilMod(c, c.spellAbility))}</b></p>` : ''}
         ${(c.spells || []).map(sp => { const d = window.SRDEngine.findSpell && window.SRDEngine.findSpell(sp.name); return `<details class="spell"><summary><b>${esc(sp.name)}</b> <span class="muted small">${sp.level == 0 || sp.level === 'C' ? 'Cantrip' : 'Level ' + esc(sp.level)}</span></summary>
           ${d ? `<p class="small muted">${esc(d.castTimeText || '')} · ${esc(d.range || '')} · ${esc(d.duration || '')}${d.concentration ? ' · Concentration' : ''}</p><p class="small">${esc(d.text || '')}</p>` : ''}
@@ -121,6 +121,7 @@
       <section class="card"><h2>Party</h2><div class="chips">${S.roster.map((h, i) => `<button class="chip ${i === S.active ? 'on' : ''}" data-act="hero" data-i="${i}" aria-pressed="${i === S.active}">${esc(h.char.name || 'New hero')}${h.char.sidekick ? ' (sidekick)' : ''}</button>`).join('')}</div>
         <div class="row gap wrap"><button class="primary" data-act="newChar">New hero</button><button data-act="sidekick">Add sidekick</button>
         <button class="ghost" data-act="export">Export</button><label class="button ghost">Import<input type="file" id="importFile" accept=".json" hidden></label>
+        <button class="ghost" data-act="packs">Content packs (${window.Packs.count()})</button>
         <button class="ghost danger" data-act="removeHero">Remove ${esc(c.name || 'this hero')}</button></div></section>`;
   }
 
@@ -377,6 +378,7 @@
         if (c.sidekick && +c.level < 20) { window.Build.sidekickLevel(c, +c.level + 1); toast(`<b>${esc(c.name)}</b> is now level ${c.level}. Add its new class features under Edit.`); break; }
         toast('This sheet was typed in or imported, so change its level, HP and features under Edit.'); return openEdit();
       case 'pickSpells': return window.Creator.spells(c, sheet => { HERO().char = sheet; render(); });
+      case 'packs': return window.Packs.open();
       case 'hero': S.active = +b.dataset.i; window.scrollTo(0, 0); break;
       case 'removeHero': if (!confirm(`Remove ${c.name || 'this hero'}? Export first if you want to keep a copy.`)) return;
         S.roster.splice(S.active, 1); if (!S.roster.length) S.roster.push({ char: blankChar(), riders: [] }); S.active = 0; break;
@@ -449,6 +451,6 @@
   });
   $('dlg').addEventListener('close', () => { A = null; $('dlgBody').innerHTML = ''; render(); });
 
-  window.TrackerApp = { state: () => S, render };
+  window.TrackerApp = { state: () => S, render, toast };
   render();
 })();
