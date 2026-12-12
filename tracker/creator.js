@@ -18,12 +18,20 @@
   const nC = () => B.cantripCount(b().cls, L(), sub(), b().picks), nS = () => B.preparedCount(b().cls, L(), sub());
   // the valid picks for a feature that makes you pick several (B.multiOf)
   const mine = m => [].concat(b().picks[m.key] || []).filter(x => m.options.some(o => o.name === x));
+  // At a level-up, only the choices not made before are asked; st.all shows the earlier ones too, to change one.
+  const before = () => (st.prev && st.prev.build && st.prev.build.picks) || {}, ask = () => !st.prev || st.all;
+  const askChoices = () => B.choicesOf(b()).filter(c => ask() || (!c.fixed && !c.options.some(o => o.name === before()[c.name])));
+  const askMulti = () => B.multiOf(b()).filter(m => ask() || [].concat(before()[m.key] || []).filter(x => m.options.some(o => o.name === x)).length < m.count);
+  const askHuman = () => b().species === 'Human' && (ask() || !st.prev.build.originFeat);
+  const hidden = () => !!st.prev && !st.all && (B.choicesOf(b()).some(c => !c.fixed) || B.multiOf(b()).length > 0) && !askChoices().length && !askMulti().length;
 
   // ---------- which steps apply ----------
   function steps() {
-    const caster = B.maxSpellLevel(b().cls, L(), sub()) > 0, ch = B.choicesOf(b()).length || B.multiOf(b()).length || (b().species === 'Human');
+    const caster = B.maxSpellLevel(b().cls, L(), sub()) > 0, ch = askChoices().length || askMulti().length || askHuman();
     if (st.only) return st.only;
-    if (st.prev) return ['class'].concat(B.asiCount(b().cls, L()) ? ['abilities'] : [], ch ? ['features'] : [], caster ? ['spells'] : []);
+    // abilities at a level-up: only with a new improvement, or points still to spend
+    const asiNew = B.asiCount(b().cls, L()) > B.asiCount(b().cls, +st.prev?.level || 0) || asiPoints() > Object.values(b().asi || {}).reduce((a, n) => a + n, 0);
+    if (st.prev) return ['class'].concat(asiNew ? ['abilities'] : [], ch ? ['features'] : [], caster ? ['spells'] : []);
     return ['species', 'class', 'background', 'abilities', 'skills'].concat(ch ? ['features'] : [], ['equipment'], caster ? ['spells'] : [], ['name']);
   }
   const step = () => steps()[Math.min(st.i, steps().length - 1)];
@@ -40,6 +48,7 @@
       const C = CLASSES[b().cls], subs = C ? C.subclasses || [] : [];
       return `<label>Level <span class="stepper"><button data-c="lvl" data-v="-1" aria-label="Level down">−</button><b id="crLevel">${L()}</b><button data-c="lvl" data-v="1" aria-label="Level up">+</button></span></label>` +
         (st.prev ? '' : Object.keys(CLASSES).filter(n => !CLASSES[n].sidekick).map(n => card('cls', n, b().cls === n, n, CLASS_BLURBS[n] || CLASSES[n].desc)).join('')) +
+        (st.prev && hidden() ? `<p class="small muted">Your earlier choices carry over. <button class="small" data-c="all">Change earlier choices</button></p>` : '') +
         (C && L() >= 3 ? `<h3>Subclass</h3>` + subs.map(n => card('sub', n, b().sub === n, n, SUBCLASS_BLURBS[n] || (F.SUBCLASSES[n] || {}).desc)).join('') : C ? `<p class="muted small">You choose a subclass at level 3.</p>` : '');
     },
 
@@ -95,13 +104,13 @@
         group('skillsClass', C.skillChoices.count, C.skillChoices.options, b().cls) + (sp ? group('skillsSpecies', sp.count, sp.options, sp.label) : '');
     },
 
-    features: () => B.choicesOf(b()).map(c => `<h3>${esc(c.name)} <span class="muted small">${esc(c.source || '')}</span></h3>` + (c.fixed
+    features: () => (st.prev && !st.all ? `<p class="small muted">Only this level's new choices. <button class="small" data-c="all">Change earlier choices</button></p>` : '') + askChoices().map(c => `<h3>${esc(c.name)} <span class="muted small">${esc(c.source || '')}</span></h3>` + (c.fixed
       ? `<p class="small">${c.options.length ? `<b>${esc(c.options[0].name)}</b>: ${esc(c.options[0].text || '')} ` : ''}<span class="muted">Your ${B.ordinal((c.from.index || 0) + 1)} pick in ${esc(c.from.key)}.</span></p>` :
         c.options.map(o => `<button class="pickcard" data-c="pick" data-f="${esc(c.name)}" data-v="${esc(o.name)}" aria-pressed="${b().picks[c.name] === o.name}"><b>${esc(o.name)}</b><span>${esc(o.text || '')}</span></button>`).join(''))).join('') +
-      B.multiOf(b()).map(m => { const got = mine(m); return `<h3>${esc(/: expertise$/.test(m.key) ? (m.name === 'Expertise' ? m.name : m.name + ': Expertise') : m.key)}: pick ${m.count} <span class="muted small">(${got.length} picked) ${esc(m.source || '')}</span></h3>` + (m.ordered ? '<p class="small muted">In order: the 1st you tap is your primary, then 2nd, 3rd…</p>' : '') +
+      askMulti().map(m => { const got = mine(m); return `<h3>${esc(/: expertise$/.test(m.key) ? (m.name === 'Expertise' ? m.name : m.name + ': Expertise') : m.key)}: pick ${m.count} <span class="muted small">(${got.length} picked) ${esc(m.source || '')}</span></h3>` + (m.ordered ? '<p class="small muted">In order: the 1st you tap is your primary, then 2nd, 3rd…</p>' : '') +
         (m.options[0].label ? `<div class="chips">${m.options.map(o => `<button class="chip ${got.includes(o.name) ? 'on' : ''}" data-c="multi" data-k="${esc(m.key)}" data-v="${esc(o.name)}" aria-pressed="${got.includes(o.name)}">${esc(o.label)}${m.ordered && got.includes(o.name) ? ` (${B.ordinal(got.indexOf(o.name) + 1)})` : ''}</button>`).join('')}</div>`
           : m.options.map(o => `<button class="pickcard" data-c="multi" data-k="${esc(m.key)}" data-v="${esc(o.name)}" aria-pressed="${got.includes(o.name)}"><b>${esc(o.name)}</b><span>${esc(o.text || '')}</span></button>`).join('')); }).join('') +
-      (b().species === 'Human' ? `<h3>Versatile <span class="muted small">Human: an Origin feat</span></h3>` + Object.keys(F.FEATS).filter(k => F.FEATS[k].cat === 'origin' && B.featAllowed(b(), k))
+      (askHuman() ? `<h3>Versatile <span class="muted small">Human: an Origin feat</span></h3>` + Object.keys(F.FEATS).filter(k => F.FEATS[k].cat === 'origin' && B.featAllowed(b(), k))
         .map(k => card('originFeat', k, b().originFeat === k, k, F.FEATS[k].text)).join('') : ''),
 
     equipment: () => {
@@ -119,11 +128,11 @@
       const every = B.spellList(cls, sub(), maxL, b().picks['Spell schools'], L()), SCH = [...new Set(every.map(s => s.school).filter(Boolean))].sort(), lim = (b().schools || []).filter(x => SCH.includes(x));
       const all = lim.length ? every.filter(s => lim.includes(s.school) || b().cantrips.includes(s.name) || b().spells.includes(s.name)) : every, q = (st.q || '').toLowerCase(), always = B.alwaysPrepared(b());
       const list = lv => all.filter(s => s.level === lv && (!q || s.name.toLowerCase().includes(q)));
-      const grp = (lv, key, title) => { const xs = list(lv); return xs.length ? `<details ${lv <= 1 || q ? 'open' : ''}><summary>${title} <span class="muted small">(${xs.filter(s => b()[key].includes(s.name)).length} picked)</span></summary><div class="chips">${
+      const grp = (lv, key, title) => { const xs = list(lv); return xs.length ? `<details data-d="lv${lv}" ${q ? 'data-q' : ''} ${q || (st.open['lv' + lv] ?? lv <= 1) ? 'open' : ''}><summary>${title} <span class="muted small">(${xs.filter(s => b()[key].includes(s.name)).length} picked)</span></summary><div class="chips">${
         xs.map(s => always.includes(s.name) ? chip('', s.name, true, s.name + ' ✓', 'disabled') : chip(key, s.name, b()[key].includes(s.name), s.name, `title="${esc(s.text || '')}"`)).join('')}</div></details>` : ''; };
       return `<p class="small">${nC() ? `Cantrips: <b>${b().cantrips.length}/${nC()}</b> · ` : ''}Prepared spells: <b>${b().spells.length}/${nS()}</b>${always.length ? ` · Always prepared (✓): ${always.length}` : ''}</p>
         <div class="row gap"><input id="crQ" placeholder="Search spells" value="${esc(st.q || '')}" data-in="q" aria-label="Search spells"><button class="small" data-c="suggest">Suggest</button></div>
-        <details ${lim.length ? 'open' : ''}><summary class="small">Only show some schools of magic${lim.length ? ` (${lim.length} on)` : ''}</summary><div class="chips">${SCH.map(x => chip('school', x, lim.includes(x), x)).join('')}</div></details>` +
+        <details data-d="schools" ${st.open.schools ?? lim.length ? 'open' : ''}><summary class="small">Only show some schools of magic${lim.length ? ` (${lim.length} on)` : ''}</summary><div class="chips">${SCH.map(x => chip('school', x, lim.includes(x), x)).join('')}</div></details>` +
         (nC() ? grp(0, 'cantrips', 'Cantrips') : '') + Array.from({ length: maxL }, (_, i) => grp(i + 1, 'spells', `Level ${i + 1}`)).join('');
     },
 
@@ -160,6 +169,8 @@
   }
 
   function render(msg) {
+    // the sections the person opened or closed stay that way (not those a search opened)
+    $('dlgBody').querySelectorAll('[data-creator] details[data-d]:not([data-q])').forEach(d => { st.open[d.dataset.d] = d.open; });
     const all = steps(); st.i = Math.min(st.i, all.length - 1); const s = step(), last = st.i === all.length - 1;
     $('dlgBody').innerHTML = `<div class="creator" data-creator>
       <div class="row"><h2>${st.title}: ${STEPS[s]}</h2><span class="muted small">${st.i + 1}/${all.length}</span></div>
@@ -186,12 +197,13 @@
     switch (c) {
       case 'cancel': $('dlg').close(); return;
       case 'back': st.i--; break;
+      case 'all': st.all = true; break;
       case 'next': { const p = problem(); if (p) return render(p); if (st.i === steps().length - 1) return finish(); st.i++; break; }
-      case 'species': b().species = v; b().skillsSpecies = []; b().originFeat = ''; break;
-      case 'cls': b().cls = v; b().sub = ''; b().skillsClass = []; b().cantrips = []; b().spells = []; b().kit = 0; if (st.method !== 'manual' && st.method !== 'buy') setPool(st.pool); setBonus(); break;
+      case 'species': if (b().species === v) break; b().species = v; b().skillsSpecies = []; b().originFeat = ''; break;
+      case 'cls': if (b().cls === v) break; b().cls = v; b().sub = ''; b().skillsClass = []; b().cantrips = []; b().spells = []; b().kit = 0; if (st.method !== 'manual' && st.method !== 'buy') setPool(st.pool); setBonus(); break;
       case 'sub': b().sub = v; break;
       case 'lvl': b().level = Math.max(st.prev ? +st.prev.level : 1, Math.min(20, L() + +v)); break;
-      case 'bg': b().bg = v; b().bgFeat = ''; setBonus(); break;
+      case 'bg': if (b().bg === v) break; b().bg = v; b().bgFeat = ''; setBonus(); break;
       case 'method': st.method = v; if (v !== 'manual' && (st.free || st.bonusMode === 'none')) { st.free = false; st.bonusMode = '21'; setBonus(); } if (v === 'array') setPool(B.ARRAY.slice()); if (v === 'roll') setPool(st.rolled || B.ARRAY.slice()); if (v === 'buy') T.ABILS.forEach(k => { b().base[k] = Math.max(8, Math.min(15, b().base[k])); }); break;
       case 'rollScores': st.rolled = T.ABILS.map(() => { const r = [0, 0, 0, 0].map(() => 1 + Math.floor(Math.random() * 6)).sort((x, y) => y - x); return r[0] + r[1] + r[2]; }); setPool(st.rolled); break;
       case 'buy': { const n = b().base[a] + +v; if (n >= 8 && n <= 15) b().base[a] = n; break; }
@@ -243,9 +255,9 @@
 
   const fresh = () => ({ species: '', cls: '', sub: '', level: 1, bg: '', base: Object.fromEntries(T.ABILS.map(a => [a, 10])), bgBonus: {}, asi: {}, picks: {}, skillsClass: [], skillsSpecies: [], originFeat: '', kit: 0, bgKit: 'A', cantrips: [], spells: [], name: '' });
   function start(o) {
-    st = Object.assign({ i: 0, method: 'array', bonusMode: '21', pool: B.ARRAY.slice(), assign: {}, prev: null, only: null }, o);
+    st = Object.assign({ i: 0, open: {}, method: 'array', bonusMode: '21', pool: B.ARRAY.slice(), assign: {}, prev: null, only: null }, o);
     if (!st.prev) setPool(st.pool);
-    render(); if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0;
+    $('dlgBody').innerHTML = ''; render(); if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0;
   }
   const again = c => Object.assign(fresh(), JSON.parse(JSON.stringify(c.build)));
 
