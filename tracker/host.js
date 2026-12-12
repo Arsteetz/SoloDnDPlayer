@@ -117,6 +117,7 @@
     onInitiative: (c, p, env) => run(F.rules.onInitiative, c, p, env),
     onTurnStart: (c, p, env) => run(F.rules.onTurnStart, c, p, env).concat(told('turnStart', c)),
     onTurnEnd: (c, p, env) => run(F.rules.onTurnEnd, c, p, env),
+    onCast: (c, p, env, s) => run(F.rules.onCast, c, p, env, s),
     onRest: (c, p, env, kind) => run(F.rules.onRest, c, p, env, kind).concat(told('rest', c, { kind })),
     // A feature's button: the engine's checks first (preUse: once a turn, Cunning Strike picks, pack code's canUse), then what it does
     // besides heal/save/damage (postUse: Arcane Ward, Portent, slots for uses, ally Temp HP, teleport...). x = { u, opt, use, label, env }.

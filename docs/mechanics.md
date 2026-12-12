@@ -21,7 +21,7 @@ Most features are covered by fields the app already knows (see the top of `engin
 
 | You want | Write on the feature |
 | --- | --- |
-| A number of uses | `"uses": 3` (or `"pb"`, `"wisMod"`, `{ "1": 2, "9": 3 }` by level) and `"recharge": "long"` or `"short"` |
+| A number of uses | `"uses": 3` (or `"pb"`, `"wisMod"`, `"2*wisMod"`, `{ "1": 2, "9": 3 }` by level) and `"recharge": "long"` or `"short"` |
 | An always-on bonus | `"fx": [{ "type": "ac", "value": 1 }]` (types: `engine/features.js`, EFFECTS) |
 | A switch (Rage) | `"toggle": { "fx": [...] }` |
 | A button that heals, deals damage or forces a save | `"act": "bonus", "use": { "heal": "1d10+LEVEL" }` |
@@ -75,6 +75,8 @@ The site's own code holds only the free SRD rules. Everything else about a class
 | `onDropToZero` | you would drop to 0 HP |
 | `onInitiative`, `onTurnStart`, `onTurnEnd` | a fight starts, your turn starts or ends |
 | `onRest` | a Short or Long Rest |
+| `onCast` | you cast a spell (once its slot is paid) |
+| `onFeature` | any feature's button was pressed, or its switch turned off |
 | `onUse` | the feature's button is pressed |
 
 ### Conditions (`if`)
@@ -98,6 +100,13 @@ All of them must be true. `"any": [ {...}, {...} ]` needs one of several; `"not"
 | `"flag": "marked"` or `{ "stacks": 3 }` | a value you set is on, or a counter is at least 3 |
 | `"level": 11` | the feature's class level (character level for a feat) is at least this |
 | `"inCombat": true` | enemies are up |
+| `"weapon": "heavy"` | (onHit) the weapon has that property, or that word in its name (`"whip"`); a list means any one |
+| `"bonusAttack": false` | (onHit) the hit is not a Bonus Action attack |
+| `"slot": 1` | (onCast) cast with a slot of at least this level, so not a cantrip or a free cast |
+| `"school": "Abjuration"` | (onCast) the spell's school; a list means any one |
+| `"spellClass": "Wizard"` | (onCast) the class the spell is cast as |
+| `"feature": "Rage"` | (onFeature) the feature or option that was used; a list means any one |
+| `"ended": true` | (onFeature) its switch was turned off (`false`: it was used or turned on) |
 
 ### Costs (`cost`)
 
@@ -121,7 +130,7 @@ All of them must be true. `"any": [ {...}, {...} ]` needs one of several; `"not"
 
 ### Numbers
 
-Anywhere a number goes you can write `3`, dice (`"2d6+3"`), or words: `PB`, `LEVEL`, `HALFUP`, `HALFDOWN`, `STR` to `CHA` (the modifier, at least 1), `HALFHP` (half your Hit Point maximum), `$stacks` (one of your counters) and, in onDamaged, `DAMAGE`. Example: `"1d8+$stacks"`. A whole number can multiply (`"1+3*LEVEL"`), and dice can grow with level: `{ "3": "1d6", "5": "1d8", "11": "1d10" }`.
+Anywhere a number goes you can write `3`, dice (`"2d6+3"`), or words: `PB`, `LEVEL`, `HALFUP`, `HALFDOWN`, `STR` to `CHA` (the modifier, at least 1), `HALFHP` (half your Hit Point maximum), `SLOT` (in onCast, the level of the slot spent), `$stacks` (one of your counters) and, in onDamaged, `DAMAGE`. Example: `"1d8+$stacks"`. A whole number can multiply (`"1+3*LEVEL"`), and dice can grow with level: `{ "3": "1d6", "5": "1d8", "11": "1d10" }`.
 
 ## 3. Sidekick-style rules
 
