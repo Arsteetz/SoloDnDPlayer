@@ -287,11 +287,11 @@
   function render() {
     document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode)));
     document.querySelectorAll('nav.bottom button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === S.tab ? 'page' : 'false'));
-    ['sheet', 'fight'].forEach(t => { $('tab-' + t).hidden = S.tab !== t; });
+    ['sheet', 'fight', 'solo'].forEach(t => { $('tab-' + t).hidden = S.tab !== t; });
     // the monster list (1,500+ names with packs) is built once, and again only when packs add monsters
     const n = Object.keys(MONSTERS).length; let dl = $('monsterList');
     if (!dl || +dl.dataset.n !== n) { if (!dl) { dl = document.createElement('datalist'); dl.id = 'monsterList'; document.body.appendChild(dl); } dl.dataset.n = n; dl.innerHTML = Object.values(MONSTERS).map(m => `<option value="${esc(m.name)}">`).join(''); }
-    if (S.tab === 'sheet') renderSheet(); else renderFight();
+    if (S.tab === 'sheet') renderSheet(); else if (S.tab === 'solo') window.SoloUI.render(); else renderFight();
     save();
   }
 

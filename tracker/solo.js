@@ -1,0 +1,137 @@
+// Solo tab: the desktop app's solo-play rules (engine/solo.js, unchanged) on the phone. Oracle, keywords, scenes and
+// events, encounters built from the SRD monsters for your party's level, and the generators (NPCs, quests, travel,
+// dungeons...). The site ships the generic tables in engine/solo.js; a content pack's soloTables section adds a
+// book's tables and oracles (tools/solo-tables-pack.js). Every result is written to the roll log, so it goes
+// wherever the log goes.
+(function () {
+  const E = window.SRDEngine, C = E.content, KEY = 'mobileTracker.solo';
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const cap = s => String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1);
+  const App = () => window.TrackerApp;
+
+  // A pack's soloTables: { oracles: {...}, tables: {...} }, the shape of window.SoloTables.packs that engine/solo.js reads.
+  const reg = () => ((window.SoloTables = window.SoloTables || { packs: {} }).packs);
+  C.section('soloTables', {
+    add(sec, pack) {
+      if (!sec || typeof sec !== 'object' || (!sec.tables && !sec.oracles)) return { problems: ['soloTables needs tables or oracles'] };
+      reg()[pack.id] = { name: pack.name, private: !!pack.private, oracles: sec.oracles || {}, tables: sec.tables || {} };
+      return { count: Object.keys(sec.tables || {}).length + Object.keys(sec.oracles || {}).length };
+    },
+    remove(id) { delete reg()[id]; }
+  });
+
+  let s, last = null, enc = null;
+  function solo() {
+    if (s) return s;
+    let state = null; try { state = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* fresh */ }
+    s = E.createSolo(state ? { state } : {});
+    // party levels for encounters and tiers: the heroes and sidekicks on the roster
+    s.setHost({ party: () => App().state().roster.map(h => ({ name: h.char.name || 'Hero', level: +h.char.level || 1 })) });
+    s.on(e => {
+      last = e;
+      const html = `🔮 <b>${esc(e.title)}</b>: ${esc(e.text).replace(/\n/g, '<br>')}`;
+      // TrackerApp.log writes the roll log and the journal together (the journal PR); before it, the roll log only
+      if (App().log) App().log(html); else { const L = App().state().log; L.unshift({ t: Date.now(), text: html }); L.splice(200); }
+    });
+    return s;
+  }
+  const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(s.toJSON())); } catch (e) { App().toast('Could not save the solo journal: storage is full.'); } };
+
+  const ENVS = ['wilderness', 'urban', 'dungeon'];
+  const TERRAINS = ['forest', 'grassland', 'hills', 'mountain', 'arctic', 'desert', 'swamp', 'coastal', 'underdark'];
+  const btn = (act, label, extra = '') => `<button class="small" data-solo="${act}" ${extra}>${label}</button>`;
+
+  function render() {
+    const so = solo(), st = so.state, w = st.world, has = id => !!so.table(id);
+    const orcs = Object.entries(so.oracles()).filter(([k]) => k !== 'npc');
+    const cur = orcs.some(([k]) => k === st.settings.oracle) ? st.settings.oracle : (orcs.find(([k]) => k === 'tsat2') || orcs[0])[0];
+    const books = Object.values(reg()).map(p => p.name);
+    const tables = Object.entries(so.tables()).sort((a, b) => String(a[1].name).localeCompare(b[1].name));
+    const open = (st.threads || []).filter(t => t.status === 'open');
+    const recent = st.journal.slice(-12).reverse();
+    $('tab-solo').innerHTML = `
+      <section class="card"><h2>Oracle</h2>
+        <input id="soloQ" placeholder="Ask a yes/no question…" aria-label="Question">
+        <div class="chips">${so.LIKELIHOOD ? E.solo.likeLabels(cur).map(([k, l]) => `<button class="chip" data-solo="ask" data-v="${k}">${esc(l)}</button>`).join('') : ''}</div>
+        ${last ? `<p class="solo-last"><b>${esc(last.title)}</b><br>${esc(last.text).replace(/\n/g, '<br>')}${last.data && last.data.dice ? `<br><span class="small muted">${esc(last.data.dice)}</span>` : ''}</p>` : ''}
+        ${enc && enc.monsters.length ? `<button class="wide" data-solo="addEnc">Add to enemies: ${esc(enc.monsters.map(m => `${m.count > 1 ? m.count + '× ' : ''}${m.name}`).join(', '))}</button>` : ''}
+        <div class="row gap wrap">${btn('kw', '🗝️ Keywords')}${btn('notice', '👀 Anything here?')}${btn('scene', '🎬 New scene')}</div>
+        <label>Oracle <select id="soloOracle">${orcs.map(([k, o]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label>
+        <p class="small muted">${books.length ? `Tables from: ${books.map(esc).join(', ')}.` : 'Generic tables. A content pack with soloTables adds a book\'s tables.'}</p>
+      </section>
+      <section class="card"><h2>Where you are</h2>
+        <div class="row gap"><select id="soloEnv" aria-label="Environment">${ENVS.map(k => `<option${k === w.env ? ' selected' : ''}>${k}</option>`).join('')}</select>
+          <select id="soloTerrain" aria-label="Terrain">${TERRAINS.map(k => `<option${k === w.terrain ? ' selected' : ''}>${k}</option>`).join('')}</select></div>
+        <div class="row gap wrap">${btn('event', '⚡ Random event')}${btn('encRoll', '🎲 Encounter table')}${['easy', 'medium', 'hard', 'deadly'].map(d => btn('enc', `⚔️ ${cap(d)}`, `data-v="${d}"`)).join('')}${btn('explore', '🔦 Explore')}</div>
+      </section>
+      <section class="card"><h2>Generators</h2>
+        <div class="row gap wrap">${btn('npc', '🧑 NPC')}${btn('quest', '📜 Quest')}${btn('villain', '😈 Villain')}${btn('tavern', '🍺 Tavern')}${btn('rumour', '👂 Rumour')}${btn('challenge', '🧗 Skill challenge')}
+          ${btn('weather', '🌦️ Weather')}${btn('travel', '🧭 Travel day')}${btn('camp', '🏕️ Night camp')}${btn('fate', '🌅 Fate')}</div>
+        <h3>Dungeon</h3>
+        <div class="row gap wrap">${btn('dgn', '🏰 New dungeon', 'data-v="start"')}${has('tsat1.dgn.room') ? btn('dgn', '🚪 Room', 'data-v="room"') + btn('dgn', '➡️ Passage', 'data-v="passage"') : ''}
+          ${['door', 'stairs', 'secret_door', 'trap'].filter(k => has('tsat1.dgn.' + k)).map(k => btn('dgn', cap(k.replace('_', ' ')), `data-v="${k}"`)).join('')}
+          ${has('tsat2.cave.tunnel') ? btn('cave', 'Tunnel', 'data-v="tunnel"') + btn('cave', 'Cavern', 'data-v="cavern"') : ''}${has('tsat2.city.street') ? btn('city', '🏙️ City street') : ''}</div>
+        <label>Any table <select id="soloTable"><option value="">Pick a table…</option>${tables.map(([id, t]) => `<option value="${esc(id)}">${esc(t.name || id)}</option>`).join('')}</select></label>
+      </section>
+      <section class="card"><h2>Threads</h2>
+        ${open.length ? `<ul class="log">${open.map(t => `<li><b>${esc(t.name)}</b> <span class="small muted">${esc(t.kind)}</span> <button class="ghost small" data-solo="closeThread" data-v="${esc(t.id)}">Done</button></li>`).join('')}</ul>` : '<p class="muted small">Quests, NPCs and places you roll are kept here.</p>'}
+        <div class="row gap"><input id="soloThread" placeholder="Add a quest or lead" aria-label="New thread">${btn('addThread', 'Add')}</div>
+      </section>
+      <section class="card"><h2>Recent</h2>
+        ${recent.length ? `<ul class="log">${recent.map(e => `<li><b>${esc(e.title)}</b>: ${esc(e.text).replace(/\n/g, '<br>')}</li>`).join('')}</ul>` : '<p class="muted small">Results show up here and in the roll log on the Play page.</p>'}
+      </section>`;
+  }
+
+  // Adds the built encounter's SRD monsters to the Play page's enemy cards.
+  function addEncounter() {
+    const S = App().state(), M = E.MONSTERS || {}; let n = 0;
+    enc.monsters.forEach(m => { for (let i = 0; i < m.count; i++) { S.enemies.push(window.Tracker.makeEnemy({ ...M[m.slug], key: m.slug }, m.count > 1 ? `${m.name} ${i + 1}` : m.name, Date.now() + Math.floor(Math.random() * 1e6) + n++)); } });
+    enc = null; App().toast(`${n} ${n === 1 ? 'enemy' : 'enemies'} added on the Play page.`);
+  }
+
+  function act(a, v) {
+    const so = solo();
+    switch (a) {
+      case 'ask': so.ask(($('soloQ').value || '').trim() || 'Oracle', v, { oracle: $('soloOracle').value }); break;
+      case 'kw': so.keywords(2); break;
+      case 'notice': so.notice(); break;
+      case 'scene': so.sceneCheck(); break;
+      case 'event': so.randomEvent(); break;
+      case 'encRoll': so.encounterRoll(); break;
+      case 'enc': enc = so.buildEncounter(v, { env: so.state.world.env === 'wilderness' ? so.state.world.terrain : so.state.world.env }); so.add('event', 'Encounter', enc.text, { encounter: enc }); break;
+      case 'addEnc': addEncounter(); break;
+      case 'explore': so.explore('room'); break;
+      case 'npc': so.npc(); break;
+      case 'quest': so.quest(); break;
+      case 'villain': so.villain(); break;
+      case 'tavern': so.tavern(); break;
+      case 'rumour': so.rumour(); break;
+      case 'challenge': so.skillChallenge(); break;
+      case 'weather': so.add('travel', 'Weather', so.weather()); break;
+      case 'travel': so.travelDay(); break;
+      case 'camp': so.campNight(); break;
+      case 'fate': so.fate(); break;
+      case 'dgn': if (v === 'start') so.dungeonStart(); else so.dungeonStep(v); break;
+      case 'cave': so.caveStep(v); break;
+      case 'city': so.cityStep(); break;
+      case 'addThread': { const n = $('soloThread').value.trim(); if (!n) return $('soloThread').focus(); so.thread('quest', n, ''); break; }
+      case 'closeThread': so.updateThread(v, { status: 'closed' }); break;
+      default: return;
+    }
+    keep(); App().render();
+  }
+
+  document.addEventListener('click', ev => { const b = ev.target.closest('[data-solo]'); if (b) act(b.dataset.solo, b.dataset.v); });
+  document.addEventListener('change', ev => {
+    const t = ev.target, so = s; if (!so) return;
+    if (t.id === 'soloOracle') so.settings.oracle = t.value;
+    else if (t.id === 'soloEnv') so.state.world.env = t.value;
+    else if (t.id === 'soloTerrain') so.state.world.terrain = t.value;
+    else if (t.id === 'soloTable' && t.value) { so.logRoll(t.value, { kind: 'table', title: (so.table(t.value) || {}).name }); App().render(); }
+    else return;
+    keep();
+  });
+
+  window.SoloUI = { render, solo };
+})();

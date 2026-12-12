@@ -67,3 +67,4 @@ dialog { background:var(--card); color:var(--text); border:1px solid var(--line)
 .chip:disabled { opacity:.45; } p.miss:empty { display:none; }
 .spell { border-top:1px solid var(--line); padding:4px 0; } #skList { max-height:50vh; overflow:auto; margin-top:8px; }
 .creator .res { flex-wrap:wrap; } .creator .chip { text-transform:none; }
+#tab-solo .chip { text-transform:none; } .solo-last { margin:8px 0; padding:8px 10px; border-left:3px solid var(--accent); background:#2a303c; border-radius:6px; }
