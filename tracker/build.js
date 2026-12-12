@@ -61,7 +61,7 @@
   };
   // Subclass spells that are always prepared and don't count against your prepared spells (SRD 5.2).
   const SUBCLASS_SPELLS = {
-    'Life Domain': { 3: ['Aid', 'Bless', 'Cure Wounds', 'Lesser Restoration'], 5: ['Mass Healing Word', 'Revivify'], 7: ['Death Ward', 'Guardian of Faith'], 9: ['Mass Cure Wounds', 'Raise Dead'] },
+    'Life Domain': { 3: ['Aid', 'Bless', 'Cure Wounds', 'Lesser Restoration'], 5: ['Mass Healing Word', 'Revivify'], 7: ['Aura of Life', 'Death Ward'], 9: ['Greater Restoration', 'Mass Cure Wounds'] },
     'Oath of Devotion': { 3: ['Protection from Evil and Good', 'Shield of Faith'], 5: ['Aid', 'Zone of Truth'], 9: ['Beacon of Hope', 'Dispel Magic'], 13: ['Freedom of Movement', 'Guardian of Faith'], 17: ['Commune', 'Flame Strike'] },
     'Fiend Patron': { 3: ['Burning Hands', 'Command', 'Scorching Ray', 'Suggestion'], 5: ['Fireball', 'Stinking Cloud'], 7: ['Fire Shield', 'Wall of Fire'], 9: ['Geas', 'Insect Plague'] },
     'Draconic Sorcery': { 3: ['Alter Self', 'Chromatic Orb', 'Command', "Dragon's Breath"], 5: ['Fear', 'Fly'], 7: ['Arcane Eye', 'Charm Monster'], 9: ['Legend Lore', 'Summon Dragon'] }
@@ -85,7 +85,9 @@
     return Math.min(5, Math.ceil(L / 4));   // half casters (2024: slots from level 1)
   }
   const third = (cls, sub) => !(CLASSES[cls] || {}).caster && !!casterOf(cls, sub);
-  const cantripCount = (cls, L, sub) => { const t = third(cls, sub) ? (L >= 3 ? [2, 10, 99] : null) : CANTRIPS[cls] || (CLASSES[cls] || {}).cantrips; return t ? t[0] + (L >= t[1] ? 1 : 0) + (L >= t[2] ? 1 : 0) : 0; };
+  // picks: the build's, for an option that adds cantrips (Divine Order: Thaumaturge, cantrips: 1)
+  const cantripCount = (cls, L, sub, picks) => { const t = third(cls, sub) ? (L >= 3 ? [2, 10, 99] : null) : CANTRIPS[cls] || (CLASSES[cls] || {}).cantrips;
+    return (t ? t[0] + (L >= t[1] ? 1 : 0) + (L >= t[2] ? 1 : 0) : 0) + (picks ? featuresOf({ cls, sub, level: L }).reduce((n, f) => n + (+(optOf(f, picks) || {}).cantrips || 0), 0) : 0); };
   const preparedCount = (cls, L, sub) => (third(cls, sub) ? THIRD_PREPARED : PREPARED[cls] || (CLASSES[cls] || {}).known || [])[clampL(L) - 1] || 0;
   // The spells a build picks from. A one-third caster's Spellcasting feature names the class whose list it uses
   // ("Wizard spells with INT"); when it names none (a list made of schools), every spell is offered and the school filter narrows it.
@@ -93,9 +95,11 @@
   const SCHOOL_LISTS = { Thaumaturge: { count: { 1: 2, 3: 3, 5: 4, 9: 5 }, also: ['Elementalism', 'Prestidigitation', 'Thaumaturgy'] }, 'Weave Dancer': { count: { 3: 1, 7: 2, 13: 3 }, also: [] } };
   const SCHOOLS = ['Abjuration', 'Conjuration', 'Divination', 'Enchantment', 'Evocation', 'Illusion', 'Necromancy', 'Transmutation'];
   const schoolList = (cls, sub) => SCHOOL_LISTS[sub] || SCHOOL_LISTS[cls] || null;
-  // schools: the build's picks['Spell schools'], for a class above (others ignore it)
-  function spellList(cls, sub, maxL, schools) {
-    const sl = schoolList(cls, sub), all = spellListAll(cls, sub, maxL);
+  // schools: the build's picks['Spell schools'], for a class above (others ignore it). L: the level, for a feature that opens
+  // other classes' lists (Magical Secrets: spellLists ['Cleric', 'Druid', 'Wizard']).
+  function spellList(cls, sub, maxL, schools, L) {
+    const sl = schoolList(cls, sub), more = L ? featuresOf({ cls, sub, level: L }).flatMap(f => f.spellLists || []) : [];
+    const all = [...new Map(spellListAll(cls, sub, maxL).concat(...more.map(l => E.spellsFor(l, maxL))).map(x => [x.name, x])).values()];
     return sl && (schools || []).length ? all.filter(x => schools.includes(x.school) || sl.also.includes(x.name)) : all;
   }
   function spellListAll(cls, sub, maxL) {
@@ -111,19 +115,36 @@
     'Forest Gnome': { 1: ['Minor Illusion', 'Speak with Animals'] }, 'Rock Gnome': { 1: ['Mending', 'Prestidigitation'] },
     Abyssal: { 1: ['Poison Spray'], 3: ['Ray of Sickness'], 5: ['Hold Person'] }, Chthonic: { 1: ['Chill Touch'], 3: ['False Life'], 5: ['Ray of Enfeeblement'] }, Infernal: { 1: ['Fire Bolt'], 3: ['Hellish Rebuke'], 5: ['Darkness'] },
   };
-  // Spells a species trait, its option or a feat gives (cast once per Long Rest without a slot): name -> the feat tracker that counts the cast, or ''.
+  // Every spell a species trait, a feature, the option picked for it, a feat or an invocation gives, and how it is cast:
+  // name -> { ability, free, res (the tracker that counts the free casts; '' = once per Long Rest each), atWill, cost, share, needSlot }.
+  // Species traits and feats cast free by default; a class feature when it says so (spellsFree, spellsCard: its uses count them, spellsAtWill, spellsShare).
   function grantedSpells(b) {
-    const L = clampL(b.level), at = o => Object.entries(o || {}).filter(([lv]) => +lv <= L).flatMap(([, s]) => s), out = {}, picks = b.picks || {};
-    F.speciesTraits(b.species).forEach(f => { const pick = (f.choices || []).find(o => o.name === picks[f.name]);
-      at(f.spells).concat(pick ? at(pick.spells).concat(at(SPECIES_SPELLS[pick.name])) : []).forEach(n => { out[n] = ''; }); });
-    featFeatures(b).forEach(f => { const res = f.uses ? `Feat: ${featsFull(b).find(x => baseFeat(x) === f.name.replace(/ #\d+$/, '')) || f.name}` : '';
-      at(f.spells).concat(Object.keys(picks).filter(k => k.startsWith(f.name + ': spells')).flatMap(k => [].concat(picks[k]))).forEach(n => { if (f.spellsFree !== false) out[n] = res; }); });
+    b = withFrom(b);
+    const L = clampL(b.level), at = o => Object.entries(o || {}).filter(([lv]) => +lv <= L).flatMap(([, s]) => s), out = {}, picks = b.picks || {}, multi = multiOf(b);
+    const mine = m => [].concat(picks[m.key] || []).filter(x => m.options.some(o => o.name === x));
+    const picked = f => multi.filter(m => m.name === f.name && /: spells( \d+)?$/.test(m.key)).flatMap(mine);
+    const inv = multi.filter(m => m.key === 'Eldritch Invocations' || /: invocations$/.test(m.key)).flatMap(mine).map(n => Object.assign({ name: n, source: 'Invocation' }, F.INVOCATIONS[n]));
+    featuresOf(b).concat(featFeatures(b), inv).forEach(f => {
+      const o = optOf(f, picks) || {}, g = k => (o[k] !== undefined ? o[k] : f[k]), lin = SPECIES_SPELLS[o.name], feat = f.source === 'Feat', sp = !!f.species;   // F.speciesTraits tags its traits
+      const names = at(f.spells).concat(at(o.spells), at(lin), picked(f)); if (!names.length) return;
+      const sf = g('spellsFree'), share = g('spellsShare'), aw = g('spellsAtWill'), need = !!g('spellsNeedSlot'), uses = o.uses || f.uses;
+      const free = sf !== false && !need && !!(sp || feat || sf || g('spellsCard') || share || aw);
+      const card = o.uses ? `${f.name}: ${o.name}` : feat ? `Feat: ${f.full}` : f.name;   // the tracker derive makes for it
+      const res = share || (feat ? (g('spellsCard') ? card : '') : sp ? (uses || g('spellsCard') ? card : '') : (g('spellsCard') || typeof sf === 'object' ? f.spellsRes || card : ''));
+      let ab = o.spellAbility || f.spellAbility || (lin ? 'choose' : '');
+      // a feat that raises INT, WIS or CHA casts its spells with that ability (Fey-Touched)
+      if (!ab && feat && f.asi && (f.asi.options || []).every(a => ['int', 'wis', 'cha'].includes(a))) ab = (b.featAsi || {})[f.full] || '';
+      if (ab === 'choose') ab = [].concat(picks[`${f.name}: ability`] || [])[0] || '';
+      names.forEach(n => { if (out[n] && (out[n].free || !free)) return;   // a spell two sources give: the free one, else the first
+        out[n] = { ability: ab || undefined, free, res, atWill: aw === true || [].concat(aw || []).includes(n), cost: (g('spellCost') || {})[n], share: share || undefined, needSlot: need }; });
+    });
     return out;
   }
-  const alwaysPrepared = b => { const L = clampL(b.level), at = o => Object.entries(o || {}).filter(([lv]) => +lv <= L).flatMap(([, s]) => s);
-    const picked = Object.keys(b.picks || {}).filter(k => /: spells( \d+)?$/.test(k)).flatMap(k => [].concat(b.picks[k]));
-    return [...new Set(at(L >= 3 && SUBCLASS_SPELLS[b.sub]).concat(b.cls ? featuresOf(b).flatMap(f => at(f.spells)) : [], featsOfBuild(b).flatMap(n => at((F.FEATS[n] || {}).spells)), picked, Object.keys(grantedSpells(b))))].filter(n => E.findSpell(n)); };
+  // spellsNeedSlot: only once you have slots of the spell's level
+  const alwaysPrepared = b => { const L = clampL(b.level), at = o => Object.entries(o || {}).filter(([lv]) => +lv <= L).flatMap(([, s]) => s), g = grantedSpells(b), top = maxSpellLevel(b.cls, L, b.sub);
+    return [...new Set(at(L >= 3 && SUBCLASS_SPELLS[b.sub]).concat(Object.keys(g).filter(n => !g[n].needSlot || (E.findSpell(n) || {}).level <= top)))].filter(n => E.findSpell(n)); };
   const byLevel = (spec, L) => { if (spec === null || typeof spec !== 'object') return spec; let v; Object.keys(spec).map(Number).sort((a, b) => a - b).forEach(k => { if (L >= k) v = spec[k]; }); return v; };
+  const ordinal = n => n + (Math.floor(n % 100 / 10) === 1 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
 
   // Every feature the build has at its level, each with the option picked for it (b.picks[feature name]).
   function featuresOf(b) {
@@ -131,21 +152,50 @@
     const traits = F.speciesTraits(b.species);
     // js/data.js lists a few species features with uses that engine/features.js leaves out (Stonecunning, Heroic Inspiration)
     const more = ((SPECIES[b.species] || {}).trackers || []).filter(t => !traits.some(f => f.name === t.name)).map(t => Object.assign({ source: b.species }, t));
-    return [].concat(traits, more, F.classFeatures(b.cls), b.sub && L >= 3 ? F.subclassFeatures(b.sub) : []).filter(f => (f.level || 1) <= L);
+    const own = [].concat(F.classFeatures(b.cls), b.sub && L >= 3 ? F.subclassFeatures(b.sub) : []).filter(f => (f.level || 1) <= L);
+    // extraTraits: { from: 'Variable Trait', count }: a feat or feature that gives more picks of a species trait, "Variable Trait (4th)"...
+    const extra = []; own.concat(featFeatures(b)).filter(f => f.extraTraits).forEach(f => { const x = f.extraTraits, like = traits.filter(t => t.distinct === x.from || t.name.startsWith(x.from)); if (!like.length) return;
+      for (let i = 0; i < (x.count || 1); i++) extra.push(Object.assign({}, like[0], { name: `${x.from} (${ordinal(like.length + extra.length + 1)})`, level: 1, source: f.name })); });
+    return [].concat(traits, more, extra, own).filter(f => (f.level || 1) <= L);
   }
-  // The choices the creator must ask: features with options, and Fighting Style.
+  // choiceFrom: { key, index }: the feature's option is not asked; it is the index-th pick of b.picks[key]
+  // (Tapestry's Thread: the 1st of 'Spell schools', in the order they were tapped). Returns the build with those picks filled in.
+  function withFrom(b) {
+    const fs = featuresOf(b).filter(f => f.choiceFrom); if (!fs.length) return b;
+    const picks = Object.assign({}, b.picks); fs.forEach(f => { picks[f.name] = [].concat(picks[f.choiceFrom.key] || [])[f.choiceFrom.index || 0]; });
+    return Object.assign({}, b, { picks });
+  }
+  // The option picked for a feature; a Fighting Style feature's is the style feat (or class style) itself.
+  const optOf = (f, picks) => { const v = picks[f.name], s = f.style && (F.FEATS[v] || F.CLASS_STYLES[v]); return s ? Object.assign({ name: v }, s) : (f.choices || []).find(o => o.name === v) || null; };
+  // A prerequisite the build can be checked against: species (a word of it), feat(s) taken, choice (any pick), level.
+  // (featOptions checks ability scores and spellcasting.)
+  const words = x => ` ${String(x || '').toLowerCase().trim().replace(/\s+/g, ' ')} `;
+  function meets(b, pr) {
+    if (!pr) return true; const any = v => [].concat(v), vals = [].concat(...Object.values(b.picks || {}));
+    return (pr.species === undefined || any(pr.species).some(s => words(b.species).includes(words(s)))) && (pr.feat === undefined || any(pr.feat).some(n => featsOfBuild(b).includes(baseFeat(n))))
+      && (pr.choice === undefined || any(pr.choice).some(n => vals.includes(n))) && (pr.level === undefined || clampL(b.level) >= pr.level);
+  }
+  const featAllowed = (b, name) => meets(b, (F.FEATS[baseFeat(name)] || {}).prereq);
+  // The choices the creator must ask: features with options, and Fighting Style. A choiceFrom one is shown, not asked (fixed).
   function choicesOf(b) {
-    const styles = Object.keys(F.FEATS).filter(k => F.FEATS[k].cat === 'fightingStyle').map(k => ({ name: k, text: F.FEATS[k].text }));
+    b = withFrom(b);
     const all = featuresOf(b).concat(featFeatures(b)), picks = b.picks || {};
+    // Fighting Style: the style feats (a pack's class-only one carries cls) and the class's own (Blessed Warrior), less a style taken on another one
+    const styles = f => Object.keys(F.FEATS).filter(k => F.FEATS[k].cat === 'fightingStyle' && (!F.FEATS[k].cls || (f.source !== 'Feat' && [].concat(F.FEATS[k].cls).includes(b.cls))))
+      .concat(f.source === 'Feat' ? [] : Object.keys(F.CLASS_STYLES).filter(k => F.CLASS_STYLES[k].cls === b.cls))
+      .filter(k => !all.some(g => g !== f && g.style && picks[g.name] === k)).map(k => ({ name: k, text: (F.FEATS[k] || F.CLASS_STYLES[k]).text }));
     // distinct: features sharing the key (three Variable Traits, Tapestry's Threads) can't take the same option twice
     const taken = f => all.filter(g => g !== f && f.distinct && g.distinct === f.distinct).map(g => picks[g.name]).filter(Boolean);
-    return all.filter(f => f.choices || f.style).map(f => ({ name: f.name, source: f.source, options: f.choices ? f.choices.filter(o => !taken(f).includes(o.name)) : styles }));
+    return all.filter(f => f.choices || f.style).map(f => f.choiceFrom ? { name: f.name, source: f.source, fixed: true, from: f.choiceFrom, options: f.choices.filter(o => o.name === picks[f.name]) }
+      : { name: f.name, source: f.source, options: f.choices ? f.choices.filter(o => !taken(f).includes(o.name) && meets(b, o.prereq)) : styles(f) });
   }
   // The features that make you pick several things: maneuvers and the like (pick), extra skills, Expertise, Metamagic,
   // Eldritch Invocations, Weapon Mastery. Picks are lists in b.picks[key]; the engine reads the same keys from sheet.choices.
-  // Spells a spellPick spec offers: { count, level, lists, schools, names, ritual } (Fey-Touched, Mystic Insights, Spell Surge, Pact of the Tome).
-  const spellsFor = spec => Object.values(E.SPELLS).filter(x => (spec.level == null || x.level === spec.level) && (!spec.lists || spec.lists.some(l => (x.classes || []).includes(l)))
-    && (!spec.schools || spec.schools.includes(x.school)) && (!spec.names || spec.names.includes(x.name)) && (!spec.ritual || x.ritual)).map(x => ({ name: x.name, label: `${x.name}${x.level ? '' : ' (cantrip)'}` })).sort((x, y) => x.name.localeCompare(y.name));
+  // Spells a spellPick spec offers: { count, level, lists, schools, names, ritual, maxLevel } (Fey-Touched, Mystic Insights, Spell Surge, Pact of the Tome).
+  // maxLevel: a level, or 'slots' (up to the highest level of slot the build has: Magical Discoveries).
+  const spellsFor = (spec, b) => { const top = spec.maxLevel === 'slots' ? (b ? maxSpellLevel(b.cls, clampL(b.level), b.sub) : 9) : spec.maxLevel == null ? 9 : spec.maxLevel;
+    return Object.values(E.SPELLS).filter(x => (spec.level == null || x.level === spec.level) && x.level <= top && (!spec.lists || spec.lists.some(l => (x.classes || []).includes(l)))
+    && (!spec.schools || spec.schools.includes(x.school)) && (!spec.names || spec.names.includes(x.name)) && (!spec.ritual || x.ritual)).map(x => ({ name: x.name, label: `${x.name}${x.level ? '' : ' (cantrip)'}` })).sort((x, y) => x.name.localeCompare(y.name)); };
   // Pact of the Tome's Book of Shadows: three cantrips and two level 1 rituals from any class
   const TOME = [{ count: 3, level: 0, label: 'Book of Shadows cantrips' }, { count: 2, level: 1, ritual: true, label: 'Book of Shadows rituals' }];
   // The feats the build has: the background's (or its swap), Human Versatile, those taken at improvements, and Lessons of the First Ones.
@@ -153,75 +203,106 @@
   const featsFull = b => [b.bgFeat || (BACKGROUNDS[b.bg] || {}).feat, b.originFeat].concat(b.feats || [], [].concat((b.picks || {})['Lessons of the First Ones'] || [])).filter(Boolean);
   const featsOfBuild = b => featsFull(b).map(baseFeat);
   // A feat as a feature, so its choices, skill picks and spell picks are asked like a class feature's:
-  // Magic Initiate (its list from the name, "Magic Initiate (Wizard)", or asked), Skilled (three skills), Elemental Adept (a type).
+  // Magic Initiate (its list from the name, "Magic Initiate (Wizard)", or asked; INT, WIS or CHA asked), Skilled (three skills), Elemental Adept (a type).
   function featFeatures(b) {
     const seen = {};
     return featsFull(b).map(full => {
       const name = baseFeat(full), d = F.FEATS[name]; if (!d) return null;
       const k = seen[name] = (seen[name] || 0) + 1, key = k > 1 ? `${name} #${k}` : name;   // a repeatable feat taken twice asks twice
-      const f = Object.assign({ name: key, source: 'Feat', level: 1 }, d);
+      const f = Object.assign({ name: key, full, source: 'Feat', level: 1 }, d);
       if (d.choose && d.choose.list) { const list = (/\((\w+)\)/.exec(full) || [])[1] || ((b.picks || {})[key]);
         if (!/\(/.test(full)) f.choices = d.choose.list.map(l => ({ name: l, text: `Spells from the ${l} list.` }));
-        f.spellPick = list ? [{ count: 2, level: 0, lists: [list] }, { count: 1, level: 1, lists: [list] }] : []; }
+        f.spellPick = list ? [{ count: 2, level: 0, lists: [list] }, { count: 1, level: 1, lists: [list] }] : []; f.spellAbility = d.spellAbility || 'choose'; }
       if (d.choose && d.choose.skills) f.skillChoice = { count: d.choose.skills, options: 'all' };
       return f;
     }).filter(Boolean);
   }
+  // Skills a feature, its option or a feat gives outright (skills: ['stealth'] or 'all'; skillOrExpertise: ['arcana'] too, as known skills).
+  const fixedSkills = (all, picks, key = 'skills') => [...new Set(all.flatMap(f => [].concat(f[key] || [], (optOf(f, picks) || {})[key] || [])).flatMap(s => (s === 'all' ? Object.keys(T.SKILLS) : [s])))];
+  const ABIL_ASK = ['int', 'wis', 'cha'].map(a => ({ name: a, label: a.toUpperCase() }));
   function multiOf(b) {
-    const L = clampL(b.level), n = v => byLevel(v, L) || 0, picks = b.picks || {};
+    b = withFrom(b);
+    const L = clampL(b.level), n = v => byLevel(v, L) || 0, picks = b.picks || {}, all = featuresOf(b).concat(featFeatures(b));
     const named = o => Object.entries(o).map(([name, v]) => ({ name, text: v.text || v }));
-    const skill = ks => ks.map(k => ({ name: k, label: T.SKILL_NAMES[k] }));
-    const base = [].concat((BACKGROUNDS[b.bg] || {}).skills || [], b.skillsClass || [], b.skillsSpecies || []);
+    const skill = ks => ks.filter(k => T.SKILLS[k]).map(k => ({ name: k, label: T.SKILL_NAMES[k] }));
+    const base = [].concat((BACKGROUNDS[b.bg] || {}).skills || [], b.skillsClass || [], b.skillsSpecies || [], fixedSkills(all, picks), fixedSkills(all, picks, 'skillOrExpertise'));
     const got = (end, not) => Object.keys(picks).filter(k => k.endsWith(end) && k !== not).flatMap(k => picks[k]);
-    return featuresOf(b).concat(featFeatures(b)).flatMap(f => {
-      const out = [], add = (key, count, options) => { if (count > 0 && options.length) out.push({ name: f.name, source: f.source, key, count: Math.min(count, options.length), options }); };
-      if (f.pick) add(f.pick.key, n(f.pick.count), (f.options || []).filter(o => (o.level || o.min || 1) <= L));
+    const inv = Object.keys(picks).filter(k => k === 'Eldritch Invocations' || /: invocations$/.test(k)).flatMap(k => [].concat(picks[k]));
+    // Archmastery: only the options of the primary school (the option's school, or its text's first word)
+    const prim = [].concat(picks['Spell schools'] || [])[0], school = o => o.school || SCHOOLS.find(s => String(o.text || '').startsWith(s + '.'));
+    // addSpellPick: { to, names }: another feature's spell pick offers more names (the Magus subclasses' "Spell Surge can also cast X or Y")
+    const adds = to => all.flatMap(h => [].concat(h.addSpellPick || [], (optOf(h, picks) || {}).addSpellPick || [])).filter(a => a.to === to).flatMap(a => a.names);
+    return all.flatMap(f => {
+      const out = [], o = optOf(f, picks) || {}, g = k => f[k] || o[k], feat = f.source === 'Feat';
+      // ordered: a choiceFrom reads this pick by position, so the tap order counts (1st, 2nd...)
+      const add = (key, count, options, more) => { if (count > 0 && options.length) out.push(Object.assign({ name: f.name, source: f.source, key, count: Math.min(count, options.length), options }, all.some(h => h.choiceFrom && h.choiceFrom.key === key) ? { ordered: true } : {}, more)); };
+      if (f.pick) add(f.pick.key, n(f.pick.count), (f.options || []).filter(x => (x.level || x.min || 1) <= L && (!prim || !school(x) || school(x) === prim)));
       if (f.name === 'Spellcasting' && schoolList(b.cls, f.sub ? b.sub : '')) add('Spell schools', n(schoolList(b.cls, f.sub ? b.sub : '').count), SCHOOLS.map(x => ({ name: x, label: x })));
-      if (f.skillChoice) add(f.name + ': skills', n(f.skillChoice.count), skill(f.skillChoice.options === 'all' ? Object.keys(T.SKILLS) : f.skillChoice.options).filter(o => !base.includes(o.name) && !got(': skills', f.name + ': skills').includes(o.name)));
-      if (f.expertise) add(f.name + ': expertise', n(f.expertise), skill([...new Set(base.concat(got(': skills')))].filter(k => (!f.expertiseFrom || f.expertiseFrom.includes(k)) && !got(': expertise', f.name + ': expertise').includes(k))));
-      if (f.metamagic) add('Metamagic', n(f.metamagic), named(F.METAMAGIC));
-      if (f.invocations) { const inv = [].concat(picks['Eldritch Invocations'] || []);   // a prerequisite (Pact of the Blade, Thirsting Blade) must be picked too
-        add('Eldritch Invocations', n(f.invocations), named(F.INVOCATIONS).filter(o => (F.INVOCATIONS[o.name].min || 1) <= L && (!F.INVOCATIONS[o.name].needs || inv.includes(F.INVOCATIONS[o.name].needs) || inv.includes(o.name)))
-          .map(o => Object.assign(o, F.INVOCATIONS[o.name].needs ? { text: `Needs ${F.INVOCATIONS[o.name].needs}. ${o.text}` } : {})));
-        if (inv.includes('Pact of the Tome')) TOME.forEach((x, i) => add(`Pact of the Tome: spells ${i + 1}`, x.count, spellsFor(x)));
-        const lessons = inv.filter(x => x === 'Lessons of the First Ones').length;
-        if (lessons) add('Lessons of the First Ones', lessons, Object.keys(F.FEATS).filter(k => F.FEATS[k].cat === 'origin').map(k => ({ name: k, text: F.FEATS[k].text }))); }
-      // a feature (or the option picked for it) that asks which spell(s): Mystic Insights, Spell Surge
-      const opt = (f.choices || []).find(o => o.name === picks[f.name]);
-      [].concat(f.spellPick || [], (opt && opt.spellPick) || []).filter(x => (x.from || 1) <= L).forEach((x, i) => add(`${f.name}: spells${i ? ' ' + (i + 1) : ''}`, x.count, spellsFor(x)));
+      // skillChoice (the feature's or its option's). orExpertise / expertiseFrom 'self': a skill you have may be picked (Expertise then);
+      // orElse: [skills] to fill the count when the listed ones are known already ("or another skill")
+      const sc = g('skillChoice');
+      if (sc) { const key = f.name + ': skills', keep = sc.orExpertise || f.expertiseFrom === 'self', ok = k => keep || (!base.includes(k) && !got(': skills', key).includes(k)), list = s => (s === 'all' ? Object.keys(T.SKILLS) : s || []);
+        const opts = list(sc.options).filter(ok);
+        add(key, n(sc.count), skill(opts.length < n(sc.count) ? opts.concat(list(sc.orElse).filter(k => ok(k) && !opts.includes(k))) : opts), sc.orExpertise ? { orExpertise: true } : undefined); }
+      const ex = g('expertise');
+      if (ex) { const key = f.name + ': expertise', self = f.expertiseFrom === 'self' && [].concat(picks[f.name + ': skills'] || [], fixedSkills([f], picks), fixedSkills([f], picks, 'skillOrExpertise'));
+        add(key, n(ex), skill([...new Set(self || base.concat(got(': skills')))].filter(k => (self || !f.expertiseFrom || f.expertiseFrom.includes(k)) && !got(': expertise', key).includes(k)))); }
+      // a feat's Metamagic or invocations (Metamagic Adept, Eldritch Adept) are its own picks, under '<feat>: metamagic' / '<feat>: invocations'
+      if (g('metamagic')) add(feat ? f.name + ': metamagic' : 'Metamagic', n(g('metamagic')), named(F.METAMAGIC));
+      if (f.invocations) { const key = feat ? f.name + ': invocations' : 'Eldritch Invocations', own = [].concat(picks[key] || []);
+        // a prerequisite (Pact of the Blade, Thirsting Blade) must be picked too; a feat's, for a non-Warlock: only those with none
+        add(key, n(f.invocations), named(F.INVOCATIONS).filter(o => { const iv = F.INVOCATIONS[o.name]; return feat && b.cls !== 'Warlock' ? !iv.needs && (iv.min || 1) <= 1 : (iv.min || 1) <= L && (!iv.needs || inv.includes(iv.needs) || inv.includes(o.name)); })
+          .filter(o => !feat || !(picks['Eldritch Invocations'] || []).includes(o.name)).map(o => Object.assign(o, F.INVOCATIONS[o.name].needs ? { text: `Needs ${F.INVOCATIONS[o.name].needs}. ${o.text}` } : {})));
+        if (own.includes('Pact of the Tome')) TOME.forEach((x, i) => add(`Pact of the Tome: spells ${i + 1}`, x.count, spellsFor(x)));
+        const lessons = own.filter(x => x === 'Lessons of the First Ones').length;
+        if (lessons) add('Lessons of the First Ones', lessons, Object.keys(F.FEATS).filter(k => F.FEATS[k].cat === 'origin' && meets(b, F.FEATS[k].prereq)).map(k => ({ name: k, text: F.FEATS[k].text }))); }
+      // a feature (or the option picked for it) that asks which spell(s): Mystic Insights, Spell Surge; count: a number, by level ({1:1, 5:2}) or 'pb'
+      const extra = adds(f.name);
+      // lists '$pick:<feat>': that feat's list (Magic Initiate (Wizard), or its pick); schools '$choice': the school picked for this feature
+      const from = x => Object.assign({}, x, extra.length && x.names ? { names: x.names.concat(extra) } : {}, /^\$pick:/.test(x.lists) ? { lists: [(/\((\w+)\)/.exec(featsFull(b).find(n => baseFeat(n) === x.lists.slice(6)) || '') || [])[1] || picks[x.lists.slice(6)]].filter(Boolean) } : {},
+        x.schools === '$choice' ? { schools: [].concat(picks[f.name] || []) } : {});
+      [].concat(f.spellPick || [], o.spellPick || []).filter(x => (x.from || 1) <= L).forEach((x, i) => add(`${f.name}: spells${i ? ' ' + (i + 1) : ''}`, F.scale(x.count, { level: L }), spellsFor(from(x), b)));
+      // spellAbility 'choose' (and the lineages' "INT, WIS or CHA"): asked once per source
+      if ((o.spellAbility || f.spellAbility || (SPECIES_SPELLS[o.name] ? 'choose' : '')) === 'choose') add(f.name + ': ability', 1, ABIL_ASK);
       const m = (f.fx || []).find(x => x.type === 'mastery');
       if (m) add('Weapon Mastery', n(m.value), Object.keys(F.WEAPONS).filter(k => F.WEAPONS[k].mastery && (!/melee/.test(f.text) || F.WEAPONS[k].range === 'melee')).map(k => ({ name: k, label: `${k} (${F.WEAPONS[k].mastery})` })));
       return out;
     });
   }
   const pointBuyCost = base => T.ABILS.reduce((n, a) => n + (PB_COST[base[a]] === undefined ? 99 : PB_COST[base[a]]), 0);
-  const suggestScores = cls => Object.fromEntries((PRIORITY[cls] || T.ABILS).map((a, i) => [a, ARRAY[i]]));
+  // a pack class: its own priority, else its casting ability, then its saves, then the rest
+  const priorityOf = cls => PRIORITY[cls] || (CLASSES[cls] || {}).priority || [...new Set([((CLASSES[cls] || {}).caster || {}).ability].concat((CLASSES[cls] || {}).saves || [], T.ABILS).filter(a => T.ABILS.includes(a)))];
+  const suggestScores = cls => Object.fromEntries(priorityOf(cls).map((a, i) => [a, ARRAY[i]]));
   function finalScores(b) {
     // a feat taken at a level-up can raise one ability (b.featAsi: feat -> ability)
     const epic = a => (b.feats || []).reduce((n, f) => n + ((b.featAsi || {})[f] === a && (((F.FEATS[f] || {}).asi || {}).max || 20) > 20 ? ((F.FEATS[f] || {}).asi || {}).amount || 1 : 0), 0);
     const fromFeats = a => (b.feats || []).reduce((n, f) => n + ((b.featAsi || {})[f] === a ? ((F.FEATS[f] || {}).asi || {}).amount || 1 : 0), 0);
     // an Epic Boon raises a score up to 30 (its asi.max); everything else stops at 20
     const cap = a => Math.max(20, ...(b.feats || []).filter(f => (b.featAsi || {})[f] === a).map(f => ((F.FEATS[f] || {}).asi || {}).max || 20));
-    return Object.fromEntries(T.ABILS.map(a => { const plain = Math.min(20, (+b.base[a] || 10) + ((b.bgBonus || {})[a] || 0) + ((b.asi || {})[a] || 0) + fromFeats(a) - epic(a)); return [a, Math.min(cap(a), plain + epic(a))]; }));
+    const s = Object.fromEntries(T.ABILS.map(a => { const plain = Math.min(20, (+b.base[a] || 10) + ((b.bgBonus || {})[a] || 0) + ((b.asi || {})[a] || 0) + fromFeats(a) - epic(a)); return [a, Math.min(cap(a), plain + epic(a))]; }));
+    // abil effects of features and their options (Primal Champion: STR and CON +4, max 25), on top of the usual cap
+    const bb = withFrom(b), picks = bb.picks || {};
+    featuresOf(bb).forEach(f => [].concat(f.fx || [], (optOf(f, picks) || {}).fx || []).forEach(x => { if (x.type === 'abil' && s[x.target] !== undefined) s[x.target] = Math.max(s[x.target], Math.min(x.max || 20, s[x.target] + (+x.value || 0))); }));
+    return s;
   }
 
   // The sheet for a build. prev (the sheet being levelled up) keeps its used counts, HP lost, notes and gear.
-  function derive(b, prev) {
-    const L = clampL(b.level), cls = CLASSES[b.cls] || {}, sp = SPECIES[b.species] || {}, bg = BACKGROUNDS[b.bg] || {};
+  function derive(b0, prev) {
+    const b = withFrom(b0), L = clampL(b.level), cls = CLASSES[b.cls] || {}, sp = SPECIES[b.species] || {}, bg = BACKGROUNDS[b.bg] || {};
     const stats = finalScores(b), mods = Object.fromEntries(T.ABILS.map(a => [a, T.mod(stats[a])])), pb = Math.ceil(L / 4) + 1;
     const ctx = { level: L, pb, mods }, picks = b.picks || {};
-    let speed = parseInt(sp.speed, 10) || 30, senses = sp.senses || '', hpBonus = 0;
+    const speed = parseInt(sp.speed, 10) || 30, senses = sp.senses || ''; let hpBonus = 0;
     const fxHp = fx => (fx || []).forEach(x => { if (x.type === 'hp') hpBonus += F.scale(x.value, ctx) || 0; });   // Tough and the like
     const old = Object.fromEntries(((prev && prev.trackers) || []).map(t => [t.name, t]));
     const tracker = (name, o) => Object.assign({ id: (old[name] || {}).id || uid(), name, max: 0, used: Math.min((old[name] || {}).used || 0, o.max || 0), recharge: null, desc: '' }, o);
-    const multi = multiOf(b), mine = m => [].concat(picks[m.key] || []).filter(x => m.options.some(o => o.name === x));
+    const multi = multiOf(b), mine = m => [].concat(picks[m.key] || []).filter(x => m.options.some(o => o.name === x)), all = featuresOf(b).concat(featFeatures(b));
+    // a picked option's sense, speed and the like are the engine's to add (F.derive): the sheet keeps the species' own
     const trackers = featuresOf(b).map(f => {
-      const opts = f.choices || (f.style ? choicesOf(b).find(c => c.name === f.name).options : null);
-      const pick = opts && opts.find(o => o.name === picks[f.name]);
-      ((pick && pick.fx) || []).forEach(x => { if (x.type === 'sense') senses = x.value; });   // a speed effect is the engine's to add (F.derive), not the sheet's
+      const pick = optOf(f, picks);
       fxHp(f.fx); fxHp(pick && pick.fx);
-      const roll = byLevel((pick && pick.roll) || f.roll, L), uses = (pick && pick.uses) || f.uses;   // an option with its own uses (Variable Traits)
-      return tracker(pick ? `${f.name}: ${pick.name}` : f.name, { max: uses ? F.scale(uses, ctx) : 0, recharge: byLevel((pick && pick.uses && pick.recharge) || f.recharge, L) || null,
+      // an option with its own uses (Variable Traits); spellsFree: { uses, recharge }: the feature's card counts its free casts
+      const sf = typeof f.spellsFree === 'object' ? f.spellsFree : {}, roll = byLevel((pick && pick.roll) || f.roll, L), uses = (pick && pick.uses) || f.uses || sf.uses;
+      return tracker(pick ? `${f.name}: ${pick.name}` : f.name, { max: uses ? F.scale(uses, ctx) : 0, recharge: byLevel((pick && pick.uses && pick.recharge) || f.recharge || sf.recharge, L) || null,
         desc: [f.text, pick && pick.text, roll && `Roll ${roll}.`].concat(multi.filter(m => m.name === f.name && mine(m).length).map(m => `Chosen: ${mine(m).map(x => { const o = m.options.find(y => y.name === x); return o.label || (o.text ? `${x} (${o.text})` : x); }).join('; ')}.`)).filter(Boolean).join(' '), source: f.source });
     });
     const feat = (name, why) => { const d = F.FEATS[String(name).replace(/\s*\(.*\)$/, '')] || {}, ch = picks[baseFeat(name)], opt = (d.choices || []).find(o => o.name === ch);
@@ -233,19 +314,29 @@
     [].concat(picks['Lessons of the First Ones'] || []).forEach(n => feat(n, 'Origin feat from Lessons of the First Ones.'));
     (prev ? prev.trackers : []).filter(t => t.custom).forEach(t => trackers.push(t));
 
-    const skills = {}, expertise = Object.assign({}, prev && prev.expertise), ends = e => multi.filter(m => m.key.endsWith(e)).flatMap(mine);
-    [].concat(bg.skills || [], b.skillsClass || [], b.skillsSpecies || [], ends(': skills')).forEach(s => { skills[s] = true; });
+    const skills = {}, expertise = Object.assign({}, prev && prev.expertise), ends = e => multi.filter(m => m.key.endsWith(e) && !m.orExpertise).flatMap(mine);
+    [].concat(bg.skills || [], b.skillsClass || [], b.skillsSpecies || [], ends(': skills'), fixedSkills(all, picks)).forEach(s => { skills[s] = true; });
+    // proficiency, or Expertise when you have it already (skillOrExpertise, skillChoice.orExpertise)
+    multi.filter(m => m.orExpertise).flatMap(mine).concat(fixedSkills(all, picks, 'skillOrExpertise')).forEach(s => { if (skills[s]) expertise[s] = true; else skills[s] = true; });
     ends(': expertise').forEach(s => { expertise[s] = true; });
     const kit = kitsOf(b.cls)[b.kit || 0] || { items: [], gp: 0 };
     const bgKit = b.bgKit === 'gp' || !bg.kit ? { items: [], gp: 50 } : bg.kit;
     const items = prev ? null : kit.items.concat(bgKit.items);
-    const inventory = prev ? prev.inventory : items.map(([qty, name]) => ({ id: uid(), name, qty }));
+    const inventory = prev ? prev.inventory.slice() : items.map(([qty, name]) => ({ id: uid(), name, qty }));
     const has = n => inventory.some(i => i.name === n);
-    const weapons = prev ? prev.weapons : [...new Set(items.map(i => i[1]))].filter(n => F.WEAPONS[n]).map(n => weapon(n, mods, b.cls));
+    const weapons = prev ? prev.weapons.slice() : [...new Set(items.map(i => i[1]))].filter(n => F.WEAPONS[n]).map(n => weapon(n, mods, b.cls));
     if (!prev && !weapons.length && cls.startWeapon) weapons.push(Object.assign({ id: uid(), isProf: true }, cls.startWeapon));
-    // an Unarmed Strike row when it is worth a button: Monk (Martial Arts die), Tavern Brawler (1d4), Unarmed Fighting (1d6)
+    // what features, their options and feats bring: unarmed (true, or { dice, type, ability, dex: the better of STR and DEX }: Claws 1d4 Slashing), weapon
+    // ({ name, dmgDice, dmgType, ability ('finesse': the better of STR and DEX), range }: Psychic Blade), items ([[qty, name]]: a gained feature's kit)
+    const gives = k => all.flatMap(f => [].concat(f[k] || [], (optOf(f, picks) || {})[k] || []).map(v => [v, f]));
+    const best = mods.dex > mods.str ? 'dex' : 'str', ab = a => (a === 'finesse' ? best : a || 'str');
+    gives('items').forEach(([[qty, name], f]) => { if ((!prev || (f.level || 1) > +prev.level) && !has(name)) inventory.push({ id: uid(), name, qty }); });
+    gives('weapon').forEach(([w]) => { if (!weapons.some(x => x.name === w.name)) weapons.push(Object.assign({ id: uid(), isProf: true, range: 'melee' }, w, { ability: ab(w.ability) })); });
+    // an Unarmed Strike row when it is worth a button: Monk (Martial Arts die), Tavern Brawler (1d4), Unarmed Fighting (1d6), a natural weapon
     const fl = featsOfBuild(b), uf = picks['Fighting Style'] === 'Unarmed Fighting' || fl.includes('Unarmed Fighting'), tb = fl.includes('Tavern Brawler');
-    if ((b.cls === 'Monk' || uf || tb) && !weapons.some(w => /^Unarmed Strike/.test(w.name))) weapons.push({ id: uid(), name: 'Unarmed Strike', ability: b.cls === 'Monk' && mods.dex > mods.str ? 'dex' : 'str', dmgDice: uf ? '1d6' : tb ? '1d4' : '1', dmgType: 'Bludgeoning', isProf: true, range: 'melee' });
+    const ua = gives('unarmed').map(([u]) => (u === true ? {} : u)).sort((x, y) => F.diceMax(y.dice || '1') - F.diceMax(x.dice || '1'))[0];
+    if ((b.cls === 'Monk' || uf || tb || ua) && !weapons.some(w => /^Unarmed Strike/.test(w.name))) weapons.push({ id: uid(), name: 'Unarmed Strike', ability: b.cls === 'Monk' || (ua && ua.dex) ? best : ab(ua && ua.ability),
+      dmgDice: uf ? '1d6' : ua && ua.dice ? ua.dice : tb ? '1d4' : '1', dmgType: (ua && ua.type) || 'Bludgeoning', isProf: true, range: 'melee' });
 
     const armor = Object.keys(ARMOR).filter(has).map(n => ARMOR[n]).sort((x, y) => y.base - x.base)[0];
     let ac = armor ? armor.base + Math.min(mods.dex, armor.dex) : 10 + mods.dex + (b.cls === 'Barbarian' ? mods.con : b.cls === 'Monk' ? mods.wis : b.sub === 'Draconic Sorcery' && L >= 3 ? mods.cha : 0);
@@ -255,8 +346,19 @@
     const maxHp = Math.max(L, hd + mods.con + (L - 1) * (hd / 2 + 1 + mods.con) + (sp.hpPerLevel || 0) * L + hpBonus);
     const c = casterOf(b.cls, L >= 3 && b.sub), spellSlots = slotsFor(c, L, prev);
     const spells = spellRows([].concat(b.cantrips || [], b.spells || [], alwaysPrepared(b))).concat(((prev && prev.spells) || []).filter(s => s.custom));   // spells you added yourself stay
+    // each spell's own casting ability (row.ability) and free cast: row.free = { res, used, cost } (res: the tracker it spends,
+    // else once per Long Rest), row.atWill. spellsShare: one tracker of that name, 1 per Long Rest, counts them all.
     const free = grantedSpells(b), was = Object.fromEntries(((prev && prev.spells) || []).map(x => [x.name, x.free]));
-    spells.forEach(x => { if (x.name in free && +x.level > 0) x.free = { res: free[x.name] || undefined, used: Math.min(1, ((was[x.name] || {}).used) || 0) }; });   // once per Long Rest without a slot
+    spells.forEach(x => { const g = free[x.name]; if (!g) return; if (g.ability) x.ability = g.ability; if (!g.free || !+x.level) return;
+      x.free = Object.assign({ res: g.res || undefined, used: Math.min(1, ((was[x.name] || {}).used) || 0) }, g.cost > 1 ? { cost: g.cost } : {}); if (g.atWill) x.atWill = true; });
+    [...new Set(Object.values(free).map(g => g.share).filter(Boolean))].forEach(s => trackers.push(tracker(s, { max: 1, recharge: 'long', desc: `One free cast of: ${Object.keys(free).filter(n => free[n].share === s).join(', ')}.` })));
+    // the engine reads the keys of the build's current features only (a Fighting Style left from another class must not count);
+    // an Eldritch Adept's invocation joins the Warlock's list
+    const keys = new Set(choicesOf(b).map(x => x.name).concat(multi.map(m => m.key))), choices = Object.fromEntries(Object.entries(picks).filter(([k]) => keys.has(k)));
+    const inv = multi.filter(m => m.key === 'Eldritch Invocations' || /: invocations$/.test(m.key)).flatMap(mine); if (inv.length) choices['Eldritch Invocations'] = inv;
+    // feats, a repeatable one once per copy (n: its copy, with its own choice "Elemental Adept #2"), and a feat's Fighting Style (Fighting Initiate)
+    const feats = featFeatures(b).map(f => { const k = +(/#(\d+)$/.exec(f.name) || [])[1] || 1, n = baseFeat(f.full); return { name: n, n: k > 1 ? k : undefined, choice: (b.featAsi || {})[f.full] || picks[f.name] || undefined }; })
+      .concat(featFeatures(b).filter(f => f.style && F.FEATS[picks[f.name]]).map(f => ({ name: picks[f.name] })));
 
     const lost = prev ? Math.max(0, (+prev.maxHp || 0) - (+prev.hp || 0)) : 0;
     return Object.assign({}, prev || {}, {
@@ -264,13 +366,12 @@
       bg: b.bgFeat && b.bgFeat !== bg.feat ? `${b.bg} (${b.bgFeat})` : b.bg,   // a swapped feat: the engine must not add the background's usual one
       stats, saves: Object.fromEntries((cls.saves || []).map(a => [a, true])), skills, expertise,
       ac: String(ac), speed: `${speed}ft`, senses, hitDice: `d${hd}`, maxHp: String(maxHp), hp: String(Math.max(0, maxHp - lost)), tempHp: prev ? prev.tempHp : '0',
-      trackers, weapons, inventory, spells, spellSlots, choices: picks,
-      feats: featsOfBuild(b).filter(n => F.FEATS[n]).map(n => ({ name: n, choice: (b.featAsi || {})[n] || picks[n] || undefined })),
+      trackers, weapons, inventory, spells, spellSlots, choices, feats,
       armor: armor ? (armor.dex === 99 ? 'light' : armor.dex ? 'medium' : 'heavy') : 'none', shield: has('Shield') && b.cls !== 'Monk',   // the engine (F.derive) adds Defense, items and toggles on top
       spellAbility: c ? c.ability : '', pactMagic: !!(c && c.type === 'pact'),
       currency: prev ? prev.currency : { cp: 0, sp: 0, ep: 0, gp: kit.gp + bgKit.gp, pp: 0 },
       notes: prev ? prev.notes : [bg.tool && `Tool: ${(b.origin || {}).tool || bg.tool}.`, sp.size && `Size: ${(b.origin || {}).size || sp.size}.`, (b.origin || {}).languages && `Languages: ${b.origin.languages}.`].filter(Boolean).join(' '),
-      deathSaves: (prev && prev.deathSaves) || { successes: 0, failures: 0 }, conditions: (prev && prev.conditions) || {}, build: JSON.parse(JSON.stringify(b)),
+      deathSaves: (prev && prev.deathSaves) || { successes: 0, failures: 0 }, conditions: (prev && prev.conditions) || {}, build: JSON.parse(JSON.stringify(b0)),
     });
   }
   function slotsFor(c, L, prev) {
@@ -310,7 +411,8 @@
       const opt = Object.assign({ label: (option ? name : '') + (dice ? `${option ? ' ' : ''}+${dice}${type}` : option ? '' : 'Use it') }, dice ? { dice } : {}, note ? { note } : {});
       const group = option ? e.name : name, had = out.find(x => x.name === group);
       if (had) return had.options.push(opt);
-      out.push({ name: group, auto: true, appliesTo: r.ranged ? 'ranged' : r.melee || r.unarmed ? 'melee' : 'any', limit: r.once === 'turn' && !option ? 'turn' : 'none', options: [opt],
+      // spell: on a spell's hit; anyHit: a spell's or a weapon's
+      out.push({ name: group, auto: true, appliesTo: r.spell ? 'spell' : r.anyHit ? 'all' : r.ranged ? 'ranged' : r.melee || r.unarmed ? 'melee' : 'any', limit: r.once === 'turn' && !option ? 'turn' : 'none', options: [opt],
         cost: r.cost || undefined, whenOn: r.whenOn || undefined,
         ask: [r.unarmed && 'Unarmed Strike only.', r.whenOn && `Only while ${r.whenOn} is on.`, r.cost && `Costs ${r.cost.n} ${r.cost.res}.`, !option && e.def.text].filter(Boolean).join(' ') });
     });
@@ -411,5 +513,5 @@
   }
 
   root.Build = { wildShape, wildShapeCR, crNum, SCHOOLS, schoolList, ARRAY, PB_COST, PB_BUDGET, PRIORITY, kitsOf, STAPLES, sidekickClasses, spellRows, asiCount, casterOf, maxSpellLevel, cantripCount, preparedCount, spellList, multiOf,
-    alwaysPrepared, featuresOf, choicesOf, pointBuyCost, suggestScores, finalScores, derive, ridersFor, sidekickCreatures, sidekickChoices, sidekick, sidekickLevel, sidekickAsks, sidekickApply };
+    alwaysPrepared, grantedSpells, featuresOf, choicesOf, featAllowed, ordinal, priorityOf, pointBuyCost, suggestScores, finalScores, derive, ridersFor, sidekickCreatures, sidekickChoices, sidekick, sidekickLevel, sidekickAsks, sidekickApply };
 })(typeof window !== 'undefined' ? window : globalThis);
