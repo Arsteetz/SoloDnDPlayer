@@ -93,7 +93,7 @@ All of them must be true. `"any": [ {...}, {...} ]` needs one of several; `"not"
 | `"rest": "long"` | (onRest) the kind of rest |
 | `"kind": ["save"]`, `"ability": ["wis"]`, `"skill": ["stealth"]` | (onRoll, onFail) what was rolled |
 | `"missBy": 4` | (onFail) it failed by this much or less |
-| `"hpBelow": "half"` or a number | your Hit Points are at or under it |
+| `"hpBelow": "half"`, `"max"` or a number | your Hit Points are at or under it (`"max"`: you are missing any Hit Points) |
 | `"targetType": ["undead", "fiend"]`, `"targetHas": "prone"`, `"selfHas": "poisoned"` | creature type; a condition on the target or on you |
 | `"flag": "marked"` or `{ "stacks": 3 }` | a value you set is on, or a counter is at least 3 |
 | `"level": 11` | the feature's class level (character level for a feat) is at least this |
@@ -121,7 +121,7 @@ All of them must be true. `"any": [ {...}, {...} ]` needs one of several; `"not"
 
 ### Numbers
 
-Anywhere a number goes you can write `3`, dice (`"2d6+3"`), or words: `PB`, `LEVEL`, `HALFUP`, `HALFDOWN`, `STR` to `CHA` (the modifier, at least 1), `$stacks` (one of your counters) and, in onDamaged, `DAMAGE`. Example: `"1d8+$stacks"`.
+Anywhere a number goes you can write `3`, dice (`"2d6+3"`), or words: `PB`, `LEVEL`, `HALFUP`, `HALFDOWN`, `STR` to `CHA` (the modifier, at least 1), `HALFHP` (half your Hit Point maximum), `$stacks` (one of your counters) and, in onDamaged, `DAMAGE`. Example: `"1d8+$stacks"`. A whole number can multiply (`"1+3*LEVEL"`), and dice can grow with level: `{ "3": "1d6", "5": "1d8", "11": "1d10" }`.
 
 ## 3. Sidekick-style rules
 

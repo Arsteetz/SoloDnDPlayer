@@ -151,7 +151,7 @@
   const M_IF = {
     melee: (v, x) => (x.ctx.melee !== undefined ? !!x.ctx.melee : !x.ctx.spell && !(x.ctx.wp || {}).ranged) === v,
     ranged: (v, x) => (!x.ctx.spell && !!(x.ctx.wp || {}).ranged) === v,
-    spell: (v, x) => !!x.ctx.spell === v, crit: (v, x) => !!x.ctx.crit === v, attack: (v, x) => !!x.ctx.attack === v,
+    spell: (v, x) => !!(x.ctx.spell || (x.s && x.s.o && x.s.o.spell)) === v, crit: (v, x) => !!x.ctx.crit === v, attack: (v, x) => !!x.ctx.attack === v,
     natural: (v, x) => (x.s && x.s.d20 !== undefined ? x.s.d20 : x.ctx.natural) >= v,
     on: (v, x) => [].concat(v).every(n => x.h.isOn(n)), off: (v, x) => [].concat(v).every(n => !x.h.isOn(n)),
     armed: (v, x) => !!(x.h.st.armed && x.h.st.armed[x.e.name]) === v,
@@ -160,7 +160,7 @@
     ability: (v, x) => !!x.s && !!x.s.o && [].concat(v).includes(x.s.o.ability), skill: (v, x) => !!x.s && !!x.s.o && [].concat(v).includes(x.s.o.skill),
     missBy: (v, x) => !!x.s && !!x.s.o && x.s.o.dc !== undefined && x.s.o.dc - x.s.total <= v,
     damageType: (v, x) => { const want = [].concat(v).map(t => String(t).toLowerCase()); return x.s && x.s.parts ? x.s.parts.some(q => q.amount > 0 && want.includes(q.type)) : want.includes(String((x.ctx.wp || {}).dmgType || '').toLowerCase()); },
-    hpBelow: (v, x) => x.h.hp() <= (v === 'half' ? x.h.maxHp() / 2 : v),
+    hpBelow: (v, x) => x.h.hp() <= (v === 'half' ? x.h.maxHp() / 2 : v === 'max' ? x.h.maxHp() - 1 : v),
     targetType: (v, x) => [].concat(v).some(t => String((targetIn(x) || {}).type || '').toLowerCase().includes(String(t).toLowerCase())),
     targetHas: (v, x) => !!((targetIn(x) || {}).conditions || {})[v], selfHas: (v, x) => x.h.hasCond(v),
     flag: (v, x) => (isObj(v) ? Object.entries(v).every(([k, n]) => (+flagsOf(x.h)[k] || 0) >= n) : !!flagsOf(x.h)[v]),
@@ -168,10 +168,13 @@
     any: (v, x) => v.some(c => passes(c, x)), not: (v, x) => !passes(v, x)
   };
   const passes = (c, x) => Object.entries(c || {}).every(([k, v]) => M_IF[k](v, x));
-  // A number: 3, 'PB', '1d6+LEVEL', 'WIS', '2d8+$stacks' ($name: a counter), 'DAMAGE' (the damage coming in). Dice are rolled.
+  // A number: 3, 'PB', '1d6+LEVEL', 'WIS', '2d8+$stacks' ($name: a counter), 'DAMAGE' (the damage coming in), 'HALFHP' (half your HP maximum),
+  // '1+3*LEVEL', or dice that grow with level ({ 3: '1d6', 5: '1d8' }). Dice are rolled.
   function amount(v, x, crit) {
     if (typeof v === 'number') return v;
-    const s = F().dice(String(v).replace(/\$(\w+)/g, (_, k) => +flagsOf(x.h)[k] || 0).replace(/\bDAMAGE\b/g, (x.s && x.s.total) || 0), x.dctx).replace(/\s+/g, '');
+    if (isObj(v)) v = F().dice(v, x.dctx);
+    const s = F().dice(String(v).replace(/\$(\w+)/g, (_, k) => +flagsOf(x.h)[k] || 0).replace(/\bDAMAGE\b/g, (x.s && x.s.total) || 0).replace(/\bHALFHP\b/g, Math.floor(x.h.maxHp() / 2)), x.dctx)
+      .replace(/\s+/g, '').replace(/(\d+)\*(\d+)/g, (_, a, b) => a * b);
     return /d\d/.test(s) ? x.h.roll(s, { crit: !!crit }).total : (s.match(/[+-]?\d+/g) || []).reduce((n, t) => n + parseInt(t, 10), 0);
   }
   const M_RUN = {
@@ -195,7 +198,7 @@
     reroll(a, x) { if (!x.s || x.s.d20 === undefined) return; const n = x.h.d20(); x.s.notes.push(`${x.label}: rerolled the ${x.s.d20} → ${n}`); if (a.reroll !== 'higher' || n > x.s.d20) x.s.d20 = n; },
     minRoll(a, x) { if (x.s && x.s.d20 < a.minRoll) { x.s.notes.push(`${x.label}: ${x.s.d20} counts as ${a.minRoll}`); x.s.d20 = a.minRoll; } },
     succeed(a, x) { if (!x.s || !x.s.o || x.s.o.dc === undefined) return; if (x.s.kind !== 'attack' || !x.s.hit()) x.s.total = Math.max(x.s.total, x.s.o.dc); x.s.notes.push(`${x.label}: succeeds instead`); },
-    stayAt(a, x) { x.keep = Math.max(1, amount(a.stayAt, x)); x.h.log(`${x.label}: stays up with ${x.keep} HP.`); }
+    stayAt(a, x) { x.keep = Math.min(x.h.maxHp(), Math.max(1, amount(a.stayAt, x))); x.h.log(`${x.label}: stays up with ${x.keep} HP.`); }
   };
   function run(steps, x, path = '') {
     [].concat(steps || []).forEach((st, i) => {
