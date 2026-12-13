@@ -100,6 +100,7 @@ dialog { background:var(--card); color:var(--text); border:1px solid var(--edge)
 .pickcard span { color:var(--muted); font-size:.8125rem; font-weight:400; } .pickcard[aria-pressed=true] { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); background:rgba(251,191,36,.08); }
 .stepper { display:inline-flex; align-items:center; gap:8px; } .stepper button { min-height:40px; width:40px; padding:0; } .stepper b { min-width:1.6em; text-align:center; color:var(--text); font-size:1.125rem; }
 .creator .seg { margin:8px 0; } .creator .seg button { padding:6px 4px; }
+.seg.surprise { flex:1 1 100%; } .seg.surprise button { padding:6px 4px; white-space:normal; }
 .crNav { position:sticky; bottom:-20px; background:var(--card); padding:12px 0; margin-top:8px; border-top:1px solid var(--line); }
 .chip:disabled { opacity:.45; } p.miss:empty { display:none; }
 .spell { border-top:1px solid var(--line); padding:4px 0; } #skList { max-height:50vh; overflow:auto; margin-top:8px; }

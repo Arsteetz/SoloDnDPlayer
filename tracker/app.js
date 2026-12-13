@@ -1027,12 +1027,13 @@
   const turnTraits = (e, hero) => e.hp > 0 ? ((monOf(e) || {}).traits || []).filter(t => !/^Regeneration/.test(t.name) && (hero ? AURA.test(t.text) : !AURA.test(t.text) && /\bstart of each of its turns|\bstarts its turn\b/i.test(t.text)))
     .map(t => `${hero ? `${e.name}: ` : ''}${t.name}${attackish(t) ? ' (Roll on its card)' : ''}: ${String(t.text).slice(0, 160)}${String(t.text).length > 160 ? '…' : ''}`) : [];
   // Initiative for the enemies: one roll per kind of monster, then the cards in order.
-  function foeInit() {
+  // dis: the enemies are Surprised (Disadvantage on Initiative).
+  function foeInit(dis) {
     const groups = {};
     S.enemies.forEach(e => { const k = e.key || e.name; (groups[k] = groups[k] || []).push(e); });
-    const out = Object.values(groups).map(g => { const m = monOf(g[0]), b = m ? +m.initBonus || 0 : 0, r = T.rollD20(b); g.forEach(e => { e.init = r.total; }); return `${m ? m.name : g[0].name} ${r.total}`; });
+    const out = Object.values(groups).map(g => { const m = monOf(g[0]), b = m ? +m.initBonus || 0 : 0, r = T.rollD20(b, dis ? 'dis' : 'normal'); g.forEach(e => { e.init = r.total; }); return `${m ? m.name : g[0].name} ${r.total}`; });
     S.enemies.sort((x, y) => (+y.init || 0) - (+x.init || 0));
-    const msg = `<b>Enemy initiative</b>: ${esc(out.join(', '))}`; log(msg); toast(msg);
+    const msg = `<b>Enemy initiative</b>${dis ? ' (Surprised: Disadvantage)' : ''}: ${esc(out.join(', '))}`; log(msg); toast(msg);
   }
 
   // ---------- combat: initiative, turn order, and each creature's action, Bonus Action, Reaction and movement ----------
@@ -1063,18 +1064,23 @@
   const castKind = d => !d ? 'action' : d.castTime === 'bonus' || smite(d) ? 'bonus' : d.castTime === 'reaction' ? 'reaction' : 'action';
   const SEC_ACT = { actions: 'action', bonusActions: 'bonus', reactions: 'reaction' };
 
+  // surprise: who is Surprised as the fight starts, '' | 'party' | 'enemies'. 2024 rules (Rules Glossary, Surprise): a Surprised creature has
+  // Disadvantage on its Initiative roll, and nothing more; Advantage (Feral Instinct...) cancels it out.
+  let surprise = '';
   function startCombat() {
-    S.combat = { cur: '', start: S.round, fresh: true };
-    const lines = [];
+    S.combat = { cur: '', start: S.round, fresh: true, surprise };
+    const lines = [], sp = surprise === 'party'; surprise = '';
     S.roster.forEach(({ char: x }) => {
       x.econ = T.freshTurn(); x.init = null; const p = P(x), why = adv(p, 'initiative'), notes = HS.onInitiative(x, p, env());
-      if (auto()) { const r0 = T.rollD20(p.initBonus, why.length ? 'adv' : 'normal'), r = HS.onD20(x, p, env(), 'initiative', r0, {}); x.init = r.total;
+      const mode = why.length && !sp ? 'adv' : sp && !why.length ? 'dis' : 'normal';
+      if (sp) notes.unshift(why.length ? `Surprised, but Advantage (${why.join(', ')}) cancels the Disadvantage` : 'Surprised: Disadvantage on Initiative');
+      if (auto()) { const r0 = T.rollD20(p.initBonus, mode), r = HS.onD20(x, p, env(), 'initiative', r0, {}); x.init = r.total;
         lines.push(`${esc(x.name || 'Hero')} <b>${r.total}</b> <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(p.initBonus)})</span>${noteHtml([r.note].concat(notes))}`); }
-      else lines.push(`${esc(x.name || 'Hero')}: roll <b>${why.length ? '2d20, keep higher,' : 'd20'} ${T.sign(p.initBonus)}</b> and type it in the turn order${noteHtml(notes)}`);
+      else lines.push(`${esc(x.name || 'Hero')}: roll <b>${mode === 'normal' ? 'd20' : `2d20, keep ${mode === 'adv' ? 'higher' : 'lower'},`} ${T.sign(p.initBonus)}</b> and type it in the turn order${noteHtml(notes)}`);
     });
     S.enemies.forEach(e => { e.econ = T.freshTurn(); e.init = null; });
-    log(`<b>Combat starts.</b> Initiative:<br>${lines.join('<br>')}`);
-    if (S.enemies.length) foeInit();
+    log(`<b>Combat starts.</b>${S.combat.surprise ? ` ${S.combat.surprise === 'party' ? 'The party is' : 'The enemies are'} Surprised (Disadvantage on Initiative).` : ''} Initiative:<br>${lines.join('<br>')}`);
+    if (S.enemies.length) foeInit(S.combat.surprise === 'enemies');
     const first = fighters().find(f => f.init != null && (f.hero || +f.o.hp > 0));
     if (first) beginTurn(first);
   }
@@ -1116,12 +1122,13 @@
       ${+t.attacks > 0 ? `<span class="pill">${t.attacks} more attack${t.attacks > 1 ? 's' : ''} in this Attack action</span>` : ''}</div></div>`;
   }
   function combatCard() {
-    if (!S.combat) return `<section class="card row"><p class="small muted" style="margin:0">Start combat to roll initiative and count each creature's action, Bonus Action and Reaction.</p><button data-act="combatStart">Start combat</button></section>`;
-    const order = fighters();
+    if (!S.combat) return `<section class="card"><p class="small muted" style="margin:0 0 8px">Start combat to roll initiative and count each creature's action, Bonus Action and Reaction.</p>
+      <div class="row gap"><div class="seg surprise" role="group" aria-label="Who is surprised">${[['', 'No surprise'], ['party', 'We\'re surprised'], ['enemies', 'They\'re surprised']].map(([v, l]) => `<button data-act="surprise" data-v="${v}" aria-pressed="${surprise === v}">${l}</button>`).join('')}</div><button data-act="combatStart">Start combat</button></div></section>`;
+    const order = fighters(), sur = combatRound() === 1 && S.combat.surprise;
     return `<section class="card combat"><div class="row"><h2>Combat · Round ${combatRound()}</h2><span class="row gap" style="margin:0"><button class="primary" data-act="turnNext">Next turn</button><button class="ghost small" data-act="combatEnd">End combat</button></span></div>
       <ol class="order">${order.map(f => { const x = f.o, conds = Object.keys(x.conditions || {}).filter(k => x.conditions[k]), cur = f.k === S.combat.cur;
         return `<li class="${cur ? 'on' : ''} ${!f.hero && +x.hp <= 0 ? 'down' : ''}"${cur ? ' aria-current="step"' : ''}><input type="number" inputmode="numeric" class="narrow" value="${f.init != null ? esc(f.init) : ''}" placeholder="?" data-act="initIn" data-k="${f.k}" aria-label="${esc(f.name)} initiative">
-          <button class="who ghost" data-act="goto" data-k="${f.k}" aria-label="Show ${esc(f.name)}${cur ? ', its turn' : ''}">${esc(f.name)}${cur ? ' <span class="pill">its turn</span>' : ''}</button>
+          <button class="who ghost" data-act="goto" data-k="${f.k}" aria-label="Show ${esc(f.name)}${cur ? ', its turn' : ''}">${esc(f.name)}${cur ? ' <span class="pill">its turn</span>' : ''}${sur && (sur === 'party') === !!f.hero ? ' <span class="pill" title="Surprised: Disadvantage on its Initiative roll">Surprised</span>' : ''}</button>
           ${hpMini(+x.hp || 0, f.hero ? HS.maxHp(x, P(x)) : x.maxHp, !f.hero)}<span class="pill">AC ${esc(f.hero ? P(x).ac : x.ac)}</span>
           ${conds.length ? `<span class="conds">${conds.map(k => `<span class="pill">${esc(k)}</span>`).join('')}</span>` : ''}</li>`; }).join('')}</ol></section>`;
   }
@@ -1344,6 +1351,7 @@
       }
       case 'riderDel': HERO().riders = HERO().riders.filter(r => r.id != id); break;
       case 'riderReset': Object.assign(HERO().riders.find(r => r.id == id), { used: false, spent: 0 }); break;
+      case 'surprise': surprise = b.dataset.v; break;
       case 'combatStart': startCombat(); break;
       case 'combatEnd': endCombat(); break;
       case 'turnNext': passTurn(); window.scrollTo(0, 0); break;   // whoever's turn it is sits right under the order
@@ -1475,7 +1483,7 @@
         if (g.n) foeSpend(e, gk); log(`<b>${esc(e.name)}</b> casts ${esc(b.dataset.s)}.`); break;
       }
       case 'foeTurn': foeTurn(S.enemies.find(x => x.id == id)); break;
-      case 'foeInit': if (!S.enemies.length) return; foeInit(); break;
+      case 'foeInit': if (!S.enemies.length) return; foeInit(surprise === 'enemies'); break;
       case 'foeRecharge': { const e = S.enemies.find(x => x.id == id); e.uses[b.dataset.k] = 0; log(`<b>${esc(e.name)}</b>: ${esc(b.dataset.n || 'it')} recharged.`); break; }
       case 'foeCondT': { const e = S.enemies.find(x => x.id == id), k = b.dataset.c; e.conditions = e.conditions || {}; if (e.conditions[k]) delete e.conditions[k]; else e.conditions[k] = true; break; }
       case 'foeSwap': { const i = +b.dataset.i; FA.a = monOf(foeNow()).actions[i]; FA.plan[FA.k] = i; FA.key = FA.legend != null && FA.plan.length === 1 ? FA.key : 'actions' + i; FA.extra = []; FA.trx = []; FA.alt = false; return renderFoe(); }
