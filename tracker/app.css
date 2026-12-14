@@ -125,3 +125,4 @@ dialog { background:var(--card); color:var(--text); border:1px solid var(--edge)
 .foeline { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-height:44px; list-style:none; } .foeline::-webkit-details-marker { display:none; }
 .foeline::before { content:'▸'; color:var(--muted); transition:transform .15s ease-out; } details[open] > .foeline::before { transform:rotate(90deg); } .foeline b { flex:1; }
 details.enemy[open] > .foeline { border-bottom:1px solid var(--line); padding-bottom:8px; margin-bottom:8px; }
+.cond-fx .pill { display:inline-flex; align-items:center; gap:4px; padding-right:2px; white-space:normal; } .cond-fx .pill button { min-height:32px; min-width:32px; padding:0; border:0; }

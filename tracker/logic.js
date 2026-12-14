@@ -368,6 +368,31 @@
     return [...head, ...out].join('\n').replace(/\n+$/, '\n');
   }
 
+  // Conditions with a source: ch.condFx = [{ id, k, src, rounds, dc, abil }]; ch.conditions[k] stays the on/off flag the rules read.
+  // Several sources can hold one condition; it goes when the last one ends.
+  function condAdd(ch, e) {
+    const x = { id: Date.now() + Math.floor(Math.random() * 1e6), k: e.k, src: e.src || '', rounds: +e.rounds || 0, dc: +e.dc || 0, abil: e.abil || '' };
+    (ch.condFx = ch.condFx || []).push(x); (ch.conditions = ch.conditions || {})[e.k] = true; return x;
+  }
+  function condDrop(ch, test) {
+    const gone = (ch.condFx || []).filter(test); ch.condFx = (ch.condFx || []).filter(x => !test(x));
+    gone.forEach(x => { if (!ch.condFx.some(y => y.k === x.k) && ch.conditions) delete ch.conditions[x.k]; }); return gone;
+  }
+  // End of the creature's turn: each entry with a save rolls it (save(abil, dc) → true, false, or null when the player rolls);
+  // entries with rounds count one down. Returns note lines.
+  function condTick(ch, save) {
+    const notes = [];
+    (ch.condFx || []).slice().forEach(x => {
+      if (!(ch.conditions || {})[x.k]) return condDrop(ch, y => y === x);   // turned off by hand
+      const from = x.src ? ` (${x.src})` : '';
+      if (x.dc && x.abil) { const r = save(x.abil, x.dc, x);
+        if (r === true) { condDrop(ch, y => y === x); return notes.push(`${x.k}${from} ends: save made`); }
+        notes.push(r === false ? `${x.k}${from} goes on: save failed` : `roll a ${x.abil.toUpperCase()} save, DC ${x.dc}, against ${x.k}${from}; tap ✕ on it if you make it`); }
+      if (x.rounds) { x.rounds--; if (!x.rounds) { condDrop(ch, y => y === x); notes.push(`${x.k}${from} ends`); } }
+    });
+    return notes;
+  }
+
   // A save file: a whole campaign ({ campaign: 1, tracker, solo }), one hero ({ char, riders }), or an old dashboard sheet.
   const campaignFile = (tracker, solo) => ({ campaign: 1, saved: new Date().toISOString(), tracker, solo: solo || null });
   function readSave(d) {
@@ -380,6 +405,6 @@
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
-    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, diceRoll, reroll,
+    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, diceRoll, reroll, condAdd, condDrop, condTick,
     freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs };
 })(typeof window !== 'undefined' ? window : globalThis);
