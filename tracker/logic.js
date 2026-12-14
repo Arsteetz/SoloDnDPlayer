@@ -470,6 +470,11 @@
     return out;
   }
 
+  // The 2024 Influence action. The DC is 15 or the creature's Intelligence score, whichever is higher; an oracle's
+  // Yes / Maybe / No about whether it will do as asked reads as Willing / Hesitant / Unwilling.
+  const influenceDC = int => Math.max(15, parseInt(int, 10) || 0);
+  const willingness = answer => /yes/i.test(answer) ? 'Willing: it does as you ask, no check.' : /no/i.test(answer) ? 'Unwilling: it will not, whatever you roll.' : 'Hesitant: make an Influence check.';
+
   // A save file: a whole campaign ({ campaign: 1, tracker, solo }), one hero ({ char, riders }), or an old dashboard sheet.
   const campaignFile = (tracker, solo) => ({ campaign: 1, saved: new Date().toISOString(), tracker, solo: solo || null });
   function readSave(d) {
@@ -478,7 +483,7 @@
     return ch && ch.stats ? { kind: 'hero', char: ch, riders: d.riders || null } : null;
   }
 
-  root.Tracker = { ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
+  root.Tracker = { influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,

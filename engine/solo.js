@@ -443,7 +443,7 @@
       const raw = d(20); const total = raw + emo + pc;
       const answer = (orc.results.find(r => r[0] <= total && total <= r[1]) || orc.results[orc.results.length - 1])[2];
       const out = { raw, total, answer };
-      out.entry = add('oracle', o.question || agreeQuestion(o.name), answer, { ...out, dice: `d20 ${raw} + emotion ${emo} + you ${pc} = ${total}` });
+      out.entry = add('oracle', o.question || agreeQuestion(o.name), o.say ? o.say(answer) : answer, { ...out, dice: `d20 ${raw} + emotion ${emo} + you ${pc} = ${total}` });
       return out;
     }
 
@@ -930,7 +930,7 @@
     oracles: {
       generic: { name: 'Oracle (generic)', die: 'd20', mods: { impossible: -6, highly_unlikely: -4, unlikely: -2, possible: 0, likely: 2, highly_likely: 4, certain: 6 },
         results: [[-99, 3, 'No, and…'], [4, 8, 'No'], [9, 10, 'No, but…'], [11, 11, 'Maybe'], [12, 13, 'Yes, but…'], [14, 18, 'Yes'], [19, 99, 'Yes, and…']] },
-      npc: { name: 'NPC reaction (generic)', die: 'd20', mods: {}, results: [[-99, 7, 'No'], [8, 13, 'Maybe'], [14, 99, 'Yes']] }
+      npc: { name: 'NPC reaction (generic)', die: 'd20', mods: {}, results: [[-99, 5, 'No'], [6, 14, 'Maybe'], [15, 99, 'Yes']] }
     },
     encRolls: { threshold: 20, wilderness: { low: [1, 1], medium: [3, 1], high: [5, 2] }, urban: { hamlet: [1, 1], village: [3, 1], town: [5, 2], city: [7, 3] }, dungeon: { 'deathly quiet': 1, quiet: 2, 'fairly quiet': 3, active: 4, busy: 5, insane: 6 } },
     camp: { dc: { forest: 8, grassland: 10, hills: 8, desert: 12, swamp: 14, mountain: 14, arctic: 15, coastal: 10, subterranean: 12 } },

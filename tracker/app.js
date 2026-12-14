@@ -1316,10 +1316,11 @@
     render();
   }
   // ---------- traps (the Solo page): a check to find or disarm one, or the hero on screen springs it ----------
-  function skillCheck(k, dc, label) {
-    const c = C(), p = P(c);
-    if (ABN[k]) d20Test(label || `${ABN[k]} check`, p.mods[k], adv(p, 'check_' + k), 'check', { ability: k });   // a plain ability check
-    else d20Test(label || T.SKILL_NAMES[k], skillBonus(c, p, k), adv(p, 'skill_' + k, 'check_' + T.SKILLS[k]), 'check', { ability: T.SKILLS[k], skill: k, proficient: !!c.skills[k] });
+  function skillCheck(k, dc, label, o = {}) {   // o.adv / o.dis: a reason from outside the sheet (an NPC's attitude)
+    const c = C(), p = P(c), adv = (...keys) => [...new Set(keys.flatMap(k => p.advFor(k)))].concat(o.adv || []);
+    if (ABN[k]) d20Test(label || `${ABN[k]} check`, p.mods[k], adv('check_' + k), 'check', { ability: k });   // a plain ability check
+    else d20Test(label || T.SKILL_NAMES[k], skillBonus(c, p, k), adv('skill_' + k, 'check_' + T.SKILLS[k]), 'check', { ability: T.SKILLS[k], skill: k, proficient: !!c.skills[k] });
+    if (o.dis) { R.cond.dis.push(o.dis); R.adv = R.why.length || R.cond.adv.length ? 'normal' : 'dis'; }
     R.dc = String(dc); renderRoll();
   }
   function trapSpring(tr) {
