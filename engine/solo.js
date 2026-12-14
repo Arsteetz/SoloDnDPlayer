@@ -811,6 +811,25 @@
       st.world.place = loc.name;
       return { location: loc, mutations: muts, spawn, entry, left };
     }
+    // The same method for a book on the table, with nothing loaded: the player counts the book's areas and asks what they
+    // want to ask. The book's text always wins; these only answer a question the player chose to put.
+    function book(kind, o = {}) {
+      const R = T('do.rules') || GENERIC.doRules, b = st.book || (st.book = { n: 0, last: 0, visited: [] });
+      let text;
+      if (kind === 'reset') { st.book = null; save(); return null; }
+      if (kind === 'next') {
+        const n = Math.max(1, Math.floor(o.n) || b.n || 1), last = o.last >= 1 && o.last <= n ? Math.floor(o.last) : 0;
+        Object.assign(b, { n, last, visited: b.visited.filter(x => x <= n) });
+        const pool = []; for (let i = 1; i <= n; i++) if (i !== last && !b.visited.includes(i)) pool.push(i);
+        const id = pool.length ? pool[d(pool.length) - 1] : last && !b.visited.includes(last) ? last : 0;
+        if (id) b.visited.push(id);
+        text = !id ? 'Every area has been visited.' : `Area ${id} of ${n}${id === last ? ', the final area' : ''}. ${n - b.visited.length} left.`;
+      } else if (kind === 'written') { const v = d(R.featureDie); text = v >= R.featureChange ? `Changed from the book. Keyword: ${keywords(1, { log: false }).words[0]}.` : 'As the book says.'; }
+      else if (kind === 'creatures') { const v = d(100); text = v <= (o.stationary ? R.stationaryChance : R.mobileChance) ? 'Not here: they have moved. Ask about wanderers in each new area until you meet them.' : 'Here, as the book says.'; }
+      else { const v = d(100); text = v <= R.wanderChance ? 'Yes: creatures that had moved turn up here.' : 'No.'; }
+      const title = { next: 'Next area', written: 'Is this as written?', creatures: o.stationary ? 'Are the guards at their post?' : 'Are the creatures here?', wander: 'Do wanderers turn up?' }[kind];
+      return { text, book: b, entry: add('module', title, text, {}) };
+    }
     // "Location randomisation" helper from the Dungeon Oracle: how to roll for N locations
     function locationDie(n) { const dice = [4, 6, 8, 10, 12, 20, 100]; const s = dice.find(x => x >= n) || 100; return { die: `d${s}`, ignoreAbove: n < s ? n : null }; }
 
@@ -902,7 +921,7 @@
       // the creature attacked (a turn rolled by hand, or the sheet's own tactics): an intention to stay away is over
       attacked: (id, ranged) => { const m = st.minds[String(id)]; if (!m) return false; const was = m.tag; planAttacks = [{ ranged: !!ranged }]; settle({ action: 'attack', attackIndex: 0 }, m); if (m.tag !== was) save(); return m.tag !== was; },
       startModule, enterLocation, locationDie, normaliseLocations,
-      thread, updateThread, story, removeThread, randomThread, recap, note, add, compact,
+      thread, updateThread, story, book, removeThread, randomThread, recap, note, add, compact,
       tier: () => tierOf(avgLevel()), partyLevels,
     };
     return api;

@@ -26,6 +26,11 @@ s.state.threads.forEach(t => { if (t.id !== th.id) t.status = 'done'; });
 assert.equal(s.story('twist').thread, null); assert.equal(s.state.threads.find(t => t.id === th.id).notes, 'ask the miller');
 s.updateThread(th.id, { status: 'open' }); assert.equal(s.story('twist').thread.name, 'Find the bell'); assert.ok(/Keywords/.test(s.story('discovery').text));
 
+// a published adventure on the table: every area comes up once, the final one last
+const order = []; for (let i = 0; i < 6; i++) order.push(s.book('next', { n: 6, last: 2 }).book.visited.at(-1));
+assert.deepEqual([...order].sort(), [1, 2, 3, 4, 5, 6]); assert.equal(order[5], 2); assert.ok(/Every area/.test(s.book('next', { n: 6, last: 2 }).text));
+['written', 'creatures', 'wander'].forEach(k => assert.ok(s.book(k).text)); s.book('reset'); assert.equal(s.state.book, null);
+
 // with no book loaded, every "describe the place" button has a table of the site's own to roll
 const flat = r => [r, ...(r.children || []).flatMap(flat)];
 for (let i = 0; i < 40; i++) {
