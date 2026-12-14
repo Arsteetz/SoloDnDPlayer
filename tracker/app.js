@@ -514,6 +514,7 @@
           <button data-act="init"><b>${T.sign(p.initBonus)}</b><span>Init</span></button>
           <div><b>${p.speed} ft</b><span>Speed</span></div>
           <div><b>+${pb}</b><span>Prof</span></div>
+          <div title="Passive Perception: 10 + Wisdom (Perception)"><b>${10 + skillBonus(c, p, 'perception')}</b><span>Passive</span></div>
         </div>
         ${(st => st.length ? `<p class="small">${st.map(x => `<span class="pill">${esc(x)}</span>`).join(' ')}</p>` : '')(E.content.emit('status', { hero: c }).flatMap(r => [].concat(r.value || [])).filter(x => typeof x === 'string'))}
         ${c.form ? `<p class="small"><span class="pill">Wild Shape form of ${esc(c.form.of)}</span> <button class="small" data-act="leaveForm">Leave the form</button></p>` : tracked(c, 'Wild Shape') ? `<p class="small"><button class="small" data-act="wildShape">Wild Shape (${left(tracked(c, 'Wild Shape'))} left)</button></p>` : ''}

@@ -40,6 +40,7 @@
 
   const ENVS = ['wilderness', 'urban', 'dungeon'];
   const TERRAINS = ['forest', 'grassland', 'hills', 'mountain', 'arctic', 'desert', 'swamp', 'coastal', 'underdark'];
+  const AREAS = [['wild', 'Wilderness'], ['wildspecial', 'Special wilderness'], ['room', 'Room'], ['roomspecial', 'Special room'], ['passage', 'Passage']];
   const btn = (act, label, extra = '') => `<button class="small" data-solo="${act}" ${extra}>${label}</button>`;
 
   function render() {
@@ -63,7 +64,8 @@
       <section class="card"><h2>Where you are</h2>
         <div class="row gap"><select id="soloEnv" aria-label="Environment">${ENVS.map(k => `<option${k === w.env ? ' selected' : ''}>${k}</option>`).join('')}</select>
           <select id="soloTerrain" aria-label="Terrain">${TERRAINS.map(k => `<option${k === w.terrain ? ' selected' : ''}>${k}</option>`).join('')}</select></div>
-        <div class="row gap wrap">${btn('event', '⚡ Random event')}${btn('encRoll', '🎲 Encounter table')}${['easy', 'medium', 'hard', 'deadly'].map(d => btn('enc', `⚔️ ${cap(d)}`, `data-v="${d}"`)).join('')}${btn('explore', '🔦 Explore')}</div>
+        <div class="row gap wrap">${btn('event', '⚡ Random event')}${btn('encRoll', '🎲 Encounter table')}${['low', 'moderate', 'high'].map(d => btn('enc', `⚔️ ${cap(d)}`, `data-v="${d}"`)).join('')}</div>
+        <div class="row gap"><select id="soloArea" aria-label="Explore area">${AREAS.map(([k, l]) => `<option value="${k}"${k === (w.area || 'room') ? ' selected' : ''}>${l}</option>`).join('')}</select>${btn('explore', '🔦 Explore')}</div>
       </section>
       <section class="card"><h2>Generators</h2>
         <div class="row gap wrap">${btn('npc', '🧑 NPC')}${btn('quest', '📜 Quest')}${btn('villain', '😈 Villain')}${btn('tavern', '🍺 Tavern')}${btn('rumour', '👂 Rumour')}${btn('challenge', '🧗 Skill challenge')}
@@ -101,7 +103,7 @@
       case 'encRoll': so.encounterRoll(); break;
       case 'enc': enc = so.buildEncounter(v, { env: so.state.world.env === 'wilderness' ? so.state.world.terrain : so.state.world.env }); so.add('event', 'Encounter', enc.text, { encounter: enc }); break;
       case 'addEnc': addEncounter(); break;
-      case 'explore': so.explore('room'); break;
+      case 'explore': so.explore(so.state.world.area || 'room'); break;
       case 'npc': so.npc(); break;
       case 'quest': so.quest(); break;
       case 'villain': so.villain(); break;
@@ -128,6 +130,7 @@
     if (t.id === 'soloOracle') so.settings.oracle = t.value;
     else if (t.id === 'soloEnv') so.state.world.env = t.value;
     else if (t.id === 'soloTerrain') so.state.world.terrain = t.value;
+    else if (t.id === 'soloArea') so.state.world.area = t.value;
     else if (t.id === 'soloTable' && t.value) { so.logRoll(t.value, { kind: 'table', title: (so.table(t.value) || {}).name }); App().render(); }
     else return;
     keep();
