@@ -519,6 +519,22 @@
     return entries.map((e, i) => [e, i]).filter(([e]) => (want ? String(e.text).replace(/<[^>]+>/g, '').toLowerCase().includes(want) : e.day === day) && (!kind || is(e) === kind));
   }
 
+  // Shop prices in GP (2024 PHB, chapter 6: weapons, armor and adventuring gear). An SP is 0.1 GP and a CP 0.01.
+  const PRICES = { Club: 0.1, Dagger: 2, Greatclub: 0.2, Handaxe: 5, Javelin: 0.5, 'Light Hammer': 2, Mace: 5, Quarterstaff: 0.2, Sickle: 1, Spear: 1, Dart: 0.05, 'Light Crossbow': 25, Shortbow: 25, Sling: 0.1,
+    Battleaxe: 10, Flail: 10, Glaive: 20, Greataxe: 30, Greatsword: 50, Halberd: 20, Lance: 10, Longsword: 15, Maul: 10, Morningstar: 15, Pike: 5, Rapier: 25, Scimitar: 25, Shortsword: 10, Trident: 5, Warhammer: 15, 'War Pick': 5, Whip: 2,
+    Blowgun: 10, 'Hand Crossbow': 75, 'Heavy Crossbow': 50, Longbow: 50, Musket: 500, Pistol: 250,
+    'Padded Armor': 5, 'Leather Armor': 10, 'Studded Leather Armor': 45, 'Hide Armor': 10, 'Chain Shirt': 50, 'Scale Mail': 50, Breastplate: 400, 'Half Plate Armor': 750, 'Ring Mail': 30, 'Chain Mail': 75, 'Splint Armor': 200, 'Plate Armor': 1500, Shield: 10,
+    Acid: 25, "Alchemist's Fire": 50, Antitoxin: 50, Backpack: 2, 'Ball Bearings': 1, Barrel: 2, Basket: 0.4, Bedroll: 1, Bell: 1, Blanket: 0.5, 'Block and Tackle': 1, Book: 25, 'Bottle, Glass': 2, Bucket: 0.05, "Burglar's Pack": 16, Caltrops: 1, Candle: 0.01,
+    'Case, Crossbow Bolt': 1, 'Case, Map or Scroll': 1, Chain: 5, Chest: 5, "Climber's Kit": 25, 'Clothes, Fine': 15, "Clothes, Traveler's": 2, 'Component Pouch': 25, Costume: 5, Crowbar: 2, "Diplomat's Pack": 39, "Dungeoneer's Pack": 12, "Entertainer's Pack": 40, "Explorer's Pack": 10,
+    Flask: 0.02, 'Grappling Hook': 2, "Healer's Kit": 5, 'Holy Water': 25, 'Hunting Trap': 5, Ink: 10, 'Ink Pen': 0.02, Jug: 0.02, Ladder: 0.1, Lamp: 0.5, 'Lantern, Bullseye': 10, 'Lantern, Hooded': 5, Lock: 10, 'Magnifying Glass': 100, Manacles: 2, Map: 1, Mirror: 5, Net: 1, Oil: 0.1,
+    Paper: 0.2, Parchment: 0.1, Perfume: 5, 'Poison, Basic': 100, Pole: 0.05, 'Pot, Iron': 2, 'Potion of Healing': 50, Pouch: 0.5, "Priest's Pack": 33, Quiver: 1, 'Ram, Portable': 4, Rations: 0.5, Robe: 1, Rope: 1, Sack: 0.01, "Scholar's Pack": 40, Shovel: 2, 'Signal Whistle': 0.05,
+    'Spell Scroll (Cantrip)': 30, 'Spell Scroll (Level 1)': 50, 'Spikes, Iron': 1, Spyglass: 1000, String: 0.1, Tent: 2, Tinderbox: 0.5, Torch: 0.01, Vial: 1, Waterskin: 0.2 };
+  const priceOf = name => { const k = Object.keys(PRICES).find(k => k.toLowerCase() === String(name || '').trim().toLowerCase()); return k ? { name: k, gp: PRICES[k] } : null; };
+  const coins = gp => `${Math.round(gp * 100) / 100} GP`;   // gold kept to the copper
+  // Buying n of an item with gp in the purse: { ok, cost, left }. Selling fetches half the cost.
+  const buy = (gp, name, n = 1) => { const p = priceOf(name), cost = p ? Math.round(p.gp * n * 100) / 100 : 0; return { ok: !!p && gp >= cost, cost, left: Math.round((gp - cost) * 100) / 100 }; };
+  const sellFor = name => { const p = priceOf(name); return p ? Math.round(p.gp * 50) / 100 : 0; };
+
   // A save file: a whole campaign ({ campaign: 1, tracker, solo }), one hero ({ char, riders }), or an old dashboard sheet.
   const campaignFile = (tracker, solo) => ({ campaign: 1, saved: new Date().toISOString(), tracker, solo: solo || null });
   function readSave(d) {
@@ -527,7 +543,7 @@
     return ch && ch.stats ? { kind: 'hero', char: ch, riders: d.riders || null } : null;
   }
 
-  root.Tracker = { journalFilter, eatDay, LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
+  root.Tracker = { PRICES, priceOf, coins, buy, sellFor, journalFilter, eatDay, LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
