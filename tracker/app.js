@@ -623,7 +623,12 @@
       </div></section>
       <section class="card"><h2>Conditions</h2><div class="chips">
         ${T.CONDITIONS.map(k => `<button class="chip ${c.conditions && c.conditions[k] ? 'on' : ''}" data-act="cond" data-k="${k}" aria-pressed="${!!(c.conditions && c.conditions[k])}">${k}</button>`).join('')}
-      </div><div class="row gap wrap"><span>Exhaustion</span><button class="small ghost" data-act="exh" data-d="-1" aria-label="Exhaustion down">−</button><b aria-live="polite">${+c.exhaustion || 0}</b><button class="small ghost" data-act="exh" data-d="1" aria-label="Exhaustion up">+</button>
+      </div>${condPills(c)}
+      <details class="small"><summary class="muted">Add with a source, rounds or a save</summary><div class="row gap wrap">
+        <select id="cfK" aria-label="Condition">${T.CONDITIONS.map(k => `<option>${k}</option>`).join('')}</select><input id="cfSrc" placeholder="From (Ghoul, Hold Person)" aria-label="Source">
+        <input id="cfR" type="number" min="0" inputmode="numeric" class="narrow" placeholder="Rounds" aria-label="Rounds"><select id="cfA" aria-label="Save ends: ability"><option value="">No save</option>${T.ABILS.map(a => `<option value="${a}">${ABN[a]} save</option>`).join('')}</select>
+        <input id="cfDc" type="number" min="1" inputmode="numeric" class="narrow" placeholder="DC" aria-label="Save DC"><button class="small" data-act="condAdd">Add</button></div>
+        <p class="muted">A save is rolled at the end of your turn; rounds count down then too.</p></details><div class="row gap wrap"><span>Exhaustion</span><button class="small ghost" data-act="exh" data-d="-1" aria-label="Exhaustion down">−</button><b aria-live="polite">${+c.exhaustion || 0}</b><button class="small ghost" data-act="exh" data-d="1" aria-label="Exhaustion up">+</button>
         <span class="muted small">${+c.exhaustion ? `−${exh(c)} to d20 Tests, −${5 * c.exhaustion} ft Speed${+c.exhaustion >= 6 ? ', dead' : ''}` : '6 is death'}</span>
         <button class="chip ${(c.hook || {}).heroic ? 'on' : ''}" data-act="heroic" aria-pressed="${!!(c.hook || {}).heroic}" title="Reroll a d20 you just rolled; you must use the new roll. Spent automatically on a failed roll whose DC or AC is known.">Heroic Inspiration</button></div></section>
       <section class="card"><div class="row gap wrap"><button data-act="rest" data-kind="short">Short rest</button><button data-act="rest" data-kind="long">Long rest</button><button class="ghost" data-act="dawn" title="Items that recharge at dawn get their charges back">Dawn</button></div>
@@ -956,7 +961,7 @@
   // Leaving a Wild Shape form: HP, Temporary HP, uses spent and conditions go back to the druid.
   function leaveForm() {
     const h = HERO(), d = S.roster[h.formOf]; if (!d) { S.roster.splice(S.active, 1); S.active = 0; return; }
-    const f = h.char, D = d.char; D.hp = f.hp; D.tempHp = f.tempHp; D.conditions = f.conditions; D.deathSaves = f.deathSaves; D.spellSlots = f.spellSlots || D.spellSlots; D.concentrating = f.concentrating;
+    const f = h.char, D = d.char; D.hp = f.hp; D.tempHp = f.tempHp; D.conditions = f.conditions; D.condFx = f.condFx; D.deathSaves = f.deathSaves; D.spellSlots = f.spellSlots || D.spellSlots; D.concentrating = f.concentrating;
     (D.trackers || []).forEach(t => { const x = (f.trackers || []).find(y => y.name === t.name && +y.max > 0); if (x) t.used = x.used; });
     S.roster.splice(S.active, 1); S.active = S.roster.indexOf(d); log(`<b>${esc(D.name)}</b> leaves the Wild Shape form.`);
   }
@@ -1201,6 +1206,18 @@
     const first = fighters().find(f => f.init != null && (f.hero || +f.o.hp > 0));
     if (first) beginTurn(first);
   }
+  // The sources holding a hero's conditions: one compact pill each, ✕ to end it.
+  const condPills = c => (c.condFx || []).length ? `<div class="chips cond-fx">${c.condFx.map(x => `<span class="pill">${esc(x.k)}${x.src ? ` · ${esc(x.src)}` : ''}${x.rounds ? ` · ${x.rounds} rnd` : ''}${x.dc ? ` · ${ABN[x.abil] || ''} DC ${x.dc}` : ''}<button class="ghost small" data-act="condEnd" data-id="${x.id}" aria-label="End ${esc(x.k)}${x.src ? ' from ' + esc(x.src) : ''}">✕</button></span>`).join('')}</div>` : '';
+  // End of a hero's turn: their save-ends conditions roll, timed ones count down.
+  function condEndOfTurn(ch) {
+    return T.condTick(ch, (ab, dc, x) => {
+      if (!auto()) return null;
+      const p = P(ch), why = adv(p, 'save_' + ab, 'save_vs_' + x.k), cm = E.rules.d20Modifiers('save', heroLooks(ch), { ability: ab });
+      const mode = (why.length || cm.adv.length) && !cm.dis.length ? 'adv' : cm.dis.length && !(why.length || cm.adv.length) ? 'dis' : 'normal';
+      const r = HS.onD20(ch, p, env(), 'save', T.rollD20(saveOf(ch, p, ab) - cm.penalty, mode), { ability: ab, dc });
+      return r.total >= dc;
+    }).map(n => `${esc(ch.name || 'Hero')}: ${esc(n)}`);
+  }
   // A creature's turn starts: its turn resources back, the start-of-turn effects (the engine's, a pack's on.turnStart, a monster's recharge).
   function beginTurn(f) {
     S.combat.cur = f.k; const x = f.o; x.econ = T.freshTurn();
@@ -1216,7 +1233,7 @@
   // Next in the order: the end-of-turn effects of whoever is done, a new round when the order wraps (effects that run out).
   function passTurn() {
     const order = fighters(), cur = order.find(f => f.k === S.combat.cur), notes = [];
-    if (cur && cur.hero) notes.push(...HS.onTurnEnd(cur.o, P(cur.o), env())); else if (cur) notes.push(...holdSaves(cur.o));
+    if (cur && cur.hero) notes.push(...HS.onTurnEnd(cur.o, P(cur.o), env()), ...condEndOfTurn(cur.o)); else if (cur) notes.push(...holdSaves(cur.o));
     const { next, wrapped } = T.nextTurn(order, S.combat.cur, f => f.init == null || (!f.hero && +f.o.hp <= 0));
     if (!next) return toast('No one is in the turn order yet: type each initiative in the list.');
     if (wrapped) { S.round++; notes.push(...fxExpire()); }
@@ -1419,7 +1436,11 @@
         if (!F.WEAPONS[base]) { toast('Pick the kind of weapon it is from the list, such as Longsword.'); return $('base-' + id).focus(); }
         toast(`<b>${esc(itemAttack(c, itemDef(it), base))}</b> is now an attack on the Play page.`); break;
       }
-      case 'cond': c.conditions = c.conditions || {}; c.conditions[b.dataset.k] = !c.conditions[b.dataset.k]; break;
+      case 'cond': c.conditions = c.conditions || {}; c.conditions[b.dataset.k] = !c.conditions[b.dataset.k]; if (!c.conditions[b.dataset.k]) T.condDrop(c, x => x.k === b.dataset.k); break;
+      case 'condAdd': { const x = T.condAdd(c, { k: $('cfK').value, src: $('cfSrc').value.trim(), rounds: $('cfR').value, abil: $('cfA').value, dc: $('cfDc').value });
+        if (x.abil && !x.dc) { T.condDrop(c, y => y === x); return $('cfDc').focus(); }
+        log(`${esc(c.name || 'Hero')} is <b>${esc(x.k)}</b>${x.src ? ` (${esc(x.src)})` : ''}${x.rounds ? `, ${x.rounds} rounds` : ''}${x.dc ? `, ${ABN[x.abil]} save DC ${x.dc} ends it` : ''}.`); break; }
+      case 'condEnd': { const g = T.condDrop(c, x => x.id == id)[0]; if (g) log(`${esc(c.name || 'Hero')}: <b>${esc(g.k)}</b>${g.src ? ` (${esc(g.src)})` : ''} ends.`); break; }
       case 'exh': { const n = Math.max(0, Math.min(6, (+c.exhaustion || 0) + +b.dataset.d)); if (n === (+c.exhaustion || 0)) break; c.exhaustion = n;
         if (n === 6) { c.hp = 0; c.tempHp = 0; c.deathSaves = { successes: 0, failures: 3 }; endConcentration(c, 'death'); }
         log(`${esc(c.name || 'Hero')}: Exhaustion ${n}${n === 6 ? ' — dies' : ''}.`); break; }
@@ -1489,7 +1510,7 @@
         const max = k === 'action' ? 1 + (+t.extra || 0) : 1; t[k] = (+t[k] || 0) >= max ? max - 1 : (+t[k] || 0) + 1; if (k === 'action' && t[k] < max) t.attacks = 0; break; }
       case 'dash': { const x = byKey(b.dataset.k); if (!x || !payTurn(x, 'action', 'Dash')) return; turnOf(x).dash++; turnOf(x).attacks = 0; log(`<b>${esc(x.name || 'Hero')}</b> takes the Dash action.`); break; }
       case 'endTurn': if (S.combat) { passTurn(); window.scrollTo(0, 0); break; } T.resetRiders(HERO().riders, 'turn');
-        { const p = P(c), ended = HS.onTurnEnd(c, p, env()); S.round++; c.fxOn = (c.fxOn || []).filter(n => ((p.list.find(e => e.name === n) || { def: {} }).def.toggle || {}).endsOn !== 'nextTurn');
+        { const p = P(c), ended = HS.onTurnEnd(c, p, env()).concat(condEndOfTurn(c)); S.round++; c.fxOn = (c.fxOn || []).filter(n => ((p.list.find(e => e.name === n) || { def: {} }).def.toggle || {}).endsOn !== 'nextTurn');
           const next = HS.onTurnStart(c, P(c), env()).concat(fxTick(), ...S.enemies.map(e => turnTraits(e, true))); log(`<b>End of turn.</b> Round ${S.round}.${noteHtml(ended.concat(next))}`); toast(`Turn over: once-a-turn features are ready again.${noteHtml(ended.concat(next))}`); } break;
       case 'attack': return openAttack(c.weapons.find(w => w.id == id));
       case 'cast': return openCast(c.spells.find(x => x.id == id));
@@ -1663,7 +1684,7 @@
       }
       case 'foeOhSet': FA.ohs[+b.dataset.t] = b.dataset.v; return renderFoe();
       case 'foeCond': {
-        const ch = chOf(+b.dataset.t), k = b.dataset.c; ch.conditions = ch.conditions || {}; ch.conditions[k] = true;
+        const ch = chOf(+b.dataset.t), k = b.dataset.c; T.condAdd(ch, { k, src: FA.a.name });
         log(`${esc(ch.name || 'Hero')} is <b>${esc(k)}</b> (${esc(FA.a.name)})${FA.a.escapeDC ? `: escape DC ${FA.a.escapeDC}` : ''}.`); renderFoe(); break;
       }
       case 'lrUse': { const t = targetNow(); foeSpend(t, lrKey(t)); A.outcome = 'saved';

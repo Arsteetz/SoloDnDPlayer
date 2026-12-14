@@ -178,3 +178,16 @@ console.log('hit dice ok');
   T.reroll(r, 0, min); assert.equal(r.total, 1 + 6 - 4 + 3); assert.equal(r.rerolled, 1);
   assert.equal(T.diceRoll('hello'), null); assert.equal(T.diceRoll('1d4-5', min).total, -4);
 }
+
+// Conditions with sources: two sources hold Poisoned until both end; a save ends one at the end of the turn, rounds run out.
+{
+  const ch = { conditions: {} };
+  const a = T.condAdd(ch, { k: 'poisoned', src: 'Spider', dc: 11, abil: 'con' }); T.condAdd(ch, { k: 'poisoned', src: 'Trap', rounds: 2 });
+  assert.ok(ch.conditions.poisoned);
+  let n = T.condTick(ch, () => false); assert.equal(ch.condFx.length, 2); assert.ok(/save failed/.test(n[0]));
+  n = T.condTick(ch, () => true); assert.equal(ch.condFx.length, 0, 'the save ends one, the rounds the other'); assert.ok(!ch.conditions.poisoned);
+  T.condAdd(ch, { k: 'prone' }); assert.deepEqual(T.condTick(ch, () => null), []); assert.ok(ch.conditions.prone, 'no rounds, no save: stays');
+  T.condAdd(ch, { k: 'frightened', dc: 13, abil: 'wis' }); assert.ok(/roll a WIS save/.test(T.condTick(ch, () => null)[0]));
+  delete ch.conditions.frightened; T.condTick(ch, () => true); assert.ok(!ch.condFx.some(x => x.k === 'frightened'), 'turned off by hand: the entry goes');
+  assert.ok(a.id);
+}
