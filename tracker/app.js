@@ -90,7 +90,7 @@
     if (why.length) h += `<p class="small muted">${esc(why.join('. '))}</p>`;
     if (R.res) h += `<p class="result">${R.res}</p>`;
     h += auto() ? `<button class="primary wide" data-act="rollGo">${R.res ? 'Roll again' : 'Roll'} (d20 ${T.sign(b)})</button>`
-      : `<p class="instr">Roll <b>${R.adv === 'normal' ? 'd20' : '2d20, keep ' + (R.adv === 'adv' ? 'higher' : 'lower')} ${T.sign(b)}</b>${fxHint(fx)}${dc ? ` against DC ${dc}` : ''}</p>`;
+      : `<p class="instr">Roll <b>${R.adv === 'normal' ? 'd20' : '2d20, keep ' + (R.adv === 'adv' ? 'higher' : 'lower')} ${T.sign(b)}</b>${fxHint(fx)}${dc ? ` against DC ${dc}` : ''}</p>${R.then ? '<p class="small muted">On 15 or more, tick Invisible: your total is the DC to find you.</p>' : ''}`;
     $('dlgBody').innerHTML = h;
   }
   // ---------- quick bar: dice roller and Oracle, from any page ----------
@@ -128,9 +128,43 @@
       const r0 = T.rollD20(b, R.adv), fx = fxDice((R.kind === 'save' || R.kind === 'check' ? P(c).d20Dice(R.kind) : []).concat(extraFx(R.extra))); r0.total += fx.total;
       const r = R.kind ? HS.onD20(c, P(c), env(), R.kind, r0, dc ? Object.assign({ dc }, R.o) : R.o) : Object.assign({ note: '' }, r0);
       const ok = dc ? r.total >= dc : null, mode = { adv: ', Advantage', dis: ', Disadvantage', normal: '' }[R.adv];
-      R.res = `<b>${esc(R.label)}</b>${vs}: ${r.total}${ok === null ? '' : ok ? ' <b class="hit">success</b>' : ' <b class="miss">failure</b>'} <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(b)}${fx.text ? ', ' + esc(fx.text) : ''}${mode})</span>${noteHtml([r.note])}`;
+      R.total = r.total; R.res = `<b>${esc(R.label)}</b>${vs}: ${r.total}${ok === null ? '' : ok ? ' <b class="hit">success</b>' : ' <b class="miss">failure</b>'} <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(b)}${fx.text ? ', ' + esc(fx.text) : ''}${mode})</span>${noteHtml([r.note])}`;
     }
-    log(R.res); renderRoll(); render();
+    log(R.res); if (R.then && !cm.autoFail) R.then(R.total); renderRoll(); render();
+  }
+
+  // ---------- the actions menu: Dodge, Disengage, Help, Hide, Search, Study, Influence, Ready, Utilize ----------
+  // A timed action effect is on c.effects ({ name, mods, by }): the rules engine reads it; it ends when the turn of the hero who made it (by) starts.
+  const ACT_SKILLS = { Search: ['insight', 'medicine', 'perception', 'survival'], Study: ['arcana', 'history', 'investigation', 'nature', 'religion'], Influence: ['deception', 'intimidation', 'performance', 'persuasion', 'animal'] };
+  const ACT_PLAIN = { Disengage: 'your movement provokes no Opportunity Attacks for the rest of the turn', Ready: 'name a trigger and what you do; it takes your Reaction when the trigger happens (a readied spell holds Concentration)', Utilize: 'uses a nonmagical object' };
+  function renderActions() {
+    const c = C(), others = S.roster.map((h, i) => [h.char, i]).filter(([x]) => x !== c);
+    const sk = k => `<button class="chip" data-act="actSkill" data-s="${k}">${esc(T.SKILL_NAMES[k] || k)} ${T.sign(skillBonus(c, P(c), k))}</button>`;
+    $('dlgBody').innerHTML = `<h2>Actions</h2>${S.combat ? '<p class="small muted">Each one uses your action. Tap Action on the turn bar to free it if a feature makes it a Bonus Action.</p>' : ''}
+      <div class="row gap wrap"><button data-act="actDo" data-v="Dodge" title="Attacks against you have Disadvantage and you have Advantage on DEX saves until your next turn">Dodge</button>${Object.keys(ACT_PLAIN).map(k => `<button data-act="actDo" data-v="${k}" title="${esc(ACT_PLAIN[k])}">${k}</button>`).join('')}
+        <button data-act="actHide" title="DC 15 Stealth. On a success you are Invisible while hidden, and your total is the DC to find you">Hide</button></div>
+      ${others.length ? `<h3>Help</h3><p class="small muted">Their next attack or check has Advantage, until your next turn.</p><div class="chips">${others.map(([x, i]) => `<button class="chip" data-act="actHelp" data-i="${i}">${esc(x.name || 'Hero')}</button>`).join('')}</div>` : ''}
+      ${Object.entries(ACT_SKILLS).map(([n, ks]) => `<h3>${n}</h3><div class="chips">${ks.filter(k => T.SKILLS[k]).map(sk).join('')}</div>`).join('')}
+      <button class="ghost wide" data-act="close">Close</button>`;
+  }
+  const fxAdd = (to, name, mods) => { to.effects = (to.effects || []).filter(e => e.name !== name).concat({ id: uid(), name, mods: Object.assign({ name }, mods), by: S.roster.findIndex(h => h.char === C()) }); };
+  const fxEndBy = x => { const i = S.roster.findIndex(h => h.char === x); S.roster.forEach(h => { if (h.char.effects) h.char.effects = h.char.effects.filter(e => e.by !== i); }); };
+  const fxPills = c => (c.effects || []).length ? `<div class="chips cond-fx">${c.effects.map(e => `<span class="pill">${esc(e.name)}<button class="ghost small" data-act="fxEnd" data-id="${e.id}" aria-label="End ${esc(e.name)}">✕</button></span>`).join('')}</div>` : '';
+  function actDo(act, b) {
+    const c = C(), who = esc(c.name || 'Hero'), pay = n => payTurn(c, 'action', n);
+    if (act === 'actDo') { const n = b.dataset.v; if (!pay(n)) return;
+      if (n === 'Dodge') fxAdd(c, 'Dodging', { attackersDis: true, advSaves: ['dex'] });
+      log(`<b>${who}</b> takes the ${n} action${ACT_PLAIN[n] ? `: ${ACT_PLAIN[n]}` : ': attacks against them have Disadvantage and they have Advantage on DEX saves until their next turn'}.`); return $('dlg').close(); }
+    if (act === 'actHelp') { const x = S.roster[+b.dataset.i].char; if (!pay('Help')) return;
+      fxAdd(x, 'Helped', { adv: ['attack', 'check'] }); log(`<b>${who}</b> Helps ${esc(x.name || 'Hero')}: Advantage on their next attack or check. Tap ✕ on Helped once it is used.`); return $('dlg').close(); }
+    const k = act === 'actHide' ? 'stealth' : b.dataset.s, p = P(c);
+    if (!pay(act === 'actHide' ? 'Hide' : T.SKILL_NAMES[k])) return;
+    d20Test(act === 'actHide' ? 'Hide (Stealth)' : T.SKILL_NAMES[k], skillBonus(c, p, k), adv(p, 'skill_' + k, 'check_' + T.SKILLS[k]), 'check', { ability: T.SKILLS[k], skill: k, proficient: !!c.skills[k] });
+    if (act !== 'actHide') return;
+    R.dc = '15'; R.then = total => { if (total < 15) return;
+      T.condDrop(c, x => /^Hiding/.test(x.src)); T.condAdd(c, { k: 'invisible', src: `Hiding, DC ${total} to find` });
+      log(`${who} is hidden: Invisible until they attack, cast a spell with a Verbal component, make a sound louder than a whisper, or are found (Perception DC <b>${total}</b>).`); };
+    renderRoll();
   }
 
   // ---------- what features and items change ----------
@@ -616,6 +650,7 @@
       </section>
       ${S.enemies.filter(e => e !== foeTurn).map(e => enemyCard(e, !!S.combat)).join('')}
       ${S.enemies.some(e => e.hp <= 0) ? '<button class="ghost wide" data-act="clearDown">Clear defeated</button>' : ''}
+      <section class="card"><button class="wide" data-act="actions">Actions: Dodge, Hide, Help, Search…</button>${fxPills(c)}</section>
       <section class="card"><h2>Abilities <span class="muted small">tap: check · Save · ▲ Advantage</span></h2>
         <label class="small">Save against <select id="saveVs"><option value="">anything</option>${['charmed', 'frightened', 'poisoned', 'prone', 'spell', 'escape'].map(k => `<option value="${k}">${k}</option>`).join('')}</select></label><div class="abils">
         ${T.ABILS.map(a => `<div class="abil"><button data-act="check" data-a="${a}"><span>${ABN[a]}${adv(p, 'check_' + a).length ? ' ▲' : ''}</span><b>${T.sign(p.mods[a])}</b><small>${esc(p.scores[a])}</small></button>
@@ -685,7 +720,7 @@
     heroCond(); renderAttack(); $('dlg').showModal();
   }
   // Conditions on both sides (Prone, Poisoned, Restrained, Blinded, Invisible, Paralyzed...): the rules engine's attack modifiers.
-  const looks = (x, senses) => ({ name: x.name, conditions: x.conditions || {}, senses: [].concat(x.senses || [], senses || []).join(', ') });
+  const looks = (x, senses) => ({ name: x.name, conditions: x.conditions || {}, effects: x.effects || [], senses: [].concat(x.senses || [], senses || []).join(', ') });
   const condMods = (att, tgt, ranged, o = {}) => E.rules.d20Modifiers('attack', att, Object.assign({ target: tgt, ranged, within5: !ranged }, o));
   const rangedNow = () => (A.sp ? !!(A.def && A.def.attack && A.def.attack !== 'melee') : T.weaponKind(A.w) === 'ranged');
   // The hero's attack on the target now: its features' Advantage (A.why) with the conditions; a hit within 5 ft of a Paralyzed foe is a crit.
@@ -1223,7 +1258,7 @@
     S.combat.cur = f.k; const x = f.o; x.econ = T.freshTurn();
     S.roster.forEach(h => { T.resetRiders(h.riders, 'turn'); if (h.char.hook) h.char.hook.turn = {}; });   // "once a turn" counts every creature's turn
     if (f.hero) {
-      S.active = +f.k.slice(1); const p = P(x);
+      S.active = +f.k.slice(1); fxEndBy(x); const p = P(x);
       x.fxOn = (x.fxOn || []).filter(n => endsOnOf(p, n) !== 'nextTurn');
       const notes = HS.onTurnStart(x, P(x), env()).concat(heroTemp(x), ...S.enemies.map(e => turnTraits(e, true)));
       const msg = `<b>${esc(f.name)}'s turn</b> (round ${combatRound()}).${noteHtml(notes)}`; log(msg); toast(msg);
@@ -1387,6 +1422,9 @@
     const b = ev.target.closest('[data-act],[data-mode],[data-tab]'); if (!b) return; const act0 = b.dataset.act;
     if (b.dataset.mode) { S.mode = b.dataset.mode; toast(auto() ? 'Auto roll: the app rolls the dice.' : 'Tell me what to roll: you roll real dice and type in the result.'); return render(); }
     if (act0 === 'undo') return undo();
+    if (act0 === 'actions') { renderActions(); return $('dlg').showModal(); }
+    if (/^act(Do|Help|Hide|Skill)$/.test(act0 || '')) return actDo(act0, b);
+    if (act0 === 'fxEnd') { const c = C(); c.effects = (c.effects || []).filter(e => e.id != b.dataset.id); return render(); }
     if (act0 === 'quick') return openQuick(b.dataset.v);
     if (/^q(Die|Roll|Re|Ask)$/.test(act0 || '')) return quickAct(act0, b);
     if (b.dataset.tab) { S.tab = b.dataset.tab; window.scrollTo(0, 0); return render(); }
@@ -1509,7 +1547,7 @@
       case 'econ': { const x = byKey(b.dataset.k), t = x && turnOf(x), k = b.dataset.t; if (!t) return;
         const max = k === 'action' ? 1 + (+t.extra || 0) : 1; t[k] = (+t[k] || 0) >= max ? max - 1 : (+t[k] || 0) + 1; if (k === 'action' && t[k] < max) t.attacks = 0; break; }
       case 'dash': { const x = byKey(b.dataset.k); if (!x || !payTurn(x, 'action', 'Dash')) return; turnOf(x).dash++; turnOf(x).attacks = 0; log(`<b>${esc(x.name || 'Hero')}</b> takes the Dash action.`); break; }
-      case 'endTurn': if (S.combat) { passTurn(); window.scrollTo(0, 0); break; } T.resetRiders(HERO().riders, 'turn');
+      case 'endTurn': if (S.combat) { passTurn(); window.scrollTo(0, 0); break; } T.resetRiders(HERO().riders, 'turn'); fxEndBy(c);
         { const p = P(c), ended = HS.onTurnEnd(c, p, env()).concat(condEndOfTurn(c)); S.round++; c.fxOn = (c.fxOn || []).filter(n => ((p.list.find(e => e.name === n) || { def: {} }).def.toggle || {}).endsOn !== 'nextTurn');
           const next = HS.onTurnStart(c, P(c), env()).concat(fxTick(), ...S.enemies.map(e => turnTraits(e, true))); log(`<b>End of turn.</b> Round ${S.round}.${noteHtml(ended.concat(next))}`); toast(`Turn over: once-a-turn features are ready again.${noteHtml(ended.concat(next))}`); } break;
       case 'attack': return openAttack(c.weapons.find(w => w.id == id));
