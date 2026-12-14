@@ -147,9 +147,11 @@
       <section class="card"><h2>Treasure</h2>
         <div class="row gap"><select id="lootTier" aria-label="Challenge Rating of the monsters">${window.Tracker.LOOT.map((L, i) => `<option value="${i}"${i === lootTier() ? ' selected' : ''}>${L.cr}</option>`).join('')}</select>
           <input id="lootN" type="number" inputmode="numeric" min="1" value="${lootSet.n}" aria-label="How many monsters" title="How many monsters" class="narrow"></div>
-        <div class="row gap wrap">${btn('loot', '🪙 What they carried', 'data-v="each"')}${btn('loot', '👑 Hoard', 'data-v="hoard"')}</div>
-        ${held ? `<button class="wide" data-solo="lootTake">Give to ${esc(App().hero().name || 'the hero on screen')}: ${held.gp.toLocaleString('en-US')} GP${held.items.length ? ` and ${held.items.length} item${held.items.length > 1 ? 's' : ''}` : ''}</button>` : ''}
-        <p class="small muted">"What they carried" rolls once for each monster. A hoard is for a lair or a boss, and comes with magic items.</p>
+        <p class="small">Carried: <b>${esc(window.Tracker.lootDice(lootTier(), 'each'))}</b>. Hoard: <b>${esc(window.Tracker.lootDice(lootTier(), 'hoard'))}</b>.</p>
+        <div class="row gap wrap">${btn('loot', '🪙 What they carried', 'data-v="each"')}${btn('loot', '👑 Hoard', 'data-v="hoard"')}${btn('lootItem', '🎁 A magic item')}</div>
+        ${held ? `<div class="row gap"><label class="small">GP <input id="lootGp" type="number" inputmode="numeric" min="0" value="${esc(held.gp)}" aria-label="Gold found"></label><button data-solo="lootTake">Give to ${esc(App().hero().name || 'the hero on screen')}${held.items.length ? `, with ${held.items.length} item${held.items.length > 1 ? 's' : ''}` : ''}</button></div>
+          ${held.items.length ? `<p class="small">${held.items.map(esc).join(', ')}</p>` : ''}` : ''}
+        <p class="small muted">Nothing here happens by itself: treasure is rolled only when you tap. ${App().state().mode === 'auto' ? 'The app rolls the dice, and you can change the gold before giving it.' : 'With "I roll" on, you roll the dice above and type the gold; tap "A magic item" once for each item your hoard roll gives.'}</p>
       </section>
       <section class="card"><h2>Published adventure</h2>
         <p class="small muted">Playing from a book without reading ahead. The book always wins: these only answer what you choose to ask.</p>
@@ -266,9 +268,12 @@
         m[id] = t; myEd.id = id; myEd.open = true; App().toast(`Saved <b>${esc(t.name)}</b>: ${t.list.length} line${t.list.length > 1 ? 's' : ''}.`); return App().render(); }
       case 'myDel': delete mine()[myEd.id]; myEd.id = ''; return App().render();
       case 'table': so.logRoll(v, { kind: 'table', title: (so.table(v) || {}).name }); break;
-      case 'loot': { const r = window.Tracker.loot(lootTier(), v, Object.values(E.ITEMS || {}), lootSet.n); held = { gp: r.gp, items: r.items.filter(n => !/of your choice$/.test(n)) };
+      case 'lootItem': { const n = window.Tracker.lootItem(lootTier(), Object.values(E.ITEMS || {})); held = held || { gp: '', items: [] }; if (!/of your choice$/.test(n)) held.items.push(n); so.add('event', 'Magic item found', n + '.'); break; }
+      case 'loot': if (App().state().mode !== 'auto') {   // "I roll": name the dice and leave the rolling to the player
+        held = { gp: '', items: [] }; so.add('event', v === 'hoard' ? 'Treasure hoard' : 'Treasure carried', `Roll ${window.Tracker.lootDice(lootTier(), v)}${v === 'hoard' ? '' : lootSet.n > 1 ? `, for ${lootSet.n} monsters` : ''}. Type the gold on the Treasure card.`); break; }
+      else { const r = window.Tracker.loot(lootTier(), v, Object.values(E.ITEMS || {}), lootSet.n); held = { gp: r.gp, items: r.items.filter(n => !/of your choice$/.test(n)) };
         so.add('event', v === 'hoard' ? 'Treasure hoard' : `Treasure carried${lootSet.n > 1 ? ` by ${lootSet.n}` : ''}`, r.text); break; }
-      case 'lootTake': App().give(held.gp, held.items); held = null; return App().render();
+      case 'lootTake': App().give(Math.max(0, Math.round((+$('lootGp').value || 0) * 100) / 100), held.items); held = null; return App().render();
       case 'book': so.book(v === 'guards' ? 'creatures' : v, { n: +$('bookN').value, last: +$('bookLast').value, stationary: v === 'guards' }); break;
       default: return;
     }
@@ -283,7 +288,8 @@
     else if (t.id === 'soloKw') so.settings.kwList = t.value;
     else if (t.id === 'myPick') { myEd.id = t.value; myEd.open = true; return App().render(); }
     else if (t.id === 'soloFind') { findQ = t.value; return App().render(); }
-    else if (t.id === 'lootTier') { lootSet.tier = t.value; return; }
+    else if (t.id === 'lootTier') { lootSet.tier = t.value; return App().render(); }
+    else if (t.id === 'lootGp') { if (held) held.gp = t.value; return; }
     else if (t.id === 'lootN') { lootSet.n = Math.max(1, parseInt(t.value, 10) || 1); return; }
     else if (t.id === 'soloPace') { so.settings.pace = t.value; keep(); return App().render(); }
     else if (t.dataset.threadStatus) { so.updateThread(t.dataset.threadStatus, { status: t.value }); keep(); return App().render(); }
