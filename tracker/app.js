@@ -768,7 +768,7 @@
   // A spell's slot is spent the moment you commit to casting it.
   function pay() {
     if (!A.sp || A.paid) return; A.paid = true;
-    if (A.slot) { C().spellSlots[A.slot].used++; if (S.combat) turnOf(C()).slotCast = (+turnOf(C()).slotCast || 0) + 1; }
+    if (A.slot) { C().spellSlots[A.slot].used++; if (S.combat) C().slotTurn = turnKey(); }
     else if (A.free) { const f = A.sp.free, t = f.res && tracked(C(), f.res.replace(/^Feat: /, '')); if (t) t.used = (+t.used || 0) + (+f.cost || 1); else f.used = 1; }
     if (A.high) { const t = tracked(C(), A.high); if (t) t.used = (+t.used || 0) + 1; }
     if (A.def && A.def.concentration) { endConcentration(C(), `casting ${A.sp.name}`); C().concentrating = A.sp.name; C().concSlot = A.slot || A.lvl; C().concChoice = A.choice || ''; }
@@ -796,7 +796,7 @@
     if (A.sp && A.lvl && !A.paid && A.sp.atWill) h += '<p class="small">At will: no slot.</p>';
     else if (A.sp && A.lvl && !A.paid) h += `<label>Spell slot <select id="castSlot">${A.slots.map(l => `<option value="${l}" ${l === A.slot ? 'selected' : ''}>Level ${l} (${c.spellSlots[l].max - c.spellSlots[l].used} left)</option>`).join('')}${freeLeft(c, A.sp) > 0 ? `<option value="free" ${A.free ? 'selected' : ''}>${esc(freeLabel(c, A.sp))}</option>` : ''}${(A.def || {}).ritual && !S.combat ? `<option value="ritual" ${A.ritual ? 'selected' : ''}>Ritual: 10 minutes longer, no slot</option>` : ''}<option value="0" ${!A.slot && !A.free && !A.ritual ? 'selected' : ''}>${A.slots.length ? 'No slot (item, free casting)' : 'No slots left: cast without one'}</option></select></label>`;
     if (A.sp && !A.paid && (A.def || {}).components) h += `<p class="small muted">Components: ${esc(A.def.components)}${/V/.test(A.def.components) ? '. Verbal: not while silenced or gagged' : ''}${/M/.test(A.def.components) ? '. Material: a focus or component pouch in a free hand, unless it lists a cost' : ''}.</p>`;
-    if (A.sp && A.slot && !A.paid && S.combat && +turnOf(c).slotCast) h += '<p class="instr">You have already spent a spell slot this turn. The rules allow one spell with a slot per turn; a cantrip, an item or a free casting is fine.</p>';
+    if (A.sp && A.slot && !A.paid && S.combat && c.slotTurn === turnKey()) h += `<p class="instr">You have already spent a spell slot on this turn${myTurn(c) ? '' : ` (${esc((fighters().find(f => f.k === S.combat.cur) || {}).name || 'this creature')}'s)`}. The rules allow one spell slot per turn, a Reaction spell included. Without a slot is fine: a cantrip, a scroll or wand, a feat's or species' free casting.</p>`;
     // slotBoost: true on a feature with uses (a pack's): spend a use and the spell's slot counts one level higher
     const sb = (P(c).list.find(e => e.def && e.def.slotBoost) || {}).name, oc = sb && tracked(c, sb);
     if (A.sp && A.slot && !A.paid && oc && left(oc) > 0) h += `<label class="small"><input type="checkbox" id="castHigh" data-res="${esc(sb)}" ${A.high ? 'checked' : ''}> ${esc(sb)}: the slot counts as level ${A.slot + 1} (1 use)</label>`;
@@ -1236,6 +1236,8 @@
   const byKey = k => (fighters().find(f => f.k === k) || {}).o;
   const turnOf = x => x.econ || (x.econ = T.freshTurn());
   const myTurn = x => !!S.combat && S.combat.cur === keyOf(x);
+  // One spell slot per turn, anyone's turn: a hero's c.slotTurn is the turn (round and whose) on which they last spent a slot.
+  const turnKey = () => `${S.round}:${S.combat.cur}`;
   const combatRound = () => S.round - S.combat.start + 1;
   const attacksOf = c => Math.max(+P(c).attacks || 1, (c.sidekick && +c.sidekick.multi) || 0);
   const isLight = w => (((F.WEAPONS || {})[w.name] || (F.WEAPONS || {})[w.base] || {}).props || []).includes('L');
