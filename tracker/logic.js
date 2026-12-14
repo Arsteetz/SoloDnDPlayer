@@ -414,6 +414,29 @@
     return how + (/weakest/.test(w) && weakest ? ` It goes for ${weakest} if it can reach them.` : '') + (plan.nonlethal ? ' It wants you alive: it knocks out rather than kills.' : '');
   }
 
+  // Solo balance: advice before a fight, never a block. party: [{ name, level, hp, maxHp }]; foes: stat blocks (cr, actions) still standing.
+  // diff: the rules' encounterDifficulty(levels, crs). Returns lines to show.
+  const crNum = cr => { const x = String(cr == null ? 0 : cr).split('/'); return x[1] ? +x[0] / +x[1] : +x[0] || 0; };
+  const actAvg = a => (a.damage || []).filter(d => !d.if).reduce((n, d) => n + (+d.avg || 0), 0);
+  function roundDamage(m) {   // average damage if everything hits: its Multiattack, or its best single action
+    const acts = m.actions || [], best = Math.max(0, ...acts.map(actAvg)), plan = multiattack(m);
+    return Math.max(best, plan.reduce((n, i) => n + (i < 0 ? best : actAvg(acts[i] || {})), 0));
+  }
+  function balanceWarnings(party, foes, diff) {
+    const out = [], up = party.filter(h => h.hp > 0); if (!foes.length || !up.length) return out;
+    const top = Math.max(...foes.map(m => crNum(m.cr))), lvl = Math.max(...up.map(h => +h.level || 1)), small = up.length <= 2;
+    if (diff && diff.rating === 'Beyond High') out.push(`Beyond High: ${diff.xp} XP against a High budget of ${diff.budget.high}.`);
+    else if (diff && diff.rating === 'High' && small) out.push('High difficulty with one or two heroes: a few bad rolls can end it.');
+    if (foes.length >= up.length * 2 && foes.length > 2) out.push(`Outnumbered ${foes.length} to ${up.length}: they act ${foes.length} times a round to your ${up.length}.`);
+    if (small && top > lvl) out.push(`A CR ${top} creature against level ${lvl}: its numbers assume a party of four.`);
+    const weak = up.slice().sort((a, b) => a.hp - b.hp)[0], hit = foes.map(m => [m, roundDamage(m)]).sort((a, b) => b[1] - a[1])[0];
+    if (hit[1] >= weak.hp + weak.maxHp) out.push(`${hit[0].name} averages ${hit[1]} damage a round: enough to kill ${weak.name} outright (${weak.hp} HP, maximum ${weak.maxHp}).`);
+    else if (hit[1] >= weak.hp) out.push(`${hit[0].name} averages ${hit[1]} damage a round if it all hits: enough to drop ${weak.name} (${weak.hp} HP) in one turn.`);
+    const lock = ['paralyzed', 'stunned', 'petrified', 'unconscious', 'incapacitated'], m = up.length === 1 && foes.find(f => (f.actions || []).some(x => lock.some(k => new RegExp(k, 'i').test(x.text || ''))));
+    if (m) out.push(`${m.name} can take you out of the fight with one failed save, and no one is there to help.`);
+    return out;
+  }
+
   // A save file: a whole campaign ({ campaign: 1, tracker, solo }), one hero ({ char, riders }), or an old dashboard sheet.
   const campaignFile = (tracker, solo) => ({ campaign: 1, saved: new Date().toISOString(), tracker, solo: solo || null });
   function readSave(d) {
@@ -426,6 +449,6 @@
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
-    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, leaning, diceRoll, reroll, condAdd, condDrop, condTick, DEFEAT,
+    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, leaning, diceRoll, reroll, condAdd, condDrop, condTick, DEFEAT, balanceWarnings, roundDamage,
     freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs };
 })(typeof window !== 'undefined' ? window : globalThis);

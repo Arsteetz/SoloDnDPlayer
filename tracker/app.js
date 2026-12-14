@@ -1324,9 +1324,18 @@
       <div class="row gap small" style="margin:4px 0 0">${myTurn(x) ? `${S.showMove ? `<label>Moved <input type="number" inputmode="numeric" step="5" min="0" class="narrow" value="${+t.moved || 0}" data-act="moveIn" data-k="${k}" aria-label="${esc(x.name || 'Hero')} feet moved"> of ${sp} ft</label>` : `<span class="muted">Speed ${sp} ft</span>`}<button class="small ghost" data-act="dash" data-k="${k}">Dash</button><button class="small ghost" data-act="showMove" aria-pressed="${!!S.showMove}" title="Count the feet moved each turn on the phone, or leave movement to the paper map">${S.showMove ? 'Hide movement' : 'Track movement'}</button>` : S.roster.some(h => h.char === x) ? '<span class="muted">Not your turn: an attack or spell now uses your Reaction (an Opportunity Attack or a readied action).</span>' : ''}
       ${+t.attacks > 0 ? `<span class="pill">${t.attacks} more attack${t.attacks > 1 ? 's' : ''} in this Attack action</span>` : ''}</div></div>`;
   }
+  // Advice on the enemies in front of the party (the 2024 XP budget and what a lone hero should worry about). S.noBalance hides it.
+  function balanceCard() {
+    const foes = S.enemies.filter(e => e.hp > 0 && !e.out).map(e => monOf(e)).filter(Boolean); if (!foes.length) return '';
+    const party = S.roster.map(h => ({ name: h.char.name || 'Hero', level: T.level(h.char), hp: +h.char.hp || 0, maxHp: HS.maxHp(h.char, P(h.char)) }));
+    const diff = E.rules.encounterDifficulty(party.map(h => h.level), foes.map(m => m.cr)), warn = S.noBalance ? [] : T.balanceWarnings(party, foes, diff);
+    return `<p class="small" style="margin:8px 0 0"><b>${diff.rating}</b> <span class="muted">${diff.xp} XP · budget ${diff.budget.low} / ${diff.budget.moderate} / ${diff.budget.high}</span>
+      <button class="ghost small" data-act="balance" aria-pressed="${!S.noBalance}">${S.noBalance ? 'Show warnings' : 'Hide warnings'}</button></p>${warn.length ? `<ul class="small instr" style="margin:4px 0 0;padding-left:18px">${warn.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}`;
+  }
   function combatCard() {
     if (!S.combat) return `<section class="card"><p class="small muted" style="margin:0 0 8px">Start combat to roll initiative and count each creature's action, Bonus Action and Reaction.</p>
       <div class="row gap"><div class="seg surprise" role="group" aria-label="Who is surprised">${[['', 'No surprise'], ['party', 'We\'re surprised'], ['enemies', 'They\'re surprised']].map(([v, l]) => `<button data-act="surprise" data-v="${v}" aria-pressed="${surprise === v}">${l}</button>`).join('')}</div><button data-act="combatStart">Start combat</button></div>
+      ${balanceCard()}
       <label class="small">Enemy minds <select id="mindsSel"><option value="suggest"${(S.minds || 'suggest') === 'suggest' ? ' selected' : ''}>Suggested: an intention at the start, a nudge when you ask</option><option value="auto"${S.minds === 'auto' ? ' selected' : ''}>Auto: a nudge on each enemy turn</option><option value="off"${S.minds === 'off' ? ' selected' : ''}>Manual: you decide everything</option></select></label></section>`;
     const order = fighters(), sur = combatRound() === 1 && S.combat.surprise;
     return `<section class="card combat"><div class="row"><h2>Combat · Round ${combatRound()}</h2><span class="row gap" style="margin:0"><button class="primary" data-act="turnNext">Next turn</button><button class="ghost small" data-act="combatEnd">End combat</button></span></div>
@@ -1592,6 +1601,7 @@
         OPEN.add('f' + k.slice(1)); render(); const el = $('foe-' + k.slice(1)); if (el) { el.open = true; el.scrollIntoView({ block: 'start' }); (el.querySelector('summary') || el).focus({ preventScroll: true }); } return; }
       case 'econ': { const x = byKey(b.dataset.k), t = x && turnOf(x), k = b.dataset.t; if (!t) return;
         const max = k === 'action' ? 1 + (+t.extra || 0) : 1; t[k] = (+t[k] || 0) >= max ? max - 1 : (+t[k] || 0) + 1; if (k === 'action' && t[k] < max) t.attacks = 0; break; }
+      case 'balance': S.noBalance = !S.noBalance; break;
       case 'showMove': S.showMove = !S.showMove; break;
       case 'dash': { const x = byKey(b.dataset.k); if (!x || !payTurn(x, 'action', 'Dash')) return; turnOf(x).dash++; turnOf(x).attacks = 0; log(`<b>${esc(x.name || 'Hero')}</b> takes the Dash action.`); break; }
       case 'endTurn': if (S.combat) { passTurn(); window.scrollTo(0, 0); break; } T.resetRiders(HERO().riders, 'turn'); fxEndBy(c);
