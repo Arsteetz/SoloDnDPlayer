@@ -229,3 +229,11 @@ console.log('hit dice ok');
   assert.equal(T.trapAt(statue, 12).dc, 15); assert.equal(T.trapAt(statue, 12).parts[0].dice, '10d10');
   T.TRAPS.forEach(t => t.detect.forEach(([k]) => assert.ok(T.SKILLS[k], `${t.name}: ${k} is a skill`)));
 }
+
+// The checks a rolled line asks for become roll buttons.
+{
+  assert.deepEqual(T.checksIn('A gap to leap: DC 12 Athletics check.'), [{ k: 'athletics', dc: 12, label: 'Athletics DC 12' }]);
+  assert.deepEqual(T.checksIn('A riddle: DC 13 Intelligence check.').map(x => x.k), ['int']);
+  assert.deepEqual(T.checksIn('DC 15 Wisdom (Perception) check, then DC 14 Sleight of Hand.').map(x => x.k), ['perception', 'sleight']);
+  assert.deepEqual(T.checksIn('DC 13 Dexterity saving throw or fall.'), []); assert.deepEqual(T.checksIn('Nothing here.'), []);
+}
