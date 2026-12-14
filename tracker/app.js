@@ -1291,6 +1291,30 @@
   function condEndOfTurn(ch) {
     return T.condTick(ch, (ab, dc, x) => auto() ? autoSave(ch, ab, dc, x.k) >= dc : null).map(n => `${esc(ch.name || 'Hero')}: ${esc(n)}`);
   }
+  function addExh(c, d, why) {
+    const n = Math.max(0, Math.min(6, (+c.exhaustion || 0) + d)); if (n === (+c.exhaustion || 0)) return; c.exhaustion = n;
+    if (n === 6) { c.hp = 0; c.tempHp = 0; c.deathSaves = { successes: 0, failures: 3 }; endConcentration(c, 'death'); }
+    log(`${esc(c.name || 'Hero')}: Exhaustion ${n}${why ? ` (${esc(why)})` : ''}${n === 6 ? ' — dies' : ''}.`);
+  }
+  // ---------- hazards (the Solo page): the Player's Handbook's five, on the hero on screen ----------
+  const HAZARDS = { burning: 'Burning: 1d4 Fire damage at the start of each of your turns. An action to drop Prone and roll puts it out; so does being doused or submerged.',
+    falling: 'Falling: 1d6 Bludgeoning damage for every 10 ft, at most 20d6, and you land Prone if you take any. Into water: a Reaction and a DC 15 Athletics or Acrobatics check halves it.',
+    suffocation: 'Suffocation: you can hold your breath for 1 + your CON modifier minutes (at least 30 seconds). Out of breath, you gain 1 Exhaustion at the end of each of your turns; breathing again removes all of it.',
+    dehydration: 'Dehydration: a Medium creature needs 1 gallon of water a day. On less than half, you gain 1 Exhaustion at the end of the day, and it stays until you drink the full amount.',
+    malnutrition: 'Malnutrition: a Medium creature needs 1 lb of food a day. On half rations, a DC 10 CON save at the end of the day or 1 Exhaustion. After 5 days with no food: 1 Exhaustion, and 1 more each further day.' };
+  function hazard(kind, o = {}) {
+    const c = C(), p = P(c), who = esc(c.name || 'Hero'), hurt = (dice, type, label, half) => {
+      if (!auto()) { const m = `<b>${label}</b>: ${who} takes ${dice} ${type} damage${half ? ', halved' : ''}. Roll it and use the Damage button.`; log(m); return toast(m); }
+      const r = T.roll(dice), d = HS.takeDamage(c, p, env(), [{ amount: half ? Math.floor(r.total / 2) : r.total, type }], {});
+      if (kind === 'falling' && d.total) (c.conditions = c.conditions || {}).prone = true;
+      const m = `<b>${label}</b>: ${who} takes <b>${d.total}</b> ${type} damage <span class="muted">(${dice}${half ? ', halved' : ''})</span> → ${c.hp}/${HS.maxHp(c, p)} HP${kind === 'falling' && d.total ? ', Prone' : ''}${noteHtml(d.notes)}`; log(m); toast(m); if (d.total) concentrationSave(c, d.total); };
+    if (kind === 'burning') hurt('1d4', 'fire', 'Burning');
+    else if (kind === 'falling') { const n = Math.min(20, Math.floor((+o.feet || 0) / 10)); if (!n) return toast('A fall of less than 10 ft does no damage.'); hurt(`${n}d6`, 'bludgeoning', `Falls ${+o.feet} ft`, !!o.water); }
+    else if (kind === 'malnutrition' && !o.starving) { if (!auto()) { const m = `<b>Half rations</b>: ${who} rolls a CON save, DC 10. On a failure, add 1 Exhaustion.`; log(m); return toast(m); }
+      const t = autoSave(c, 'con', 10), ok = t >= 10; log(`<b>Half rations</b>: ${who} CON save ${t} vs DC 10, ${ok ? 'fine today' : 'failed'}.`); if (!ok) addExh(c, 1, 'malnutrition'); }
+    else addExh(c, 1, kind);
+    render();
+  }
   // ---------- traps (the Solo page): a check to find or disarm one, or the hero on screen springs it ----------
   function skillCheck(k, dc, label) {
     const c = C(), p = P(c); d20Test(label || T.SKILL_NAMES[k], skillBonus(c, p, k), adv(p, 'skill_' + k, 'check_' + T.SKILLS[k]), 'check', { ability: T.SKILLS[k], skill: k, proficient: !!c.skills[k] });
@@ -1556,9 +1580,7 @@
         if (x.abil && !x.dc) { T.condDrop(c, y => y === x); return $('cfDc').focus(); }
         log(`${esc(c.name || 'Hero')} is <b>${esc(x.k)}</b>${x.src ? ` (${esc(x.src)})` : ''}${x.rounds ? `, ${x.rounds} rounds` : ''}${x.dc ? `, ${ABN[x.abil]} save DC ${x.dc} ends it` : ''}.`); break; }
       case 'condEnd': { const g = T.condDrop(c, x => x.id == id)[0]; if (g) log(`${esc(c.name || 'Hero')}: <b>${esc(g.k)}</b>${g.src ? ` (${esc(g.src)})` : ''} ends.`); break; }
-      case 'exh': { const n = Math.max(0, Math.min(6, (+c.exhaustion || 0) + +b.dataset.d)); if (n === (+c.exhaustion || 0)) break; c.exhaustion = n;
-        if (n === 6) { c.hp = 0; c.tempHp = 0; c.deathSaves = { successes: 0, failures: 3 }; endConcentration(c, 'death'); }
-        log(`${esc(c.name || 'Hero')}: Exhaustion ${n}${n === 6 ? ' — dies' : ''}.`); break; }
+      case 'exh': addExh(c, +b.dataset.d); break;
       case 'heroic': c.hook = c.hook || {}; c.hook.heroic = !c.hook.heroic; log(`${esc(c.name || 'Hero')} ${c.hook.heroic ? 'gains' : 'spends'} Heroic Inspiration.`); break;
       case 'poolHeal': {   // spend points (or dice) from a healing pool on yourself; for someone else, lower the number and use their Heal box
         const t = c.trackers.find(x => x.id == id), n = Math.max(0, parseInt($('pool-' + id).value, 10) || 0), d = (P(c).list.find(x => !x.item && x.name === b.dataset.n) || {}).def || {};
@@ -1863,6 +1885,6 @@
     if (FA && FA.ec && !FA.paid) FA.ec.x.econ = FA.ec.was;
     A = null; FA = null; R = null; Q = null; $('dlgBody').innerHTML = ''; render(); });
 
-  window.TrackerApp = { state: () => S, render, toast, log, skillCheck, trapSpring, hero: () => C() };   // log(html): the Play page's rolls and the journal
+  window.TrackerApp = { state: () => S, render, toast, log, skillCheck, trapSpring, hazard, HAZARDS, hero: () => C() };   // log(html): the Play page's rolls and the journal
   render();
 })();
