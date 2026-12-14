@@ -300,7 +300,8 @@
     function ask(question, likelihood = 'possible', o = {}) {
       const orc = oracle(o.oracle);
       const mod = typeof likelihood === 'number' ? likelihood : (orc.mods[likelihood] ?? 0);
-      const raw = d(20); const total = raw + mod + (o.extraMod || 0);
+      const mine = o.raw >= 1 && o.raw <= 20;   // a d20 the player rolled at the table
+      const raw = mine ? Math.floor(o.raw) : d(20); const total = raw + mod + (o.extraMod || 0);
       let answer = (orc.results.find(r => r[0] <= total && total <= r[1]) || orc.results[orc.results.length - 1])[2];
       let interrupt = null;
       if (orc.nat1 && raw === 1) interrupt = { kind: 'combat', text: orc.nat1 };
@@ -311,12 +312,20 @@
       if (interrupt && interrupt.kind === 'event') out.children.push(randomEvent({ log: false }).result);
       if (interrupt && interrupt.kind === 'combat') out.actions = [{ type: 'encounter', difficulty: 'random', label: 'Build the encounter' }];
       const likeName = (LIKELIHOOD.find(l => l[0] === likelihood) || [0, `${mod >= 0 ? '+' : ''}${mod}`])[1];
-      if (o.log !== false) out.entry = add('oracle', question || 'Oracle', `${answer}${interrupt ? ' ⚡ ' + interrupt.text : ''}`, { ...out, likeName, dice: `d20 ${raw} ${mod >= 0 ? '+' : '−'} ${Math.abs(mod)} = ${total}` });
+      if (o.log !== false) out.entry = add('oracle', question || 'Oracle', `${answer}${interrupt ? ' ⚡ ' + interrupt.text : ''}`, { ...out, likeName, dice: `d20 ${raw}${mine ? ' (your roll)' : ''} ${mod >= 0 ? '+' : '−'} ${Math.abs(mod)} = ${total}` });
+      return out;
+    }
+    // A flat percentage chance instead of a likelihood: d100 at or under pct is Yes. o.raw is a d100 the player rolled.
+    function chance(question, pct, o = {}) {
+      pct = Math.max(1, Math.min(99, Math.round(pct) || 50));
+      const mine = o.raw >= 1 && o.raw <= 100, raw = mine ? Math.floor(o.raw) : d(100), answer = raw <= pct ? 'Yes' : 'No';
+      const out = { question, pct, raw, answer };
+      if (o.log !== false) out.entry = add('oracle', question || 'Oracle', answer, { ...out, dice: `d100 ${raw}${mine ? ' (your roll)' : ''} against ${pct}%` });
       return out;
     }
     function keywords(n = 2, o = {}) {
       const ids = (o.list ? [o.list] : settings.keywordLists).filter(id => T(id));
-      if (!ids.length) ids.push('generic.keywords');
+      if (!ids.length) ids.push('generic.keywords', 'generic.kw.action', 'generic.kw.descriptor');
       const words = []; for (let i = 0; i < n; i++) { const t = T(ids[d(ids.length) - 1]); words.push(t.list[d(t.list.length) - 1]); }
       const out = { words };
       if (o.log !== false) out.entry = add('keyword', o.question || 'Keywords', words.join(' · '), { words });
@@ -878,7 +887,7 @@
       getState() { save(); return JSON.parse(JSON.stringify(st)); }, toJSON() { save(); return st; },
       tables: allTables, table: T, oracles: allOracles,
       roll, logRoll: (id, o = {}) => { const r = roll(id, o); add(o.kind || 'roll', o.title || r.name, flatText(r), { result: r }); return r; }, flatText, findActions,
-      ask, keywords, likelihoodFromCheck, npcReaction,
+      ask, chance, keywords, likelihoodFromCheck, npcReaction,
       randomEvent, encounterRoll, notice, buildEncounter, sceneCheck,
       npc, quest, villain, rumour, tavern, skillChallenge,
       weather, travelDay, campNight, fate,
@@ -940,7 +949,9 @@
     names: { first: ['Aldric', 'Bryn', 'Cora', 'Dain', 'Elsa', 'Fenn', 'Gwen', 'Hale', 'Isla', 'Joss', 'Kael', 'Lira', 'Mira', 'Nell', 'Orin', 'Pell', 'Quinn', 'Rowan', 'Sela', 'Tamsin', 'Ulric', 'Vesna', 'Wren', 'Yara', 'Zed'],
       last: ['Ashdown', 'Brightwater', 'Coldbrook', 'Dunmore', 'Emberly', 'Fairweather', 'Greaves', 'Hollow', 'Ironside', 'Kettle', 'Larkspur', 'Marsh', 'Nettle', 'Oakes', 'Pike', 'Rook', 'Stone', 'Thorne', 'Underhill', 'Vale', 'Whitlock'] },
     tables: {
-      'generic.keywords': { name: 'Keywords (generic)', list: ['Ambush', 'Betrayal', 'Bridge', 'Burden', 'Cage', 'Chase', 'Coin', 'Crown', 'Curse', 'Darkness', 'Debt', 'Disguise', 'Door', 'Dream', 'Echo', 'Feast', 'Fire', 'Flood', 'Fog', 'Gift', 'Grave', 'Guard', 'Hunger', 'Idol', 'Illness', 'Key', 'Ladder', 'Letter', 'Light', 'Lost', 'Map', 'Mask', 'Message', 'Mirror', 'Mist', 'Oath', 'Omen', 'Orphan', 'Password', 'Plague', 'Poison', 'Portal', 'Prisoner', 'Promise', 'Race', 'Ransom', 'Relic', 'Ritual', 'Rival', 'Ruin', 'Rumour', 'Sacrifice', 'Secret', 'Shadow', 'Ship', 'Smoke', 'Song', 'Spy', 'Storm', 'Stranger', 'Thief', 'Throne', 'Tower', 'Trade', 'Trap', 'Treasure', 'Truce', 'Tunnel', 'Vow', 'Wager', 'War', 'Warning', 'Water', 'Wedding', 'Well', 'Wound'] },
+      'generic.keywords': { name: 'Keywords: things', list: ['Ambush', 'Betrayal', 'Bridge', 'Burden', 'Cage', 'Chase', 'Coin', 'Crown', 'Curse', 'Darkness', 'Debt', 'Disguise', 'Door', 'Dream', 'Echo', 'Feast', 'Fire', 'Flood', 'Fog', 'Gift', 'Grave', 'Guard', 'Hunger', 'Idol', 'Illness', 'Key', 'Ladder', 'Letter', 'Light', 'Lost', 'Map', 'Mask', 'Message', 'Mirror', 'Mist', 'Oath', 'Omen', 'Orphan', 'Password', 'Plague', 'Poison', 'Portal', 'Prisoner', 'Promise', 'Race', 'Ransom', 'Relic', 'Ritual', 'Rival', 'Ruin', 'Rumour', 'Sacrifice', 'Secret', 'Shadow', 'Ship', 'Smoke', 'Song', 'Spy', 'Storm', 'Stranger', 'Thief', 'Throne', 'Tower', 'Trade', 'Trap', 'Treasure', 'Truce', 'Tunnel', 'Vow', 'Wager', 'War', 'Warning', 'Water', 'Wedding', 'Well', 'Wound'] },
+      'generic.kw.action': { name: 'Keywords: actions', list: ['Abandon', 'Accuse', 'Arrive', 'Ask', 'Attack', 'Bargain', 'Block', 'Break', 'Build', 'Burn', 'Bury', 'Call', 'Capture', 'Carry', 'Chase', 'Cheat', 'Claim', 'Climb', 'Conceal', 'Defend', 'Delay', 'Demand', 'Destroy', 'Discover', 'Divide', 'Escape', 'Follow', 'Forbid', 'Forget', 'Gather', 'Guard', 'Guide', 'Heal', 'Hide', 'Hunt', 'Imitate', 'Invite', 'Join', 'Leave', 'Lie', 'Lose', 'Mourn', 'Offer', 'Open', 'Pay', 'Plead', 'Pursue', 'Refuse', 'Release', 'Repair', 'Return', 'Reveal', 'Rob', 'Search', 'Send', 'Steal', 'Summon', 'Swear', 'Threaten', 'Trade', 'Wait', 'Warn', 'Watch', 'Welcome'] },
+      'generic.kw.descriptor': { name: 'Keywords: descriptions', list: ['Abandoned', 'Ancient', 'Angry', 'Bitter', 'Bloody', 'Borrowed', 'Bright', 'Broken', 'Buried', 'Careless', 'Cold', 'Crowded', 'Cruel', 'Damp', 'Dangerous', 'Distant', 'Empty', 'False', 'Familiar', 'Fearful', 'Forbidden', 'Fragile', 'Fresh', 'Gentle', 'Grand', 'Guarded', 'Heavy', 'Hidden', 'Holy', 'Hungry', 'Joyful', 'Loud', 'Loyal', 'Lucky', 'Missing', 'Noble', 'Patient', 'Poor', 'Proud', 'Quiet', 'Rich', 'Rotten', 'Sacred', 'Sharp', 'Sick', 'Silent', 'Small', 'Stolen', 'Strange', 'Sudden', 'Tired', 'Unfinished', 'Urgent', 'Warm', 'Wild', 'Young'] },
       'generic.difficulty': { name: 'Difficulty', die: 'd20', rows: R([1, 15, 'Low'], [16, 18, 'Moderate'], [19, 20, 'High']) },
       'generic.notice': { name: 'Noticed', die: 'd20', rows: R([1, 7, 'Something small and odd lies here.'], [8, 17, 'A feature of the place stands out.'], [18, 20, 'Something happens!', { roll: '@event' }]) },
       'generic.enc.wilderness': { name: 'Wilderness encounter (generic)', die: 'd20', rows: R([1, 2, 'Tracks cross your path: something big passed recently.'], [3, 4, 'A traveller who needs help.', {}], [5, 6, 'An abandoned camp, still warm.'], [7, 8, 'Weather turns suddenly.'], [9, 10, 'A merchant caravan.'], [11, 12, 'Ruins half hidden by growth.'], [13, 14, 'A wounded animal.'], [15, 16, 'Bandits demand a toll.'], [17, 18, 'Monster: medium encounter.', { encounter: 'medium' }], [19, 20, 'Monster: hard encounter.', { encounter: 'hard' }]) },

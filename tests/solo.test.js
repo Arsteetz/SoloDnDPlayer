@@ -15,6 +15,11 @@ s.npc(); s.quest(); s.travelDay(); s.dungeonStart();
 assert.equal(log.length, s.state.journal.length); assert.ok(/🔮/.test(log[0]));
 assert.ok(s.buildEncounter('hard', { env: 'forest' }).monsters.length, 'SRD monsters for a level 5 party');
 
+// the oracle takes a die the player rolled; a flat % chance; keywords from one category
+assert.ok(/your roll\) \+ 0 = 20/.test(s.ask('?', 'possible', { raw: 20 }).entry.data.dice));
+assert.equal(s.chance('?', 60, { raw: 60 }).answer, 'Yes'); assert.equal(s.chance('?', 60, { raw: 61 }).answer, 'No');
+const acts = s.table('generic.kw.action').list; assert.ok(s.keywords(6, { list: 'generic.kw.action' }).words.every(w => acts.includes(w)));
+
 // with no book loaded, every "describe the place" button has a table of the site's own to roll
 const flat = r => [r, ...(r.children || []).flatMap(flat)];
 for (let i = 0; i < 40; i++) {

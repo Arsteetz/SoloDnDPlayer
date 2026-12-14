@@ -89,10 +89,12 @@
       <section class="card"><h2>Oracle</h2>
         <input id="soloQ" placeholder="Ask a yes/no question…" aria-label="Question">
         <div class="chips">${so.LIKELIHOOD ? E.solo.likeLabels(cur).map(([k, l]) => `<button class="chip" data-solo="ask" data-v="${k}">${esc(l)}</button>`).join('') : ''}</div>
+        <div class="row gap"><input id="soloPct" type="number" inputmode="numeric" min="1" max="99" placeholder="%" aria-label="Percent chance of yes" class="narrow">${btn('pct', '🎯 % chance')}
+          <input id="soloRaw" type="number" inputmode="numeric" min="1" max="100" placeholder="die" aria-label="The die you rolled yourself" title="Rolled it at the table? Enter the d20 (or the d100 for a % chance) and the answer uses it." class="narrow"></div>
         ${last ? `<p class="solo-last"><b>${esc(last.title)}</b><br>${esc(last.text).replace(/\n/g, '<br>')}${last.data && last.data.dice ? `<br><span class="small muted">${esc(typeof last.data.dice === 'string' ? last.data.dice : Object.entries(last.data.dice).map(([k, v]) => `${k} ${v}`).join(' · '))}</span>` : ''}</p>` : ''}
         ${enc && enc.monsters.length || follow.npc || follow.clue ? `<div class="row gap wrap">${enc && enc.monsters.length ? btn('intro', '👁️ How it opens') : ''}${follow.npc ? btn('npcReact', `🧑 ${esc(follow.npc.name || 'NPC')}: reaction`) : ''}${follow.clue ? btn('clueKeep', '🔎 Keep the clue') : ''}</div>` : ''}
         ${enc && enc.monsters.length ? `<button class="wide" data-solo="addEnc">Add to enemies: ${esc(enc.monsters.map(m => `${m.count > 1 ? m.count + '× ' : ''}${m.name}`).join(', '))}</button>` : ''}
-        <div class="row gap wrap">${btn('kw', '🗝️ Keywords')}${btn('notice', '👀 Anything here?')}${btn('scene', '🎬 New scene')}</div>
+        <div class="row gap wrap"><select id="soloKw" aria-label="Keywords from"><option value="">Any keywords</option>${tables.filter(([id, t]) => t.list && /kw\.|keyword|verbs/.test(id)).map(([id, t]) => `<option value="${esc(id)}"${id === so.settings.kwList ? ' selected' : ''}>${esc(t.name.replace(/^Keywords: /, ''))}</option>`).join('')}</select>${btn('kw', '🗝️ Keywords')}${btn('notice', '👀 Anything here?')}${btn('scene', '🎬 New scene')}</div>
         <label>Oracle <select id="soloOracle">${orcs.map(([k, o]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label>
         <p class="small muted">${books.length ? `Tables from: ${books.map(esc).join(', ')}.` : 'Generic tables. A content pack with soloTables adds a book\'s tables.'}</p>
       </section>
@@ -150,8 +152,9 @@
   function act(a, v) {
     const so = solo();
     switch (a) {
-      case 'ask': so.ask(($('soloQ').value || '').trim() || 'Oracle', v, { oracle: $('soloOracle').value }); break;
-      case 'kw': so.keywords(2); break;
+      case 'ask': so.ask(($('soloQ').value || '').trim() || 'Oracle', v, { oracle: $('soloOracle').value, raw: +$('soloRaw').value }); break;
+      case 'pct': so.chance(($('soloQ').value || '').trim() || 'Oracle', +$('soloPct').value || 50, { raw: +$('soloRaw').value }); break;
+      case 'kw': so.keywords(2, { list: so.settings.kwList || undefined }); break;
       case 'notice': so.notice(); break;
       case 'scene': so.sceneCheck(); break;
       case 'event': so.randomEvent(); break;
@@ -195,6 +198,7 @@
   document.addEventListener('change', ev => {
     const t = ev.target, so = s; if (!so) return;
     if (t.id === 'soloOracle') so.settings.oracle = t.value;
+    else if (t.id === 'soloKw') so.settings.kwList = t.value;
     else if (t.id === 'soloEnv') so.state.world.env = t.value;
     else if (t.id === 'soloTerrain') so.state.world.terrain = t.value;
     else if (t.id === 'soloArea') so.state.world.area = t.value;
