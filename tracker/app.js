@@ -74,6 +74,7 @@
         (a.condImmune || []).forEach(k => { if (!out.condImmune.includes(k)) out.condImmune.push(k); }); }); });
     return out;
   }
+  const exh = c => 2 * (+c.exhaustion || 0);   // Exhaustion: -2 a level on d20 Tests (E.rules.d20Modifiers' penalty)
   const saveOf = (c, p, a) => p.saveBonus(a) + auraOf(c).save;
   const adv = (p, ...keys) => [...new Set(keys.flatMap(k => p.advFor(k)))];
   const skillBonus = (c, p, s) => T.skillBonus(c, s) + (p.jack && !c.skills[s] ? Math.floor(p.pb / 2) : 0)
@@ -98,7 +99,7 @@
     if (!c.concentrating) return;
     if (+c.hp === 0) return endConcentration(c, '0 HP');
     const keep = P(c).of('keepConcentration')[0]; if (keep) return log(`${esc(c.name || 'Hero')} keeps Concentration (${esc(keep.src || 'a feature')}).`);
-    const p = P(c), dc = E.rules.concentrationDC(damage), bonus = saveOf(c, p, 'con'), why = adv(p, 'save_vs_concentration', 'save_con');
+    const p = P(c), dc = E.rules.concentrationDC(damage), bonus = saveOf(c, p, 'con') - exh(c), why = adv(p, 'save_vs_concentration', 'save_con');
     if (!auto()) return toast(`<b>Concentration (${esc(c.concentrating)})</b>: roll a CON save, <b>${why.length ? '2d20, keep higher,' : 'd20'} ${T.sign(bonus)}</b> against DC ${dc}. If it fails, tap ✕ next to the spell.`);
     const r0 = T.rollD20(bonus, why.length ? 'adv' : 'normal'), r = HS.onD20(c, p, env(), 'save', r0, { ability: 'con', dc, against: 'concentration' }), fx = fxDice(p.d20Dice('save')); r.total += fx.total; const ok = r.total >= dc;
     const msg = `<b>Concentration save</b> (${esc(c.concentrating)}): ${r.total} <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(bonus)}${why.length ? ', Advantage: ' + esc(why.join(', ')) : ''})</span> vs DC ${dc}: <b>${ok ? 'kept' : 'lost'}</b>${noteHtml([r.note])}`;
@@ -546,7 +547,9 @@
       </div></section>
       <section class="card"><h2>Conditions</h2><div class="chips">
         ${T.CONDITIONS.map(k => `<button class="chip ${c.conditions && c.conditions[k] ? 'on' : ''}" data-act="cond" data-k="${k}" aria-pressed="${!!(c.conditions && c.conditions[k])}">${k}</button>`).join('')}
-      </div></section>
+      </div><div class="row gap wrap"><span>Exhaustion</span><button class="small ghost" data-act="exh" data-d="-1" aria-label="Exhaustion down">−</button><b aria-live="polite">${+c.exhaustion || 0}</b><button class="small ghost" data-act="exh" data-d="1" aria-label="Exhaustion up">+</button>
+        <span class="muted small">${+c.exhaustion ? `−${exh(c)} to d20 Tests, −${5 * c.exhaustion} ft Speed${+c.exhaustion >= 6 ? ', dead' : ''}` : '6 is death'}</span>
+        <button class="chip ${(c.hook || {}).heroic ? 'on' : ''}" data-act="heroic" aria-pressed="${!!(c.hook || {}).heroic}" title="Reroll a d20 you just rolled; you must use the new roll. Spent automatically on a failed roll whose DC or AC is known.">Heroic Inspiration</button></div></section>
       <section class="card row gap wrap"><button data-act="rest" data-kind="short">Short rest</button><button data-act="rest" data-kind="long">Long rest</button></section>
       <section class="card"><h2>Story</h2><textarea id="notes" rows="5" placeholder="Write what happens. The rolls are kept below." aria-label="Story notes">${esc(c.notes)}</textarea>
         <div class="row end"><button class="small" data-act="notesToJournal" title="Moves this text into the journal, on day ${S.journal.day}, and empties the box">Add to journal</button></div>
@@ -1274,10 +1277,10 @@
       }
       case 'ds': { const k = b.dataset.kind, i = +b.dataset.i; c.deathSaves[k] = c.deathSaves[k] > i ? i : i + 1; break; }
       case 'deathRoll':
-        if (!auto()) return toast('Roll a <b>d20</b>: 10+ is a success, 1 counts as two failures, 20 brings you back with 1 HP.');
-        { const p = P(c), why = adv(p, 'death'), r0 = T.rollD20(0, why.length ? 'adv' : 'normal'), r = HS.onD20(c, p, env(), 'death', r0, { dc: 10 }), n = r.nat, ds = c.deathSaves;
-          if (n === 20) { c.hp = 1; c.deathSaves = { successes: 0, failures: 0 }; } else if (n === 1) ds.failures = Math.min(3, ds.failures + 2); else if (n >= 10) ds.successes = Math.min(3, ds.successes + 1); else ds.failures = Math.min(3, ds.failures + 1);
-          const m = `Death save: <b>${n}</b>${why.length ? ` <span class="muted">(Advantage: ${esc(why.join(', '))})</span>` : ''}${n === 20 ? ' — back up with 1 HP!' : ''}${noteHtml([r.note])}`; log(m); toast(m); }
+        if (!auto()) return toast(`Roll a <b>d20${exh(c) ? ` − ${exh(c)} (Exhaustion)` : ''}</b>: 10+ is a success, 1 counts as two failures, 20 brings you back with 1 HP.`);
+        { const p = P(c), why = adv(p, 'death'), r0 = T.rollD20(-exh(c), why.length ? 'adv' : 'normal'), r = HS.onD20(c, p, env(), 'death', r0, { dc: 10 }), n = r.nat, ds = c.deathSaves;
+          if (n === 20) { c.hp = 1; c.deathSaves = { successes: 0, failures: 0 }; } else if (n === 1) ds.failures = Math.min(3, ds.failures + 2); else if (r.total >= 10) ds.successes = Math.min(3, ds.successes + 1); else ds.failures = Math.min(3, ds.failures + 1);
+          const m = `Death save: <b>${n}</b>${r.total !== n ? ` (total ${r.total})` : ''}${why.length ? ` <span class="muted">(Advantage: ${esc(why.join(', '))})</span>` : ''}${n === 20 ? ' — back up with 1 HP!' : ''}${noteHtml([r.note])}`; log(m); toast(m); }
         break;
       case 'init': { const p = P(c), notes = HS.onInitiative(c, p, env()); if (notes.length) log(`<b>Initiative</b>${noteHtml(notes)}`); return d20Test('Initiative', p.initBonus, adv(p, 'initiative'), 'initiative'); }
       case 'check': { const p = P(c); return d20Test(`${ABN[b.dataset.a]} check`, p.mods[b.dataset.a], adv(p, 'check_' + b.dataset.a), 'check', { ability: b.dataset.a }); }
@@ -1300,6 +1303,10 @@
         toast(`<b>${esc(itemAttack(c, itemDef(it), base))}</b> is now an attack on the Play page.`); break;
       }
       case 'cond': c.conditions = c.conditions || {}; c.conditions[b.dataset.k] = !c.conditions[b.dataset.k]; break;
+      case 'exh': { const n = Math.max(0, Math.min(6, (+c.exhaustion || 0) + +b.dataset.d)); if (n === (+c.exhaustion || 0)) break; c.exhaustion = n;
+        if (n === 6) { c.hp = 0; c.tempHp = 0; c.deathSaves = { successes: 0, failures: 3 }; endConcentration(c, 'death'); }
+        log(`${esc(c.name || 'Hero')}: Exhaustion ${n}${n === 6 ? ' — dies' : ''}.`); break; }
+      case 'heroic': c.hook = c.hook || {}; c.hook.heroic = !c.hook.heroic; log(`${esc(c.name || 'Hero')} ${c.hook.heroic ? 'gains' : 'spends'} Heroic Inspiration.`); break;
       case 'poolHeal': {   // spend points (or dice) from a healing pool on yourself; for someone else, lower the number and use their Heal box
         const t = c.trackers.find(x => x.id == id), n = Math.max(0, parseInt($('pool-' + id).value, 10) || 0), d = (P(c).list.find(x => !x.item && x.name === b.dataset.n) || {}).def || {};
         if (!n) return $('pool-' + id).focus(); if (n > left(t)) return toast(`<b>${esc(t.name)}</b>: only ${left(t)} left.`);
@@ -1509,7 +1516,7 @@
       case 'foeSv': FA.saves[+b.dataset.t] = b.dataset.v; return renderFoe();
       case 'foeSaves': {   // each target's save: its bonus, aura, Advantage (Magic Resistance-like features, "save against" Advantage) and rerolls
         foeCommit(); const a = FA.a, ab = a.save.abil, dc = a.save.dc, lines = [];
-        FA.to.forEach(i => { const ch = chOf(i), p = P(ch), bonus = saveOf(ch, p, ab), why = adv(p, 'save_' + ab, ...(a.conditions || []).map(k => 'save_vs_' + k));
+        FA.to.forEach(i => { const ch = chOf(i), p = P(ch), bonus = saveOf(ch, p, ab) - exh(ch), why = adv(p, 'save_' + ab, ...(a.conditions || []).map(k => 'save_vs_' + k));
           const r0 = T.rollD20(bonus, why.length ? 'adv' : 'normal'), r = HS.onD20(ch, p, env(), 'save', r0, { ability: ab, dc }), fx = fxDice(p.d20Dice('save')); r.total += fx.total; if (fx.text) r.note = [r.note, fx.text].filter(Boolean).join('; ');
           FA.saves[i] = r.total >= dc ? 'saved' : 'fail';
           lines.push(`${esc(ch.name || 'Hero')} ${ABN[ab]} save <b>${r.total}</b> <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(bonus)}${why.length ? ', Advantage: ' + esc(why.join(', ')) : ''})</span> ${FA.saves[i] === 'saved' ? 'saved' : 'failed'}${noteHtml([r.note])}`); });
@@ -1526,7 +1533,7 @@
         return foeDamage(parts, `${parts.reduce((n, x) => n + x.amount, 0)} rolled by you`);
       }
       case 'foeOhs': {
-        const i = +b.dataset.t, ch = chOf(i), p = P(ch), oh = FA.a.onHitSave, bonus = saveOf(ch, p, oh.abil), why = adv(p, 'save_' + oh.abil, ...(FA.a.conditions || []).map(k => 'save_vs_' + k));
+        const i = +b.dataset.t, ch = chOf(i), p = P(ch), oh = FA.a.onHitSave, bonus = saveOf(ch, p, oh.abil) - exh(ch), why = adv(p, 'save_' + oh.abil, ...(FA.a.conditions || []).map(k => 'save_vs_' + k));
         const r0 = T.rollD20(bonus, why.length ? 'adv' : 'normal'), r = HS.onD20(ch, p, env(), 'save', r0, { ability: oh.abil, dc: oh.dc }), fx = fxDice(p.d20Dice('save')); r.total += fx.total;
         FA.ohs[i] = r.total >= oh.dc ? 'saved' : 'fail';
         const msg = `${esc(ch.name || 'Hero')} ${ABN[oh.abil]} save against ${esc(FA.a.name)}: <b>${r.total}</b> vs DC ${oh.dc}, ${FA.ohs[i] === 'saved' ? 'saved' : 'failed'}${noteHtml([r.note])}`;
