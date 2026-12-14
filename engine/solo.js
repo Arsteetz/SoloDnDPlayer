@@ -826,6 +826,12 @@
     function removeThread(id) { st.threads = st.threads.filter(t => t.id !== id); save(); listeners.forEach(fn => { try { fn(null, api); } catch (e) {} }); }
     // a random open thread (Mythic-style "which thread does this event touch?")
     function randomThread(kind) { const open = st.threads.filter(t => t.status === 'open' && (!kind || t.kind === kind)); return open.length ? open[d(open.length) - 1] : null; }
+    // Story prompts: a turn in the story (tied to a thread still in play, when there is one), or something found out.
+    function story(kind = 'twist') {
+      const r = roll(kind === 'twist' ? 'generic.twist' : 'generic.discovery'), th = kind === 'twist' ? randomThread() : null;
+      const text = `${r.text}${th ? ` It touches: ${th.name}.` : ''} Keywords: ${keywords(2, { log: false }).words.join(', ')}.`;
+      return { text, thread: th, entry: add('scene', kind === 'twist' ? 'Plot twist' : 'Discovery', text, { result: r }) };
+    }
     function recap(n = 8) {
       const recent = st.journal.filter(e => !['keyword', 'monster', 'check', 'chapter'].includes(e.kind)).slice(-n);
       const story = st.journal.filter(e => e.kind === 'chapter').slice(-1)[0];
@@ -896,7 +902,7 @@
       // the creature attacked (a turn rolled by hand, or the sheet's own tactics): an intention to stay away is over
       attacked: (id, ranged) => { const m = st.minds[String(id)]; if (!m) return false; const was = m.tag; planAttacks = [{ ranged: !!ranged }]; settle({ action: 'attack', attackIndex: 0 }, m); if (m.tag !== was) save(); return m.tag !== was; },
       startModule, enterLocation, locationDie, normaliseLocations,
-      thread, updateThread, removeThread, randomThread, recap, note, add, compact,
+      thread, updateThread, story, removeThread, randomThread, recap, note, add, compact,
       tier: () => tierOf(avgLevel()), partyLevels,
     };
     return api;
@@ -952,6 +958,8 @@
       'generic.keywords': { name: 'Keywords: things', list: ['Ambush', 'Betrayal', 'Bridge', 'Burden', 'Cage', 'Chase', 'Coin', 'Crown', 'Curse', 'Darkness', 'Debt', 'Disguise', 'Door', 'Dream', 'Echo', 'Feast', 'Fire', 'Flood', 'Fog', 'Gift', 'Grave', 'Guard', 'Hunger', 'Idol', 'Illness', 'Key', 'Ladder', 'Letter', 'Light', 'Lost', 'Map', 'Mask', 'Message', 'Mirror', 'Mist', 'Oath', 'Omen', 'Orphan', 'Password', 'Plague', 'Poison', 'Portal', 'Prisoner', 'Promise', 'Race', 'Ransom', 'Relic', 'Ritual', 'Rival', 'Ruin', 'Rumour', 'Sacrifice', 'Secret', 'Shadow', 'Ship', 'Smoke', 'Song', 'Spy', 'Storm', 'Stranger', 'Thief', 'Throne', 'Tower', 'Trade', 'Trap', 'Treasure', 'Truce', 'Tunnel', 'Vow', 'Wager', 'War', 'Warning', 'Water', 'Wedding', 'Well', 'Wound'] },
       'generic.kw.action': { name: 'Keywords: actions', list: ['Abandon', 'Accuse', 'Arrive', 'Ask', 'Attack', 'Bargain', 'Block', 'Break', 'Build', 'Burn', 'Bury', 'Call', 'Capture', 'Carry', 'Chase', 'Cheat', 'Claim', 'Climb', 'Conceal', 'Defend', 'Delay', 'Demand', 'Destroy', 'Discover', 'Divide', 'Escape', 'Follow', 'Forbid', 'Forget', 'Gather', 'Guard', 'Guide', 'Heal', 'Hide', 'Hunt', 'Imitate', 'Invite', 'Join', 'Leave', 'Lie', 'Lose', 'Mourn', 'Offer', 'Open', 'Pay', 'Plead', 'Pursue', 'Refuse', 'Release', 'Repair', 'Return', 'Reveal', 'Rob', 'Search', 'Send', 'Steal', 'Summon', 'Swear', 'Threaten', 'Trade', 'Wait', 'Warn', 'Watch', 'Welcome'] },
       'generic.kw.descriptor': { name: 'Keywords: descriptions', list: ['Abandoned', 'Ancient', 'Angry', 'Bitter', 'Bloody', 'Borrowed', 'Bright', 'Broken', 'Buried', 'Careless', 'Cold', 'Crowded', 'Cruel', 'Damp', 'Dangerous', 'Distant', 'Empty', 'False', 'Familiar', 'Fearful', 'Forbidden', 'Fragile', 'Fresh', 'Gentle', 'Grand', 'Guarded', 'Heavy', 'Hidden', 'Holy', 'Hungry', 'Joyful', 'Loud', 'Loyal', 'Lucky', 'Missing', 'Noble', 'Patient', 'Poor', 'Proud', 'Quiet', 'Rich', 'Rotten', 'Sacred', 'Sharp', 'Sick', 'Silent', 'Small', 'Stolen', 'Strange', 'Sudden', 'Tired', 'Unfinished', 'Urgent', 'Warm', 'Wild', 'Young'] },
+      'generic.twist': { name: 'Plot twist', list: ['An ally has been working against you.', 'An enemy offers a truce, and means it.', 'The prize is not what you were told.', 'Someone you thought dead is alive.', 'A second party wants the same thing.', 'The one who sent you lied about why.', 'Time is far shorter than you believed.', 'The real danger is somewhere else.', 'An old debt comes due at the worst moment.', 'What looked like an accident was planned.', 'Help arrives, with a price attached.', 'The way back is closed.'] },
+      'generic.discovery': { name: 'Discovery', list: ['A hidden way through.', 'A name that explains a great deal.', 'Something valuable, overlooked by everyone.', 'Proof of who was here before you.', 'A weakness in something you feared.', 'A map, or part of one.', 'A message never meant for you.', 'A place of safety.', 'The true owner of something you carry.', 'A warning left by someone who failed.', 'A tool made for exactly this problem.', 'A witness willing to talk.'] },
       'generic.difficulty': { name: 'Difficulty', die: 'd20', rows: R([1, 15, 'Low'], [16, 18, 'Moderate'], [19, 20, 'High']) },
       'generic.notice': { name: 'Noticed', die: 'd20', rows: R([1, 7, 'Something small and odd lies here.'], [8, 17, 'A feature of the place stands out.'], [18, 20, 'Something happens!', { roll: '@event' }]) },
       'generic.enc.wilderness': { name: 'Wilderness encounter (generic)', die: 'd20', rows: R([1, 2, 'Tracks cross your path: something big passed recently.'], [3, 4, 'A traveller who needs help.', {}], [5, 6, 'An abandoned camp, still warm.'], [7, 8, 'Weather turns suddenly.'], [9, 10, 'A merchant caravan.'], [11, 12, 'Ruins half hidden by growth.'], [13, 14, 'A wounded animal.'], [15, 16, 'Bandits demand a toll.'], [17, 18, 'Monster: medium encounter.', { encounter: 'medium' }], [19, 20, 'Monster: hard encounter.', { encounter: 'hard' }]) },
