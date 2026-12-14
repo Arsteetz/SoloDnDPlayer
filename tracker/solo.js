@@ -62,6 +62,7 @@
     </section>`;
   }
 
+  const H = () => App().HAZARDS;
   function render() {
     const so = solo(), st = so.state, w = st.world, has = id => !!so.table(id);
     const orcs = oracleList(), cur = curOracle();
@@ -87,6 +88,12 @@
         <div class="row gap"><select id="soloArea" aria-label="Explore area">${AREAS.map(([k, l]) => `<option value="${k}"${k === (w.area || 'room') ? ' selected' : ''}>${l}</option>`).join('')}</select>${btn('explore', '🔦 Explore')}</div>
       </section>
       ${trapCard()}
+      <section class="card"><h2>Hazards</h2><p class="small muted">On ${esc(App().hero().name || 'the hero on screen')}.</p>
+        <div class="row gap"><input id="soloFall" type="number" inputmode="numeric" min="0" step="10" placeholder="Fall, ft" aria-label="Feet fallen" class="narrow"><label class="small"><input type="checkbox" id="soloFallWater"> into water, check made</label>${btn('haz', '🪂 Fall', `data-v="falling" title="${esc(H().falling)}"`)}</div>
+        <div class="row gap wrap">${btn('haz', '🔥 Burning: 1d4', `data-v="burning" title="${esc(H().burning)}"`)}${btn('haz', '🫁 Out of breath', `data-v="suffocation" title="${esc(H().suffocation)}"`)}${btn('haz', '💧 No water today', `data-v="dehydration" title="${esc(H().dehydration)}"`)}
+          ${btn('haz', '🍞 Half rations', `data-v="malnutrition" title="${esc(H().malnutrition)}"`)}${btn('haz', '🍽️ Starving (day 5+)', `data-v="starving" title="${esc(H().malnutrition)}"`)}</div>
+        <details class="small"><summary class="muted">The rules</summary>${Object.values(H()).map(t => `<p>${esc(t)}</p>`).join('')}</details>
+      </section>
       <section class="card"><h2>Generators</h2>
         <div class="row gap wrap">${btn('npc', '🧑 NPC')}${btn('quest', '📜 Quest')}${btn('villain', '😈 Villain')}${btn('tavern', '🍺 Tavern')}${btn('rumour', '👂 Rumour')}${btn('challenge', '🧗 Skill challenge')}
           ${btn('weather', '🌦️ Weather')}${btn('travel', '🧭 Travel day')}${btn('camp', '🏕️ Night camp')}${btn('fate', '🌅 Fate')}</div>
@@ -138,6 +145,7 @@
         const e = hit('encounter'); follow = { npc: (hit('npc') || {}).npc, clue: clue && clue.replace(/^🔎 Clue: /, '') };
         if (e && e.encounter.monsters.length) { enc = e.encounter; intro(so, /^wild/.test(so.state.world.area || 'room')); } break; }
       case 'intro': intro(so); break;
+      case 'haz': return App().hazard(v === 'starving' ? 'malnutrition' : v, { feet: $('soloFall').value, water: $('soloFallWater').checked, starving: v === 'starving' });
       case 'trapRandom': { const list = window.Tracker.trapsFor(window.Tracker.level(App().hero())); trapN = pick(list).name; so.add('event', 'Trap', `${trapN}: ${list.find(t => t.name === trapN).trigger}.`); break; }
       case 'trapCheck': { const tr = window.Tracker.TRAPS.find(t => t.name === trapN), [k, dc, what] = tr.detect[+v]; return App().skillCheck(k, dc, `${tr.name}: ${what.split(' (')[0]}`); }
       case 'trapSpring': return App().trapSpring(window.Tracker.TRAPS.find(t => t.name === trapN));
