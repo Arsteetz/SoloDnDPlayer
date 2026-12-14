@@ -37,6 +37,8 @@
     });
     return s;
   }
+  // The campaign clock lives with the journal: the solo engine's day and time of day follow it.
+  const sync = () => { const J = App().state().journal; if (J) Object.assign(solo().state.world, { day: J.day, time: window.Tracker.dayPart(J.hour ?? 8) }); };
   const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(s.toJSON())); } catch (e) { App().toast('Could not save the solo journal: storage is full.'); } };
 
   const ENVS = ['wilderness', 'urban', 'dungeon'];
@@ -48,7 +50,7 @@
   function curOracle() { const orcs = oracleList(), k = solo().state.settings.oracle; return orcs.some(([x]) => x === k) ? k : (orcs.find(([x]) => x === 'tsat2') || orcs[0])[0]; }
   // The quick bar's Oracle (any page): the likelihoods of the oracle picked on the Solo page. Returns the result.
   const quick = { likes: () => solo().LIKELIHOOD ? E.solo.likeLabels(curOracle()) : [],
-    ask(q, v) { last = null; solo().ask(q || 'Oracle', v, { oracle: curOracle() }); keep(); return last; } };
+    ask(q, v) { last = null; sync(); solo().ask(q || 'Oracle', v, { oracle: curOracle() }); keep(); return last; } };
 
   // The SRD's example traps at the level of the hero on screen: checks to find or disarm one, and Spring it for the save and damage.
   function trapCard() {
@@ -118,6 +120,7 @@
         <p class="small muted">${books.length ? `Tables from: ${books.map(esc).join(', ')}.` : 'Generic tables. A content pack with soloTables adds a book\'s tables.'}</p>
       </section>
       <section class="card"><h2>Where you are</h2>
+        <p class="small muted">🕰️ ${esc(window.Tracker.clockText(App().state().journal))}</p>
         <div class="row gap"><select id="soloEnv" aria-label="Environment">${ENVS.map(k => `<option${k === w.env ? ' selected' : ''}>${k}</option>`).join('')}</select>
           <select id="soloTerrain" aria-label="Terrain">${TERRAINS.map(k => `<option${k === w.terrain ? ' selected' : ''}>${k}</option>`).join('')}</select></div>
         <div class="row gap wrap">${btn('event', '⚡ Random event')}${btn('encRoll', '🎲 Encounter table')}${['low', 'moderate', 'high'].map(d => btn('enc', `⚔️ ${cap(d)}`, `data-v="${d}"`)).join('')}</div>
@@ -177,7 +180,7 @@
   }
 
   function act(a, v) {
-    const so = solo();
+    const so = solo(); sync();
     switch (a) {
       case 'ask': so.ask(($('soloQ').value || '').trim() || 'Oracle', v, { oracle: $('soloOracle').value, raw: +$('soloRaw').value }); break;
       case 'pct': so.chance(($('soloQ').value || '').trim() || 'Oracle', +$('soloPct').value || 50, { raw: +$('soloRaw').value }); break;
@@ -210,8 +213,8 @@
       case 'rumour': so.rumour(); break;
       case 'challenge': so.skillChallenge(); break;
       case 'weather': so.add('travel', 'Weather', so.weather()); break;
-      case 'travel': so.travelDay(); break;
-      case 'camp': so.campNight(); break;
+      case 'travel': so.travelDay(); App().pass('morning'); break;   // a day on the road and a night's camp
+      case 'camp': so.campNight(); App().pass('morning'); break;
       case 'fate': so.fate(); break;
       case 'dgn': if (v === 'start') so.dungeonStart(); else so.dungeonStep(v); break;
       case 'cave': so.caveStep(v); break;
@@ -245,7 +248,7 @@
   });
 
   // Monster minds for the Play page's combat: intentions when a fight starts, morale as they are hurt, a suggested action each turn.
-  const kept = fn => (...a) => { const r = fn(solo(), ...a); keep(); return r; };
+  const kept = fn => (...a) => { sync(); const r = fn(solo(), ...a); keep(); return r; };
   const minds = { start: kept((so, es) => so.startCombat(es)), end: kept(so => so.endCombat()), hurt: kept((so, e, n, dead) => so.monsterHurt(e, n, dead)),
     round: kept(so => so.newRound()), turn: kept((so, e, ctx) => so.monsterTurn(e, ctx)), mind: id => solo().mind(id),
     // the player's ruling: set its intention by hand (tag), or it does not flee or surrender after all (stay)
