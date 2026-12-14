@@ -205,6 +205,10 @@ assert.deepEqual([T.craft('Spell Scroll (Cantrip)').gp, T.craft('Spell Scroll (L
 assert.deepEqual(T.tableFromText(' Omens ', 'A crow\n\n  A red moon \nA crow'), { name: 'Omens', list: ['A crow', 'A red moon', 'A crow'] });
 assert.equal(T.tableFromText('', 'x'), null); assert.equal(T.tableFromText('Omens', ' \n '), null);
 
+// treasure dice in words for a player who rolls them, and one magic item at a time
+assert.equal(T.lootDice(0, 'each'), '3d6 GP each'); assert.equal(T.lootDice(1, 'hoard'), '8d10 × 100 GP, and 1d3 magic items'); assert.equal(T.lootDice(0, 'hoard'), '2d4 × 100 GP, and 1d4 − 1 magic items');
+assert.equal(T.lootItem(0, [{ name: 'Potion of Healing', rarity: 'common' }], { rng: () => 0 }), 'Potion of Healing'); assert.equal(T.lootItem(3, [], { rng: () => 0.9 }), 'A legendary magic item of your choice');
+
 console.log('hit dice ok');
 
 // Save files: a campaign backup round-trips; a hero export and an old dashboard sheet still read as heroes.
