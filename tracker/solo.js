@@ -88,12 +88,21 @@
     ch[v]++;
     if (ch.ok >= ch.need || ch.bad >= ch.fail) { so.add('event', 'Extended challenge', ch.ok >= ch.need ? `Success, with ${ch.bad} failure${ch.bad === 1 ? '' : 's'} along the way.` : `Failed, with ${ch.ok} of ${ch.need} successes.`); delete S.challenge; }
   }
+  // A thread: tap its name to open it, then set where it stands and keep notes on it.
+  let selT = '';
+  const STATUS = { open: 'Active', hold: 'On hold', done: 'Done', failed: 'Failed' };
+  function threadRow(t) {
+    const st = STATUS[t.status] ? t.status : 'done';   // older saves say "closed"
+    return `<li><button class="ghost" data-solo="selThread" data-v="${esc(t.id)}" aria-expanded="${t.id === selT}"><b>${esc(t.name)}</b></button> <span class="small muted">${esc(t.kind)}${st === 'open' ? '' : ' · ' + STATUS[st]}</span>
+      ${t.id === selT ? `<div class="row gap"><select data-thread-status="${esc(t.id)}" aria-label="Status">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}"${k === st ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+        <textarea data-thread-notes="${esc(t.id)}" rows="3" placeholder="Notes" aria-label="Notes on ${esc(t.name)}">${esc(t.notes || '')}</textarea>` : ''}</li>`;
+  }
   function render() {
     const so = solo(), st = so.state, w = st.world, has = id => !!so.table(id);
     const orcs = oracleList(), cur = curOracle();
     const books = Object.values(reg()).map(p => p.name);
     const tables = Object.entries(so.tables()).sort((a, b) => String(a[1].name).localeCompare(b[1].name));
-    const open = (st.threads || []).filter(t => t.status === 'open');
+    const live = t => t.status === 'open' || t.status === 'hold', open = (st.threads || []).filter(live), over = (st.threads || []).filter(t => !live(t));
     const recent = st.journal.slice(-12).reverse();
     $('tab-solo').innerHTML = `
       <section class="card"><h2>Oracle</h2>
@@ -104,7 +113,7 @@
         ${last ? `<p class="solo-last"><b>${esc(last.title)}</b><br>${esc(last.text).replace(/\n/g, '<br>')}${last.data && last.data.dice ? `<br><span class="small muted">${esc(typeof last.data.dice === 'string' ? last.data.dice : Object.entries(last.data.dice).map(([k, v]) => `${k} ${v}`).join(' · '))}</span>` : ''}</p>` : ''}
         ${enc && enc.monsters.length || follow.npc || follow.clue ? `<div class="row gap wrap">${enc && enc.monsters.length ? btn('intro', '👁️ How it opens') : ''}${follow.npc ? btn('npcReact', `🧑 ${esc(follow.npc.name || 'NPC')}: willing?`) : ''}${follow.clue ? btn('clueKeep', '🔎 Keep the clue') : ''}</div>` : ''}
         ${enc && enc.monsters.length ? `<button class="wide" data-solo="addEnc">Add to enemies: ${esc(enc.monsters.map(m => `${m.count > 1 ? m.count + '× ' : ''}${m.name}`).join(', '))}</button>` : ''}
-        <div class="row gap wrap"><select id="soloKw" aria-label="Keywords from"><option value="">Any keywords</option>${tables.filter(([id, t]) => t.list && /kw\.|keyword|verbs/.test(id)).map(([id, t]) => `<option value="${esc(id)}"${id === so.settings.kwList ? ' selected' : ''}>${esc(t.name.replace(/^Keywords: /, ''))}</option>`).join('')}</select>${btn('kw', '🗝️ Keywords')}${btn('notice', '👀 Anything here?')}${btn('scene', '🎬 New scene')}</div>
+        <div class="row gap wrap"><select id="soloKw" aria-label="Keywords from"><option value="">Any keywords</option>${tables.filter(([id, t]) => t.list && /kw\.|keyword|verbs/.test(id)).map(([id, t]) => `<option value="${esc(id)}"${id === so.settings.kwList ? ' selected' : ''}>${esc(t.name.replace(/^Keywords: /, ''))}</option>`).join('')}</select>${btn('kw', '🗝️ Keywords')}${btn('notice', '👀 Anything here?')}${btn('scene', '🎬 New scene')}${btn('story', '🌀 Plot twist', 'data-v="twist"')}${btn('story', '💡 Discovery', 'data-v="discovery"')}</div>
         <label>Oracle <select id="soloOracle">${orcs.map(([k, o]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label>
         <p class="small muted">${books.length ? `Tables from: ${books.map(esc).join(', ')}.` : 'Generic tables. A content pack with soloTables adds a book\'s tables.'}</p>
       </section>
@@ -134,7 +143,8 @@
         <label>Any table <select id="soloTable"><option value="">Pick a table…</option>${tables.map(([id, t]) => `<option value="${esc(id)}">${esc(t.name || id)}</option>`).join('')}</select></label>
       </section>
       <section class="card"><h2>Threads</h2>
-        ${open.length ? `<ul class="log">${open.map(t => `<li><b>${esc(t.name)}</b> <span class="small muted">${esc(t.kind)}</span> <button class="ghost small" data-solo="closeThread" data-v="${esc(t.id)}">Done</button></li>`).join('')}</ul>` : '<p class="muted small">Quests, NPCs and places you roll are kept here.</p>'}
+        ${open.length ? `<ul class="log">${open.map(threadRow).join('')}</ul>` : '<p class="muted small">Quests, NPCs and places you roll are kept here.</p>'}
+        ${over.length ? `<details class="small"><summary class="muted">Finished (${over.length})</summary><ul class="log">${over.map(threadRow).join('')}</ul></details>` : ''}
         <div class="row gap"><input id="soloThread" placeholder="Add a quest or lead" aria-label="New thread">${btn('addThread', 'Add')}</div>
       </section>
       <section class="card"><h2>Recent</h2>
@@ -202,7 +212,8 @@
       case 'city': so.cityStep(); break;
       case 'wild': so.wildStep(); break;
       case 'addThread': { const n = $('soloThread').value.trim(); if (!n) return $('soloThread').focus(); so.thread('quest', n, ''); break; }
-      case 'closeThread': so.updateThread(v, { status: 'closed' }); break;
+      case 'selThread': selT = selT === v ? '' : v; return App().render();
+      case 'story': so.story(v); break;
       default: return;
     }
     keep(); App().render();
@@ -213,6 +224,8 @@
     const t = ev.target, so = s; if (!so) return;
     if (t.id === 'soloOracle') so.settings.oracle = t.value;
     else if (t.id === 'soloKw') so.settings.kwList = t.value;
+    else if (t.dataset.threadStatus) { so.updateThread(t.dataset.threadStatus, { status: t.value }); keep(); return App().render(); }
+    else if (t.dataset.threadNotes) { so.updateThread(t.dataset.threadNotes, { notes: t.value }); return keep(); }
     else if (/^inf(Name|Att|Int)$/.test(t.id)) { inf[t.id.slice(3).toLowerCase()] = t.value; return App().render(); }
     else if (t.id === 'soloEnv') so.state.world.env = t.value;
     else if (t.id === 'soloTerrain') so.state.world.terrain = t.value;

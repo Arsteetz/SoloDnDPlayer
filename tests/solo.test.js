@@ -20,6 +20,12 @@ assert.ok(/your roll\) \+ 0 = 20/.test(s.ask('?', 'possible', { raw: 20 }).entry
 assert.equal(s.chance('?', 60, { raw: 60 }).answer, 'Yes'); assert.equal(s.chance('?', 60, { raw: 61 }).answer, 'No');
 const acts = s.table('generic.kw.action').list; assert.ok(s.keywords(6, { list: 'generic.kw.action' }).words.every(w => acts.includes(w)));
 
+// story prompts: a twist touches a thread still in play, never one on hold; threads take a status and notes
+const th = s.thread('quest', 'Find the bell'); s.updateThread(th.id, { status: 'hold', notes: 'ask the miller' });
+s.state.threads.forEach(t => { if (t.id !== th.id) t.status = 'done'; });
+assert.equal(s.story('twist').thread, null); assert.equal(s.state.threads.find(t => t.id === th.id).notes, 'ask the miller');
+s.updateThread(th.id, { status: 'open' }); assert.equal(s.story('twist').thread.name, 'Find the bell'); assert.ok(/Keywords/.test(s.story('discovery').text));
+
 // with no book loaded, every "describe the place" button has a table of the site's own to roll
 const flat = r => [r, ...(r.children || []).flatMap(flat)];
 for (let i = 0; i < 40; i++) {
