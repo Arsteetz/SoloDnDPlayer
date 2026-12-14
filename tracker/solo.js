@@ -136,5 +136,5 @@
     keep();
   });
 
-  window.SoloUI = { render, solo };
+  window.SoloUI = { render, solo, reload: () => { s = null; last = null; enc = null; } };   // reload: after Undo, read the stored state again
 })();
