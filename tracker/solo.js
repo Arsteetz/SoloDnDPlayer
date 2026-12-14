@@ -89,7 +89,7 @@
       <section class="card"><h2>Oracle</h2>
         <input id="soloQ" placeholder="Ask a yes/no question…" aria-label="Question">
         <div class="chips">${so.LIKELIHOOD ? E.solo.likeLabels(cur).map(([k, l]) => `<button class="chip" data-solo="ask" data-v="${k}">${esc(l)}</button>`).join('') : ''}</div>
-        ${last ? `<p class="solo-last"><b>${esc(last.title)}</b><br>${esc(last.text).replace(/\n/g, '<br>')}${last.data && last.data.dice ? `<br><span class="small muted">${esc(last.data.dice)}</span>` : ''}</p>` : ''}
+        ${last ? `<p class="solo-last"><b>${esc(last.title)}</b><br>${esc(last.text).replace(/\n/g, '<br>')}${last.data && last.data.dice ? `<br><span class="small muted">${esc(typeof last.data.dice === 'string' ? last.data.dice : Object.entries(last.data.dice).map(([k, v]) => `${k} ${v}`).join(' · '))}</span>` : ''}</p>` : ''}
         ${enc && enc.monsters.length || follow.npc || follow.clue ? `<div class="row gap wrap">${enc && enc.monsters.length ? btn('intro', '👁️ How it opens') : ''}${follow.npc ? btn('npcReact', `🧑 ${esc(follow.npc.name || 'NPC')}: reaction`) : ''}${follow.clue ? btn('clueKeep', '🔎 Keep the clue') : ''}</div>` : ''}
         ${enc && enc.monsters.length ? `<button class="wide" data-solo="addEnc">Add to enemies: ${esc(enc.monsters.map(m => `${m.count > 1 ? m.count + '× ' : ''}${m.name}`).join(', '))}</button>` : ''}
         <div class="row gap wrap">${btn('kw', '🗝️ Keywords')}${btn('notice', '👀 Anything here?')}${btn('scene', '🎬 New scene')}</div>
@@ -114,10 +114,10 @@
           ${btn('weather', '🌦️ Weather')}${btn('travel', '🧭 Travel day')}${btn('camp', '🏕️ Night camp')}${btn('fate', '🌅 Fate')}</div>
         ${last && window.Tracker.checksIn(last.text).length ? `<div class="row gap wrap">${window.Tracker.checksIn(last.text).map((x, i) => btn('lastCheck', `🎲 ${esc(x.label)}`, `data-v="${i}"`)).join('')}</div>` : ''}
         ${challengeCard()}
-        <h3>Dungeon</h3>
-        <div class="row gap wrap">${btn('dgn', '🏰 New dungeon', 'data-v="start"')}${has('tsat1.dgn.room') ? btn('dgn', '🚪 Room', 'data-v="room"') + btn('dgn', '➡️ Passage', 'data-v="passage"') : ''}
-          ${['door', 'stairs', 'secret_door', 'trap'].filter(k => has('tsat1.dgn.' + k)).map(k => btn('dgn', cap(k.replace('_', ' ')), `data-v="${k}"`)).join('')}
-          ${has('tsat2.cave.tunnel') ? btn('cave', 'Tunnel', 'data-v="tunnel"') + btn('cave', 'Cavern', 'data-v="cavern"') : ''}${has('tsat2.city.street') ? btn('city', '🏙️ City street') : ''}</div>
+        <h3>Describe the place</h3>
+        <div class="row gap wrap">${btn('dgn', '🏰 New dungeon', 'data-v="start"')}${btn('dgn', '🚪 Room', 'data-v="room"')}${btn('dgn', '➡️ Passage', 'data-v="passage"')}
+          ${['door', 'stairs', 'secret_door', 'trap'].filter(k => has('tsat1.dgn.' + k) || has('generic.dgn.' + k)).map(k => btn('dgn', cap(k.replace('_', ' ')), `data-v="${k}"`)).join('')}
+          ${btn('cave', 'Tunnel', 'data-v="tunnel"')}${btn('cave', 'Cavern', 'data-v="cavern"')}${btn('city', '🏙️ City street')}${btn('wild', '🌲 The land')}</div>
         <label>Any table <select id="soloTable"><option value="">Pick a table…</option>${tables.map(([id, t]) => `<option value="${esc(id)}">${esc(t.name || id)}</option>`).join('')}</select></label>
       </section>
       <section class="card"><h2>Threads</h2>
@@ -183,6 +183,7 @@
       case 'dgn': if (v === 'start') so.dungeonStart(); else so.dungeonStep(v); break;
       case 'cave': so.caveStep(v); break;
       case 'city': so.cityStep(); break;
+      case 'wild': so.wildStep(); break;
       case 'addThread': { const n = $('soloThread').value.trim(); if (!n) return $('soloThread').focus(); so.thread('quest', n, ''); break; }
       case 'closeThread': so.updateThread(v, { status: 'closed' }); break;
       default: return;

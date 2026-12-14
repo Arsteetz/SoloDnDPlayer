@@ -15,6 +15,15 @@ s.npc(); s.quest(); s.travelDay(); s.dungeonStart();
 assert.equal(log.length, s.state.journal.length); assert.ok(/🔮/.test(log[0]));
 assert.ok(s.buildEncounter('hard', { env: 'forest' }).monsters.length, 'SRD monsters for a level 5 party');
 
+// with no book loaded, every "describe the place" button has a table of the site's own to roll
+const flat = r => [r, ...(r.children || []).flatMap(flat)];
+for (let i = 0; i < 40; i++) {
+  ['room', 'passage', 'door', 'stairs'].forEach(k => s.dungeonStep(k).results.forEach(r => flat(r).forEach(x => assert.ok(!x.missing, `${k}: ${x.id}`))));
+  ['tunnel', 'cavern'].forEach(k => assert.ok(!s.caveStep(k).missing, k));
+  assert.ok(/^A /.test(s.cityStep().text), 'a street is described');
+}
+['forest', 'grassland', 'hills', 'mountain', 'arctic', 'desert', 'swamp', 'coastal', 'underdark'].forEach(t => { s.state.world.terrain = t; assert.ok(!s.wildStep().missing && s.state.journal.at(-1).title.includes(t), t); });
+
 // a pack's soloTables adds its tables and oracles, and takes them away when it is removed
 const r = E.content.register({ id: 'solo-test', name: 'Test tables', soloTables: { oracles: { mine: { name: 'Mine', die: 'd20', mods: {}, results: [[-99, 99, 'Always yes']] } }, tables: { 'my.t': { name: 'Mine', die: 'd4', rows: [[1, 4, 'A goat']] } } } });
 assert.equal(r.problems.length, 0); assert.equal(s.roll('my.t').text, 'A goat'); assert.equal(s.ask('?', 'possible', { oracle: 'mine' }).answer, 'Always yes');
