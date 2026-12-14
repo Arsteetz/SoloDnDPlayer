@@ -187,6 +187,10 @@ assert.deepEqual(T.eatDay({ food: 1, water: 0 }, 2), { food: 0, water: 0, short:
   assert.deepEqual(T.journalFilter(es, { day: 1, q: 'vey' }).map(x => x[1]), [0, 2]); assert.deepEqual(T.journalFilter(es, { day: 1, q: 'vey', kind: 'rolls' }).map(x => x[1]), [2]);
   assert.deepEqual(T.journalFilter(es, { day: 1, q: 'b>' }), []); }
 
+// the shop: prices in GP to the copper, no buying past the purse, selling for half
+assert.deepEqual(T.buy(20, 'longsword', 1), { ok: true, cost: 15, left: 5 }); assert.equal(T.buy(1, 'Rations', 3).ok, false); assert.deepEqual(T.buy(2, 'rations', 3), { ok: true, cost: 1.5, left: 0.5 });
+assert.equal(T.buy(99, 'Dragon', 1).ok, false); assert.equal(T.sellFor('Chain Mail'), 37.5); assert.equal(T.sellFor('Torch'), 0.01); assert.equal(T.coins(0.1 + 0.2), '0.3 GP');
+
 console.log('hit dice ok');
 
 // Save files: a campaign backup round-trips; a hero export and an old dashboard sheet still read as heroes.

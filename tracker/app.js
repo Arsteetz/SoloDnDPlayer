@@ -445,6 +445,7 @@
         ${packControls(c, it).map((x, i) => `<label class="small">${esc(x.shown || x.label)}${Array.isArray(x.options) ? `<select data-pctl="${i}" data-id="${it.id}"><option value="">None</option>${x.options.map(o => `<option ${String(o) === String(x.value) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : `<input data-pctl="${i}" data-id="${it.id}" value="${esc(x.value == null ? '' : x.value)}">`}</label>`).join('')}</div>
       <div class="row gap" style="margin:0">${magic ? `<button class="small ${off ? 'ghost' : 'primary'}" data-act="equip" data-id="${it.id}" aria-pressed="${!off}">${off ? 'Stowed' : 'Equipped'}</button>` : ''}
         ${d && d.attune ? `<button class="small ${it.attuned ? 'primary' : 'ghost'}" data-act="attune" data-id="${it.id}" aria-pressed="${!!it.attuned}">${it.attuned ? 'Attuned' : 'Attune'}</button>` : ''}
+        ${!d && T.sellFor(it.name) ? `<button class="small" data-act="itemSell" data-id="${it.id}" title="Equipment sells for half its cost">Sell 1: ${T.coins(T.sellFor(it.name))}</button>` : ''}
         <button class="small ghost" data-act="itemDel" data-id="${it.id}" aria-label="Remove ${esc(it.name)}">✕</button></div></div>`;
   }
   // A weapon row for a magic weapon item: named after the item (the engine finds the item by its name inside the weapon's)
@@ -474,7 +475,11 @@
         <div class="row gap"><input id="itemName" list="itemList" placeholder="Item, or pick a magic item" aria-label="Item name"><input id="itemQty" type="number" min="1" value="1" class="narrow" aria-label="Quantity"><button data-act="itemAdd">Add</button></div>
         <datalist id="itemList">${Object.values(E.ITEMS || {}).map(d => `<option value="${esc(d.name)}">`).join('')}</datalist>
         <datalist id="weaponList">${Object.keys(F.WEAPONS).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
-        <label>Gold (GP)<input id="gp" type="number" min="0" value="${+((c.currency || {}).gp) || 0}"></label></section>
+        <label>Gold (GP)<input id="gp" type="number" min="0" step="any" value="${+((c.currency || {}).gp) || 0}"></label>
+        <h3>Shop</h3>
+        <div class="row gap"><input id="shopName" list="shopList" placeholder="Weapon, armor or gear" aria-label="Item to buy"><input id="shopQty" type="number" min="1" value="1" class="narrow" aria-label="How many"><button data-act="shopBuy">Buy</button></div>
+        <datalist id="shopList">${Object.entries(T.PRICES).map(([n, gp]) => `<option value="${esc(n)}">${T.coins(gp)}</option>`).join('')}</datalist>
+        <p class="muted small">Pays from this hero's gold at the 2024 PHB prices. Gear you bought sells back for half.</p></section>
       <section class="card"><div class="row"><h2>Situational features</h2><button class="ghost small" data-act="addRider">Add</button></div>
         <p class="muted small">Things like Sneak Attack or Divine Smite. They show up as options when you hit, and turn-limited ones reset when you tap End Turn.</p>
         ${HERO().riders.map(r => `<div class="res"><div><b>${esc(r.name)}</b> <small class="muted">${esc(r.appliesTo)} · ${esc({ turn: 'once a turn', short: 'once per Short Rest', long: 'once per Long Rest', none: 'no limit' }[r.limit])}${r.pool ? ` · ${r.pool - (r.spent || 0)}/${r.pool} left` : ''}${r.used ? ' · used' : ''}</small></div>
@@ -1660,6 +1665,18 @@
         if (d.attune || row) toast(`${row ? `<b>${esc(row)}</b> is now an attack on the Play page. ` : ''}${d.attune ? `<b>${esc(n)}</b> needs attunement: tap Attune to switch it on.` : ''}`); break;
       }
       case 'itemDel': c.inventory = c.inventory.filter(it => it.id != id); break;
+      case 'shopBuy': {
+        const p = T.priceOf($('shopName').value), n = Math.max(1, +$('shopQty').value || 1), cur = c.currency = c.currency || {}; if (!p) { toast('Pick an item from the shop list.'); return $('shopName').focus(); }
+        const r = T.buy(+cur.gp || 0, p.name, n); if (!r.ok) return toast(`${n > 1 ? n + ' × ' : ''}${esc(p.name)} costs ${T.coins(r.cost)}. ${esc(c.name || 'This hero')} has ${T.coins(+cur.gp || 0)}.`);
+        cur.gp = r.left; const own = (c.inventory = c.inventory || []).find(it => it.name === p.name); if (own) own.qty = (+own.qty || 1) + n; else c.inventory.push({ id: uid(), name: p.name, qty: n });
+        const atk = F.WEAPONS[p.name] && !(c.weapons || []).some(w => w.name === p.name) ? itemAttack(c, { name: p.name }, p.name) : '';
+        log(`🛒 <b>${esc(c.name || 'Hero')}</b> buys ${n > 1 ? n + ' × ' : ''}${esc(p.name)} for ${T.coins(r.cost)}. ${T.coins(r.left)} left.${atk ? ' It is now an attack on the Play page.' : ''}`); break;
+      }
+      case 'itemSell': {
+        const it = c.inventory.find(it => it.id == id), gp = T.sellFor(it.name); (c.currency = c.currency || {}).gp = Math.round(((+c.currency.gp || 0) + gp) * 100) / 100;
+        if (+it.qty > 1) it.qty = +it.qty - 1; else c.inventory = c.inventory.filter(x => x !== it);
+        log(`🛒 <b>${esc(c.name || 'Hero')}</b> sells ${esc(it.name)} for ${T.coins(gp)}. Now ${T.coins(c.currency.gp)}.`); break;
+      }
       case 'addRider': return openRider();
       case 'riderPreset': addRider(T.RIDER_PRESETS[+b.dataset.i]); $('dlg').close(); toast(`Added <b>${esc(T.RIDER_PRESETS[+b.dataset.i].name)}</b>.`); break;
       case 'riderSave': {
