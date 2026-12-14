@@ -547,7 +547,8 @@
       <section class="card"><h2>Conditions</h2><div class="chips">
         ${T.CONDITIONS.map(k => `<button class="chip ${c.conditions && c.conditions[k] ? 'on' : ''}" data-act="cond" data-k="${k}" aria-pressed="${!!(c.conditions && c.conditions[k])}">${k}</button>`).join('')}
       </div></section>
-      <section class="card row gap wrap"><button data-act="rest" data-kind="short">Short rest</button><button data-act="rest" data-kind="long">Long rest</button></section>
+      <section class="card"><div class="row gap wrap"><button data-act="rest" data-kind="short">Short rest</button><button data-act="rest" data-kind="long">Long rest</button><button class="ghost" data-act="dawn" title="Items that recharge at dawn get their charges back">Dawn</button></div>
+        <div class="row gap wrap small" style="margin:0"><span>Hit Dice</span>${hdPool(c).map(x => `<button class="small" data-act="hitDie" data-die="${x.die}" ${x.left && +c.hp >= 1 && +c.hp < HS.maxHp(c, p) ? '' : 'disabled'}>Spend d${x.die} <span class="muted">${x.left}/${x.max}</span></button>`).join('')}</div></section>
       <section class="card"><h2>Story</h2><textarea id="notes" rows="5" placeholder="Write what happens. The rolls are kept below." aria-label="Story notes">${esc(c.notes)}</textarea>
         <div class="row end"><button class="small" data-act="notesToJournal" title="Moves this text into the journal, on day ${S.journal.day}, and empties the box">Add to journal</button></div>
         <div class="row"><h3>Rolls</h3>${S.log.length ? '<button class="ghost small" data-act="clearLog">Clear</button>' : ''}</div>
@@ -934,8 +935,35 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
+  // Hit Point Dice: the pool from the class levels, c.hdUsed = { 8: 2 } spent of each size
+  const hdPool = c => T.hitDice(P(c).classes, n => (CLASSES[n] || {}).hitDie, parseInt(String(c.hitDice).slice(1), 10) || 8)
+    .map(x => Object.assign(x, { left: Math.max(0, x.max - (+(c.hdUsed || {})[x.die] || 0)) }));
+  function spendHitDie(die) {
+    const c = C(), x = hdPool(c).find(y => y.die === die), con = P(c).mods.con;
+    if (!x || !x.left) return toast(`No d${die} Hit Dice left.`);
+    if (+c.hp < 1) return toast('You need at least 1 HP to spend Hit Dice.');
+    c.hdUsed = Object.assign({}, c.hdUsed, { [die]: x.max - x.left + 1 });
+    if (!auto()) return toast(`Roll <b>1d${die}${con ? T.sign(con) : ''}</b> (at least 1) and add it with the Heal button.`);
+    const r = T.roll(`1d${die}${con ? T.sign(con) : ''}`), n = Math.max(1, r.total);
+    HS.heal(c, P(c), n); log(`Hit Die: heal <b>${n}</b> <span class="muted">(${esc(r.text)})</span> → ${c.hp}/${HS.maxHp(c, P(c))} HP`);
+  }
+  // Concentration lasts its spell's duration; a rest (60 or 480 minutes) ends it only if that runs out. Unknown: it goes on.
+  const concMinutes = c => { const d = spellDef({ name: c.concentrating }) || {}, m = /(\d+)\s*(round|minute|hour|day)/i.exec(d.duration || '');
+    return m ? +m[1] * { round: 0.1, minute: 1, hour: 60, day: 1440 }[m[2].toLowerCase()] : Infinity; };
+  // Items that regain charges "at dawn" (recharge 'dawn', none given, or dice): the Dawn button, not every Long Rest.
+  const atDawn = rc => !rc || rc === 'dawn' || /\d*d\d/.test(rc);
+  function dawn() {
+    const c = C();
+    (c.inventory || []).forEach(it => { const rc = (itemDef(it) || {}).recharge;   // "regains 1d6+1 charges at dawn" is rolled; the rest come back in full
+      if (rc && /\d*d\d/.test(rc) && +it.used) { const r = T.roll(rc), was = +it.used; it.used = Math.max(0, was - r.total); log(`${esc(it.name)} regains ${was - it.used} charges <span class="muted">(${esc(r.text)})</span>.`); }
+      else if (atDawn(rc)) it.used = 0;
+      if (it.optUsed) { const os = (itemDef(it) || {}).options || []; Object.keys(it.optUsed).forEach(n => { if (atDawn((os.find(o => o.name === n) || {}).recharge)) delete it.optUsed[n]; }); } });
+    log('<b>Dawn.</b> Items that recharge at dawn are back.'); toast('Dawn: items recharged.');
+  }
+
   function rest(kind) {
     const c = C();
+    if (+c.hp < 1) return toast(`You need at least 1 HP to take a ${kind === 'long' ? 'Long' : 'Short'} Rest.`);
     (c.trackers || []).forEach(t => {
       if (t.recharge === 'empty') { if (kind === 'long') t.used = +t.max || 0; }   // a pool you fill during play: a Long Rest empties it
       else if (kind === 'long' || t.recharge === 'short') t.used = 0;
@@ -943,20 +971,21 @@
     });
     if (c.pactMagic) Object.values(c.spellSlots || {}).forEach(s => { s.used = 0; });
     if (kind === 'long') {
-      c.hp = HS.maxHp(c, P(c)); c.tempHp = 0; c.deathSaves = { successes: 0, failures: 0 };
+      c.hp = HS.maxHp(c, P(c)); c.tempHp = 0; c.deathSaves = { successes: 0, failures: 0 }; c.hdUsed = {};
+      if (+c.exhaustion > 0) c.exhaustion = +c.exhaustion - 1;
       (c.spells || []).forEach(x => { if (x.free) x.free.used = 0; });
       Object.values(c.spellSlots || {}).forEach(s => { s.used = 0; if (s.extra) { s.max -= s.extra; s.extra = 0; } });   // slots made with Font of Magic vanish
     }
-    c.fxOn = []; endConcentration(c, 'rest');
-    dropFx(f => kind === 'long' || (f.turns || 10) <= 600);   // an hour's rest outlasts the short ones; a Long Rest ends them all
-    (c.inventory || []).forEach(it => { const rc = (itemDef(it) || {}).recharge;   // "regains 1d6+1 charges at dawn" is rolled; the rest come back in full
-      if (kind === 'long' && rc && /\d*d\d/.test(rc) && +it.used) { const r = T.roll(rc), was = +it.used; it.used = Math.max(0, was - r.total); log(`${esc(it.name)} regains ${was - it.used} charges <span class="muted">(${esc(r.text)})</span>.`); }
-      else if (rc === 'short' || (kind === 'long' && rc !== 'never')) it.used = 0;
-      if (it.optUsed) { const os = (itemDef(it) || {}).options || []; Object.keys(it.optUsed).forEach(n => { if (kind === 'long' || ((os.find(o => o.name === n) || {}).recharge === 'short')) delete it.optUsed[n]; }); } });   // an option's own uses: back at dawn (or a Short Rest)
+    const mins = kind === 'long' ? 480 : 60;
+    c.fxOn = []; if (c.concentrating && concMinutes(c) <= mins) endConcentration(c, 'its duration ran out');
+    dropFx(f => (f.turns || 10) <= mins * 10);   // effects shorter than the rest end
+    (c.inventory || []).forEach(it => { const rc = (itemDef(it) || {}).recharge;
+      if (rc === 'short' || (kind === 'long' && rc === 'long')) it.used = 0;
+      if (it.optUsed) { const os = (itemDef(it) || {}).options || []; Object.keys(it.optUsed).forEach(n => { const orc = (os.find(o => o.name === n) || {}).recharge; if (orc === 'short' || (kind === 'long' && orc === 'long')) delete it.optUsed[n]; }); } });   // an option's own uses
     T.resetRiders(HERO().riders, kind);
     S.enemies.forEach(e => { if (kind === 'long') { e.uses = {}; e.legendUsed = 0; } else Object.keys(e.uses || {}).forEach(k => { const x = /^(\w+?)(\d+)$/.exec(k), a = x && (monOf(e) || {})[x[1]] && monOf(e)[x[1]][+x[2]]; if (a && (T.foeLimit(a) || {}).per === 'rest') e.uses[k] = 0; }); });
     const notes = HS.onRest(c, P(c), env(), kind);
-    log(`<b>${kind === 'long' ? 'Long' : 'Short'} rest.</b>${kind === 'short' ? ' Spend Hit Dice by healing with the HP box.' : ''}${noteHtml(notes)}`);
+    log(`<b>${kind === 'long' ? 'Long' : 'Short'} rest.</b>${kind === 'short' ? ' Spend Hit Dice to heal.' : ' Hit Dice are back. Tap Dawn when dawn comes for items that recharge then.'}${noteHtml(notes)}`);
     toast(`${kind === 'long' ? 'Long' : 'Short'} rest done.`);
   }
 
@@ -1311,6 +1340,8 @@
       case 'use': { const t = c.trackers.find(x => x.id == id); const left = +t.max - (+t.used || 0); t.used = +b.dataset.i < left ? +t.max - +b.dataset.i : +t.max - +b.dataset.i - 1; break; }
       case 'slot': { const s = c.spellSlots[b.dataset.lv]; const left = s.max - s.used; s.used = +b.dataset.i < left ? s.max - +b.dataset.i : s.max - +b.dataset.i - 1; break; }
       case 'rest': rest(b.dataset.kind); break;
+      case 'dawn': dawn(); break;
+      case 'hitDie': spendHitDie(+b.dataset.die); break;
       case 'export': return exportSave();
       case 'newChar': return window.Creator.open(addHero);
       case 'sidekick': return window.Creator.sidekick(Math.round(S.roster.reduce((n, x) => n + T.level(x.char), 0) / S.roster.length), addHero);   // the party's average level
