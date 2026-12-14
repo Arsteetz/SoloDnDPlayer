@@ -66,7 +66,7 @@ nav.bottom button[aria-current=page] { color:var(--accent); font-weight:600; box
 .big { font-size:1.75rem; font-weight:700; letter-spacing:-.025em; } .temp { font-size:.875rem; color:var(--accent); }
 .bar { height:8px; background:var(--field); border-radius:9999px; overflow:hidden; margin:8px 0; } .bar span { display:block; height:100%; border-radius:9999px; background:var(--good); transition:width .2s ease-out; } .bar.foe span { background:var(--bad); }
 
-.vitals { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:12px; }
+.vitals { display:grid; grid-template-columns:repeat(auto-fit,minmax(56px,1fr)); gap:8px; margin-top:12px; }
 .vitals > * { display:flex; flex-direction:column; align-items:center; background:var(--field); border:1px solid var(--edge); border-radius:var(--r-md); padding:8px 4px; min-height:0; font-size:1.125rem; }
 .vitals span { font-size:.6875rem; color:var(--muted); font-weight:500; text-transform:uppercase; letter-spacing:.05em; }
 .abils { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
