@@ -202,3 +202,19 @@ console.log('hit dice ok');
   assert.ok(/wants to flee/.test(T.leaning({ action: 'flee' }))); assert.ok(/Defensive/.test(T.leaning({ action: 'dodge' })));
   assert.ok(/alive/.test(T.leaning({ action: 'attack', nonlethal: true }, false)));
 }
+
+// Solo balance warnings: advice from the party, the stat blocks and the XP budget.
+{
+  const ogre = { name: 'Ogre', cr: '2', actions: [{ name: 'Greatclub', damage: [{ avg: 13 }] }] };
+  const ghoul = { name: 'Ghoul', cr: '1', actions: [{ name: 'Multiattack', text: 'The ghoul makes two Bite attacks.' }, { name: 'Bite', text: 'the target has the Paralyzed condition', damage: [{ avg: 5 }] }] };
+  assert.equal(T.roundDamage(ghoul), 10);
+  const solo = [{ name: 'Mira', level: 1, hp: 9, maxHp: 9 }];
+  let w = T.balanceWarnings(solo, [ogre], { rating: 'Beyond High', xp: 450, budget: { low: 50, moderate: 75, high: 100 } });
+  assert.ok(w.some(x => /Beyond High/.test(x))); assert.ok(w.some(x => /CR 2 creature against level 1/.test(x))); assert.ok(w.some(x => /drop Mira/.test(x)));
+  w = T.balanceWarnings(solo, [ghoul], { rating: 'High', xp: 200, budget: { low: 50, moderate: 75, high: 100 } });
+  assert.ok(w.some(x => /one failed save/.test(x))); assert.ok(w.some(x => /drop Mira/.test(x)));
+  const four = [1, 2, 3, 4].map(i => ({ name: 'H' + i, level: 5, hp: 40, maxHp: 40 }));
+  assert.deepEqual(T.balanceWarnings(four, [ogre], { rating: 'Low', xp: 450, budget: { low: 2000, moderate: 3000, high: 4400 } }), []);
+  assert.ok(T.balanceWarnings(solo, [ogre, ogre, ogre], null).some(x => /Outnumbered 3 to 1/.test(x)));
+  assert.ok(T.balanceWarnings([{ name: 'Mira', level: 1, hp: 4, maxHp: 9 }], [ogre], null).some(x => /kill Mira outright/.test(x)));
+}
