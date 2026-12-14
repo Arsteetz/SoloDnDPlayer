@@ -31,7 +31,29 @@
     } catch (e) { /* fall through to a fresh state */ }
     return { mode: 'auto', tab: 'fight', roster: [{ char: blankChar(), riders: [] }], active: 0, enemies: [], log: [], round: 1, journal: { day: 1, days: {}, entries: [] } };
   }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Could not save: storage is full.'); } };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Could not save: storage is full.'); } track(); };
+
+  // ---------- undo ----------
+  // Every save that changed the campaign (the tracker and the Solo state; not the tab or dice mode) keeps the state before it.
+  // shortcut: the steps live in memory only, so a reload starts with none; keep them in storage if that matters.
+  const UNDO_MAX = 30, undos = [];
+  const snap = () => JSON.stringify({ t: { ...S, tab: undefined, mode: undefined }, so: localStorage.getItem('mobileTracker.solo') });
+  let now = null;
+  function track() {
+    const x = snap(); if (x === now) return;
+    if (now) { undos.push(now); if (undos.length > UNDO_MAX) undos.shift(); }
+    now = x; const b = $('undoBtn'); if (b) b.disabled = !undos.length;
+  }
+  function undo() {
+    if (!undos.length) return toast('Nothing to undo.');
+    const was = (S.log[0] || {}).text, x = JSON.parse(undos.pop());
+    S = Object.assign(x.t, { tab: S.tab, mode: S.mode });
+    if (x.so == null) localStorage.removeItem('mobileTracker.solo'); else localStorage.setItem('mobileTracker.solo', x.so);
+    window.SoloUI.reload();
+    if ($('dlg').open) $('dlg').close();   // its own close handler renders
+    jAdd('mech', `↩ Undone${was && was !== (S.log[0] || {}).text ? `: ${was}` : ''}`);   // journal only, so the step stays readable
+    now = snap(); render(); toast('Undone.');
+  }
   const HERO = () => S.roster[S.active] || S.roster[0];   // the hero (or sidekick) on screen
   const C = () => HERO().char;
   const auto = () => S.mode === 'auto';
@@ -1317,8 +1339,9 @@
 
   // ---------- events ----------
   document.addEventListener('click', ev => {
-    const b = ev.target.closest('[data-act],[data-mode],[data-tab]'); if (!b) return;
+    const b = ev.target.closest('[data-act],[data-mode],[data-tab]'); if (!b) return; const act0 = b.dataset.act;
     if (b.dataset.mode) { S.mode = b.dataset.mode; toast(auto() ? 'Auto roll: the app rolls the dice.' : 'Tell me what to roll: you roll real dice and type in the result.'); return render(); }
+    if (act0 === 'undo') return undo();
     if (b.dataset.tab) { S.tab = b.dataset.tab; window.scrollTo(0, 0); return render(); }
     const c = C(), act = b.dataset.act, id = b.dataset.id;
     const amt = () => Math.max(0, parseInt(($('hpAmt') || {}).value, 10) || 0);
