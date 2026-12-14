@@ -490,8 +490,9 @@
       const modes = (T('tsat1.travel_modes') || {}).rows || [];
       const mode = modes.find(m => m[0].toLowerCase().startsWith(String(w.mode || 'foot').toLowerCase())) || ['Foot', 0, 24];
       const difficult = o.difficultTerrain || /mountain|swamp|forest|jungle|arctic/.test(w.terrain || '');
-      const miles = difficult ? Math.floor(mode[2] / 2) : mode[2];
-      lines.push(`${mode[0]}: ${miles} miles${difficult ? ' (difficult terrain)' : ''}.`);
+      // o.pace: { name, day, note } from the 2024 travel pace table; without it, the book's travel modes as before
+      const miles = o.pace ? o.pace.day : difficult ? Math.floor(mode[2] / 2) : mode[2];
+      lines.push(o.pace ? `${o.pace.name} pace: ${miles} miles. ${o.pace.note}.` : `${mode[0]}: ${miles} miles${difficult ? ' (difficult terrain)' : ''}.`);
       if (settings.fateRolls) { const f = fate({ log: false }); if (f.happened.length) { lines.push('Fate: ' + f.happened.map(x => `${x.who}: ${x.text}`).join(' | ')); results.push(...f.results); } }
       const er = (T('tsat1.enc_rolls') || GENERIC.encRolls).wilderness[w.population || 'medium'] || [4, 2];
       const thr = (T('tsat1.enc_rolls') || GENERIC.encRolls).threshold || 25;
@@ -505,7 +506,7 @@
       const camp = campNight({ log: false }); lines.push(camp.text); results.push(...camp.results);
       w.time = 'morning';
       const entry = add('travel', `Day ${w.day - 1}: travelling (${w.terrain || 'wilderness'})`, lines.join('\n'), { results, miles });
-      return { lines, results, entry, miles };
+      return { lines, results, entry, miles, quiet: camp.quiet };
     }
     function campNight(o = {}) {
       const dcs = (T('tsat1.camp_dc') || GENERIC.camp).dc; const terrain = (st.world.terrain || 'forest').toLowerCase();
@@ -520,10 +521,11 @@
       if (/Yes|Maybe/.test(q.answer) && (q.answer.startsWith('Yes') || d(2) === 1)) {
         const w = roll(T('tsat1.disturbance') ? 'tsat1.disturbance' : 'generic.disturbance'); results.push(w);
         lines.push(`Disturbed in the night: ${flatText(w)}`);
-      } else lines.push('The night passes quietly. Long rest.');
+      } else lines.push('The night passes quietly.');
+      const quiet = !results.length;
       const text = lines.join(' ');
       if (o.log !== false) add('camp', 'Night camp', text, { results });
-      return { text, results, success };
+      return { text, results, success, quiet };
     }
     function fate(o = {}) {
       const names = (() => { try { const p = host.party ? host.party() : []; return p.length ? p.map(m => m.name) : ['You']; } catch (e) { return ['You']; } })();

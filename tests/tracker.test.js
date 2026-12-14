@@ -167,6 +167,9 @@ assert.deepEqual(T.clockAdd({ day: 1 }, 1), { day: 1, hour: 9 }); assert.deepEqu
 assert.deepEqual(T.clockMorning({ day: 2, hour: 4 }), { day: 2, hour: 8 }); assert.deepEqual(T.clockMorning({ day: 2, hour: 20 }), { day: 3, hour: 8 });
 assert.equal(T.clockText({ day: 3, hour: 14 }), 'Day 3, 14:00 (afternoon)'); assert.equal(T.dayPart(23), 'night');
 
+// travel pace (2024): 40 miles at a Normal pace is a day and 6 hours; a Fast day is 30 miles
+assert.deepEqual(T.travelTime(40, 'normal'), { days: 1, hours: 6 }); assert.deepEqual(T.travelTime(30, 'fast'), { days: 1, hours: 0 }); assert.deepEqual(T.travelTime(5, 'slow'), { days: 0, hours: 3 });
+
 console.log('hit dice ok');
 
 // Save files: a campaign backup round-trips; a hero export and an old dashboard sheet still read as heroes.
