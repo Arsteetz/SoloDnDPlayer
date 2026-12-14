@@ -504,6 +504,14 @@
     return { gp, items, text: `${gp.toLocaleString('en-US')} GP${items.length ? ', and ' + items.join(', ') : ''}.` };
   }
 
+  // Supplies: the party's food and water, counted in days for one person. A day uses one of each per head; a count left
+  // blank is not tracked. Returns the new counts and how many heads went without ({ food, water, short: { food, water } }).
+  function eatDay(sup, heads) {
+    const out = { short: {} };
+    ['food', 'water'].forEach(k => { const has = sup[k]; if (has === '' || has == null) return; out[k] = Math.max(0, +has - heads); out.short[k] = Math.max(0, heads - +has); });
+    return out;
+  }
+
   // A save file: a whole campaign ({ campaign: 1, tracker, solo }), one hero ({ char, riders }), or an old dashboard sheet.
   const campaignFile = (tracker, solo) => ({ campaign: 1, saved: new Date().toISOString(), tracker, solo: solo || null });
   function readSave(d) {
@@ -512,7 +520,7 @@
     return ch && ch.stats ? { kind: 'hero', char: ch, riders: d.riders || null } : null;
   }
 
-  root.Tracker = { LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
+  root.Tracker = { eatDay, LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,

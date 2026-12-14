@@ -687,6 +687,8 @@
     $('tab-journal').innerHTML = `
       <section class="card"><div class="row"><h2>Journal</h2><button class="small" data-act="jNextDay">Start day ${J.day + 1}</button></div>
         <div class="row gap"><span>🕰️ <b>${T.clockText(J)}</b></span><button class="small" data-act="jHour" title="An hour passes">+1 hour</button></div>
+        <div class="row gap"><label class="small">🍞 Food, days <input id="supFood" type="number" inputmode="numeric" min="0" class="narrow" value="${esc((S.supplies || {}).food ?? '')}"></label><label class="small">💧 Water, days <input id="supWater" type="number" inputmode="numeric" min="0" class="narrow" value="${esc((S.supplies || {}).water ?? '')}"></label></div>
+        <p class="small muted">Counted for one person: each new day uses ${S.roster.length} of each for your party of ${S.roster.length}. Leave a box empty to not track it.</p>
         <div class="grid2"><label>Day <select id="jDay">${ds.slice().reverse().map(d => `<option value="${d}"${d === jShown ? ' selected' : ''}>Day ${d}${(J.days[d] || {}).title ? ': ' + esc(J.days[d].title) : ''}${d === J.day ? ' (today)' : ''}</option>`).join('')}</select></label>
           <label>Title <input id="jTitle" value="${esc(info.title || '')}" placeholder="Give this day a title"></label></div></section>
       <section class="card"><ul class="log">${list.map(([e, i]) => `<li class="row"><span${e.kind === 'story' ? '' : ' class="muted"'}>${e.kind === 'story' ? esc(e.text).replace(/\n/g, '<br>') : e.text}</span><button class="ghost small" data-act="jDel" data-i="${i}" aria-label="Delete this line">✕</button></li>`).join('') || '<li class="muted small">Nothing on this day yet. Rolls land here as you play.</li>'}</ul>
@@ -1100,7 +1102,13 @@
   function pass(hours) {
     const J = S.journal, was = J.day;
     Object.assign(J, hours === 'morning' ? T.clockMorning(J) : T.clockAdd(J, hours));
-    if (J.day !== was) { jShown = J.day; log(`📅 <b>Day ${J.day} begins.</b>`); }
+    for (let day = was + 1; day <= J.day; day++) {
+      jShown = day; log(`📅 <b>Day ${day} begins.</b>`);
+      const sup = S.supplies || {}, r = T.eatDay(sup, S.roster.length), went = [r.short.food && `${r.short.food} without food (Half rations or Starving)`, r.short.water && `${r.short.water} without water (No water today)`].filter(Boolean);
+      if (r.food != null) sup.food = r.food; if (r.water != null) sup.water = r.water;
+      if (went.length) log(`🍞 <b>Supplies ran short yesterday</b>: ${went.join(', ')}. Use the Hazards card on the Solo page for whoever went without.`);
+      else if ([r.food, r.water].some(n => n != null && n <= S.roster.length)) log(`🍞 Supplies are low: ${[r.food != null && `${r.food} food`, r.water != null && `${r.water} water`].filter(Boolean).join(', ')} left.`);
+    }
   }
   // Treasure from the Solo page goes to the hero on screen: gold, and the named items into the inventory.
   function give(gp, names) {
@@ -1875,6 +1883,7 @@
     const t = ev.target;
     if (t.id === 'notes') { C().notes = t.value; save(); }
     else if (t.id === 'jDay') { jShown = +t.value; render(); }
+    else if (t.id === 'supFood' || t.id === 'supWater') { (S.supplies = S.supplies || {})[t.id === 'supFood' ? 'food' : 'water'] = t.value === '' ? '' : Math.max(0, parseInt(t.value, 10) || 0); render(); }
     else if (t.id === 'jTitle') { (S.journal.days[jShown] = S.journal.days[jShown] || {}).title = t.value.trim(); render(); }
     else if (t.id === 'gp') { (C().currency = C().currency || {}).gp = Math.max(0, +t.value || 0); render(); }
     else if (t.dataset && t.dataset.pctl) { const it = (C().inventory || []).find(x => x.id == t.dataset.id), x = it && packControls(C(), it)[+t.dataset.pctl]; if (x) { try { x.set(t.value); } catch (e) { E.content.note(x.pack.id, 'code', x.label, `its code failed at "${x.label}": ${e.message}`); } render(); } }
