@@ -366,7 +366,9 @@
       const pool0 = (ENV_MONSTERS[env] || ENV_MONSTERS[pickEnv(env)] || ENV_MONSTERS.dungeon).filter(s => M[s]);
       if (!rules || !Object.keys(M).length) return { difficulty, env, monsters: [], text: `${cap(difficulty)} encounter (load the engine for monsters)` };
       const budget = rules.encounterDifficulty(levels, []).budget;
-      const target = { easy: budget.low * 0.7, medium: budget.low, hard: budget.moderate, deadly: budget.high }[difficulty] || budget.low;
+      // 2024 budgets are Low, Moderate and High; the 2014 names still come from book tables, so they map onto them
+      const target = Math.round({ easy: budget.low * 0.7, medium: budget.low, low: budget.low, hard: budget.moderate, moderate: budget.moderate, deadly: budget.high, high: budget.high }[difficulty] || budget.low);
+      difficulty = { easy: 'low', medium: 'low', hard: 'moderate', deadly: 'high' }[difficulty] || difficulty;
       const xpOf = s => rules.XP_BY_CR[String(M[s].cr)] || 0;
       const pool = pool0.filter(s => E.rules.crValue(M[s].cr) > 0 && xpOf(s) <= target * 1.05);
       if (!pool.length) return { difficulty, env, monsters: [], text: 'No fitting monster in this environment.' };
@@ -387,7 +389,7 @@
       const counts = {}; picks.forEach(s => counts[s] = (counts[s] || 0) + 1);
       const monsters = Object.entries(counts).map(([slug, count]) => ({ slug, count, name: M[slug].name, cr: M[slug].cr }));
       const text = monsters.map(m => `${m.count > 1 ? m.count + '× ' : ''}${m.name} (CR ${m.cr})`).join(', ');
-      return { difficulty, env, monsters, xp: diff.xp, rating: diff.rating, text: `${cap(difficulty)} (${diff.rating}, ${diff.xp} XP): ${text}` };
+      return { difficulty, env, monsters, xp: diff.xp, rating: diff.rating, text: `${cap(difficulty)} (${diff.xp} of ${target} XP, rates ${diff.rating}): ${text}` };
     }
 
     // ---- NPCs ----
@@ -929,7 +931,7 @@
       last: ['Ashdown', 'Brightwater', 'Coldbrook', 'Dunmore', 'Emberly', 'Fairweather', 'Greaves', 'Hollow', 'Ironside', 'Kettle', 'Larkspur', 'Marsh', 'Nettle', 'Oakes', 'Pike', 'Rook', 'Stone', 'Thorne', 'Underhill', 'Vale', 'Whitlock'] },
     tables: {
       'generic.keywords': { name: 'Keywords (generic)', list: ['Ambush', 'Betrayal', 'Bridge', 'Burden', 'Cage', 'Chase', 'Coin', 'Crown', 'Curse', 'Darkness', 'Debt', 'Disguise', 'Door', 'Dream', 'Echo', 'Feast', 'Fire', 'Flood', 'Fog', 'Gift', 'Grave', 'Guard', 'Hunger', 'Idol', 'Illness', 'Key', 'Ladder', 'Letter', 'Light', 'Lost', 'Map', 'Mask', 'Message', 'Mirror', 'Mist', 'Oath', 'Omen', 'Orphan', 'Password', 'Plague', 'Poison', 'Portal', 'Prisoner', 'Promise', 'Race', 'Ransom', 'Relic', 'Ritual', 'Rival', 'Ruin', 'Rumour', 'Sacrifice', 'Secret', 'Shadow', 'Ship', 'Smoke', 'Song', 'Spy', 'Storm', 'Stranger', 'Thief', 'Throne', 'Tower', 'Trade', 'Trap', 'Treasure', 'Truce', 'Tunnel', 'Vow', 'Wager', 'War', 'Warning', 'Water', 'Wedding', 'Well', 'Wound'] },
-      'generic.difficulty': { name: 'Difficulty', die: 'd20', rows: R([1, 10, 'Easy'], [11, 15, 'Medium'], [16, 18, 'Hard'], [19, 20, 'Deadly']) },
+      'generic.difficulty': { name: 'Difficulty', die: 'd20', rows: R([1, 15, 'Low'], [16, 18, 'Moderate'], [19, 20, 'High']) },
       'generic.notice': { name: 'Noticed', die: 'd20', rows: R([1, 9, 'Something small and odd lies here.'], [10, 18, 'A feature of the place stands out.'], [19, 20, 'Something happens!', { roll: '@event' }]) },
       'generic.enc.wilderness': { name: 'Wilderness encounter (generic)', die: 'd20', rows: R([1, 2, 'Tracks cross your path: something big passed recently.'], [3, 4, 'A traveller who needs help.', {}], [5, 6, 'An abandoned camp, still warm.'], [7, 8, 'Weather turns suddenly.'], [9, 10, 'A merchant caravan.'], [11, 12, 'Ruins half hidden by growth.'], [13, 14, 'A wounded animal.'], [15, 16, 'Bandits demand a toll.'], [17, 18, 'Monster: medium encounter.', { encounter: 'medium' }], [19, 20, 'Monster: hard encounter.', { encounter: 'hard' }]) },
       'generic.enc.urban': { name: 'Urban encounter (generic)', die: 'd20', rows: R([1, 3, 'A pickpocket brushes past you.'], [4, 6, 'A street preacher warns of doom.'], [7, 9, 'A brawl spills out of a tavern.'], [10, 12, 'A noble\'s procession blocks the road.'], [13, 15, 'Someone mistakes you for someone else.'], [16, 17, 'A desperate NPC asks for help.'], [18, 19, 'The watch questions you.'], [20, 20, 'Toughs jump you in an alley: medium encounter.', { encounter: 'medium' }]) },
