@@ -768,11 +768,11 @@
   // A spell's slot is spent the moment you commit to casting it.
   function pay() {
     if (!A.sp || A.paid) return; A.paid = true;
-    if (A.slot) C().spellSlots[A.slot].used++;
+    if (A.slot) { C().spellSlots[A.slot].used++; if (S.combat) turnOf(C()).slotCast = (+turnOf(C()).slotCast || 0) + 1; }
     else if (A.free) { const f = A.sp.free, t = f.res && tracked(C(), f.res.replace(/^Feat: /, '')); if (t) t.used = (+t.used || 0) + (+f.cost || 1); else f.used = 1; }
     if (A.high) { const t = tracked(C(), A.high); if (t) t.used = (+t.used || 0) + 1; }
     if (A.def && A.def.concentration) { endConcentration(C(), `casting ${A.sp.name}`); C().concentrating = A.sp.name; C().concSlot = A.slot || A.lvl; C().concChoice = A.choice || ''; }
-    log(`Casts <b>${esc(A.sp.name)}</b>${A.choice ? ` (${esc(ABN[A.choice] || A.choice)})` : ''}${A.slot ? ` with a level ${A.slot} slot` : A.free ? ' (free cast)' : A.sp.atWill && A.lvl ? ' (at will)' : ''}${A.high ? ` (${esc(A.high)}: one level higher)` : ''}${A.def && A.def.concentration ? ' (Concentration)' : ''}.`);
+    log(`Casts <b>${esc(A.sp.name)}</b>${A.choice ? ` (${esc(ABN[A.choice] || A.choice)})` : ''}${A.slot ? ` with a level ${A.slot} slot` : A.ritual ? ' as a ritual (10 minutes longer, no slot)' : A.free ? ' (free cast)' : A.sp.atWill && A.lvl ? ' (at will)' : ''}${A.high ? ` (${esc(A.high)}: one level higher)` : ''}${A.def && A.def.concentration ? ' (Concentration)' : ''}.`);
     // packs' rules that answer a cast ("when you cast a spell with a slot..."); a feature's own roll is not a spell
     if (!A.sp.feature) { const d = A.def || A.raw || {}, xs = HS.onCast(C(), P(C()), env(), { name: A.sp.name, level: +d.level || 0, slot: A.slot ? A.slot + (A.high ? 1 : 0) : 0, school: d.school || '', cls: A.sp.cls || '', classes: d.classes || [] }); if (xs.length) log(esc(xs.join('; '))); }
   }
@@ -794,7 +794,9 @@
     else if (n.kind !== 'util' || (ef && ef.who === 'foes' && !A.paid && live.length)) h += `<label>Target <select id="atkTarget">${live.map(e => `<option value="${e.id}" ${e.id == A.targetId ? 'selected' : ''}>${esc(e.name)} (AC ${esc(e.ac)}, ${e.hp} HP)</option>`).join('')}<option value="" ${!target ? 'selected' : ''}>No target</option></select></label>`;
     if (cs && !A.paid) h += `<label>${esc(cs.key)} <select id="castChoice">${cs.options.map(o => `<option value="${esc(o)}" ${o === A.choice ? 'selected' : ''}>${esc(ABN[o] || o)}</option>`).join('')}</select></label>`;
     if (A.sp && A.lvl && !A.paid && A.sp.atWill) h += '<p class="small">At will: no slot.</p>';
-    else if (A.sp && A.lvl && !A.paid) h += `<label>Spell slot <select id="castSlot">${A.slots.map(l => `<option value="${l}" ${l === A.slot ? 'selected' : ''}>Level ${l} (${c.spellSlots[l].max - c.spellSlots[l].used} left)</option>`).join('')}${freeLeft(c, A.sp) > 0 ? `<option value="free" ${A.free ? 'selected' : ''}>${esc(freeLabel(c, A.sp))}</option>` : ''}<option value="0" ${!A.slot && !A.free ? 'selected' : ''}>${A.slots.length ? 'No slot (ritual, item, free casting)' : 'No slots left: cast without one'}</option></select></label>`;
+    else if (A.sp && A.lvl && !A.paid) h += `<label>Spell slot <select id="castSlot">${A.slots.map(l => `<option value="${l}" ${l === A.slot ? 'selected' : ''}>Level ${l} (${c.spellSlots[l].max - c.spellSlots[l].used} left)</option>`).join('')}${freeLeft(c, A.sp) > 0 ? `<option value="free" ${A.free ? 'selected' : ''}>${esc(freeLabel(c, A.sp))}</option>` : ''}${(A.def || {}).ritual && !S.combat ? `<option value="ritual" ${A.ritual ? 'selected' : ''}>Ritual: 10 minutes longer, no slot</option>` : ''}<option value="0" ${!A.slot && !A.free && !A.ritual ? 'selected' : ''}>${A.slots.length ? 'No slot (item, free casting)' : 'No slots left: cast without one'}</option></select></label>`;
+    if (A.sp && !A.paid && (A.def || {}).components) h += `<p class="small muted">Components: ${esc(A.def.components)}${/V/.test(A.def.components) ? '. Verbal: not while silenced or gagged' : ''}${/M/.test(A.def.components) ? '. Material: a focus or component pouch in a free hand, unless it lists a cost' : ''}.</p>`;
+    if (A.sp && A.slot && !A.paid && S.combat && +turnOf(c).slotCast) h += '<p class="instr">You have already spent a spell slot this turn. The rules allow one spell with a slot per turn; a cantrip, an item or a free casting is fine.</p>';
     // slotBoost: true on a feature with uses (a pack's): spend a use and the spell's slot counts one level higher
     const sb = (P(c).list.find(e => e.def && e.def.slotBoost) || {}).name, oc = sb && tracked(c, sb);
     if (A.sp && A.slot && !A.paid && oc && left(oc) > 0) h += `<label class="small"><input type="checkbox" id="castHigh" data-res="${esc(sb)}" ${A.high ? 'checked' : ''}> ${esc(sb)}: the slot counts as level ${A.slot + 1} (1 use)</label>`;
@@ -1827,7 +1829,7 @@
     else if (t.dataset && t.dataset.act === 'moveIn' && S.combat) { const x = byKey(t.dataset.k); if (!x) return; const tn = turnOf(x), sp = T.NO_MOVE.some(k => (x.conditions || {})[k]) ? 0 : speedOf(x) * (1 + (+tn.dash || 0)), n = Math.max(0, parseInt(t.value, 10) || 0);
       if (n > sp) toast(`<b>${esc(x.name || 'Hero')}</b> has ${sp} ft of movement this turn${sp ? '. Dash (an action) adds its Speed again' : ''}.`); tn.moved = Math.min(n, sp); render(); }
     else if (t.dataset && t.dataset.act === 'foeInitIn') { const e = S.enemies.find(x => x.id == t.dataset.id); if (e) { e.init = parseInt(t.value, 10) || 0; S.enemies.sort((x, y) => (+y.init || 0) - (+x.init || 0)); render(); } }
-    else if (t.id === 'castSlot') { A.free = t.value === 'free'; A.slot = A.free ? 0 : +t.value; renderAttack(); }
+    else if (t.id === 'castSlot') { A.free = t.value === 'free'; A.ritual = t.value === 'ritual'; A.slot = +t.value || 0; renderAttack(); }
     else if (t.id === 'castChoice') { A.choice = t.value; renderAttack(); }
     else if (t.id === 'castHigh') { A.high = t.checked ? t.dataset.res : ''; renderAttack(); }
     else if (t.id === 'castAlly') { A.ally = +t.value; renderAttack(); }
