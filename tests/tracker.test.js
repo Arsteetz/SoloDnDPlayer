@@ -191,6 +191,11 @@ assert.deepEqual(T.eatDay({ food: 1, water: 0 }, 2), { food: 0, water: 0, short:
 assert.deepEqual(T.buy(20, 'longsword', 1), { ok: true, cost: 15, left: 5 }); assert.equal(T.buy(1, 'Rations', 3).ok, false); assert.deepEqual(T.buy(2, 'rations', 3), { ok: true, cost: 1.5, left: 0.5 });
 assert.equal(T.buy(99, 'Dragon', 1).ok, false); assert.equal(T.sellFor('Chain Mail'), 37.5); assert.equal(T.sellFor('Torch'), 0.01); assert.equal(T.coins(0.1 + 0.2), '0.3 GP');
 
+// downtime crafting: a day per 10 GP and half the price in materials; potions and scrolls have their own rows
+assert.deepEqual([T.craft('Heavy Crossbow').days, T.craft('plate armor').gp, T.craft('Torch').days, T.craft('Torch').gp], [5, 750, 1, 0]);
+assert.deepEqual([T.craft('Potion of Healing').days, T.craft('Potion of Healing').gp], [1, 25]); assert.equal(T.craft('Banana'), null);
+assert.deepEqual([T.craft('Spell Scroll (Cantrip)').gp, T.craft('Spell Scroll (Level 3)').days, T.craft('spell scroll (level 9)').gp], [15, 5, 50000]);
+
 console.log('hit dice ok');
 
 // Save files: a campaign backup round-trips; a hero export and an old dashboard sheet still read as heroes.

@@ -480,6 +480,12 @@
         <div class="row gap"><input id="shopName" list="shopList" placeholder="Weapon, armor or gear" aria-label="Item to buy"><input id="shopQty" type="number" min="1" value="1" class="narrow" aria-label="How many"><button data-act="shopBuy">Buy</button></div>
         <datalist id="shopList">${Object.entries(T.PRICES).map(([n, gp]) => `<option value="${esc(n)}">${T.coins(gp)}</option>`).join('')}</datalist>
         <p class="muted small">Pays from this hero's gold at the 2024 PHB prices. Gear you bought sells back for half.</p></section>
+      <section class="card"><h2>Downtime</h2>
+        <div class="row gap"><select id="dtLife" aria-label="Lifestyle">${Object.entries(T.LIFESTYLES).map(([n, gp]) => `<option${n === (c.lifestyle || 'Modest') ? ' selected' : ''} value="${n}">${n}: ${gp ? T.coins(gp) + ' a day' : 'free'}</option>`).join('')}</select>
+          <input id="dtDays" type="number" inputmode="numeric" min="1" value="1" class="narrow" aria-label="Days"><button data-act="dtSpend">Spend the days</button></div>
+        <div class="row gap"><input id="dtMake" list="craftList" placeholder="Make an item, potion or scroll" aria-label="Item to make"><button data-act="dtMake">Make it</button></div>
+        <datalist id="craftList">${Object.keys(T.PRICES).concat([2, 3, 4, 5, 6, 7, 8, 9].map(T.scrollName)).map(n => { const k = T.craft(n); return `<option value="${esc(n)}">${k.days} day${k.days > 1 ? 's' : ''}, ${T.coins(k.gp)}</option>`; }).join('')}</datalist>
+        <p class="muted small">Days pass on the campaign clock and the lifestyle is paid from this hero's gold. Making an item takes a day for each 10 GP it costs, and materials worth half. It also needs the right tool proficiency, which is for you to check.</p></section>
       <section class="card"><div class="row"><h2>Situational features</h2><button class="ghost small" data-act="addRider">Add</button></div>
         <p class="muted small">Things like Sneak Attack or Divine Smite. They show up as options when you hit, and turn-limited ones reset when you tap End Turn.</p>
         ${HERO().riders.map(r => `<div class="res"><div><b>${esc(r.name)}</b> <small class="muted">${esc(r.appliesTo)} · ${esc({ turn: 'once a turn', short: 'once per Short Rest', long: 'once per Long Rest', none: 'no limit' }[r.limit])}${r.pool ? ` · ${r.pool - (r.spent || 0)}/${r.pool} left` : ''}${r.used ? ' · used' : ''}</small></div>
@@ -1672,6 +1678,14 @@
         const atk = F.WEAPONS[p.name] && !(c.weapons || []).some(w => w.name === p.name) ? itemAttack(c, { name: p.name }, p.name) : '';
         log(`🛒 <b>${esc(c.name || 'Hero')}</b> buys ${n > 1 ? n + ' × ' : ''}${esc(p.name)} for ${T.coins(r.cost)}. ${T.coins(r.left)} left.${atk ? ' It is now an attack on the Play page.' : ''}`); break;
       }
+      case 'dtSpend': case 'dtMake': {
+        const k = act0 === 'dtMake' ? T.craft($('dtMake').value) : null, cur = c.currency = c.currency || {}, life = c.lifestyle || 'Modest'; if (act0 === 'dtMake' && !k) { toast('Pick something from the list to make.'); return $('dtMake').focus(); }
+        const days = k ? k.days : Math.max(1, Math.floor(+$('dtDays').value) || 1), living = Math.round(T.LIFESTYLES[life] * days * 100) / 100, cost = Math.round((living + (k ? k.gp : 0)) * 100) / 100;
+        if ((+cur.gp || 0) < cost) return toast(`${days} day${days > 1 ? 's' : ''}${k ? ` making ${esc(k.name)}` : ''} at a ${life} lifestyle costs ${T.coins(cost)}. ${esc(c.name || 'This hero')} has ${T.coins(+cur.gp || 0)}.`);
+        cur.gp = Math.round((+cur.gp - cost) * 100) / 100; if (k) { const own = (c.inventory = c.inventory || []).find(it => it.name === k.name); if (own) own.qty = (+own.qty || 1) + 1; else c.inventory.push({ id: uid(), name: k.name, qty: 1 }); }
+        Object.assign(S.journal, { day: S.journal.day + days, hour: 8 }); jShown = S.journal.day;   // straight to the morning after: the lifestyle feeds you, so supplies are untouched
+        log(`🏠 <b>${esc(c.name || 'Hero')}</b> spends ${days} day${days > 1 ? 's' : ''} ${k ? `making ${esc(k.name)} (${T.coins(k.gp)} of materials; needs ${esc(k.needs)})` : 'of downtime'} at a ${life} lifestyle (${T.coins(living)}). It is now day ${S.journal.day}. ${T.coins(cur.gp)} left.`); break;
+      }
       case 'itemSell': {
         const it = c.inventory.find(it => it.id == id), gp = T.sellFor(it.name); (c.currency = c.currency || {}).gp = Math.round(((+c.currency.gp || 0) + gp) * 100) / 100;
         if (+it.qty > 1) it.qty = +it.qty - 1; else c.inventory = c.inventory.filter(x => x !== it);
@@ -1905,6 +1919,7 @@
     const t = ev.target;
     if (t.id === 'notes') { C().notes = t.value; save(); }
     else if (t.id === 'jDay') { jShown = +t.value; render(); }
+    else if (t.id === 'dtLife') C().lifestyle = t.value;
     else if (t.id === 'jQ') { jF.q = t.value; render(); }
     else if (t.id === 'supFood' || t.id === 'supWater') { (S.supplies = S.supplies || {})[t.id === 'supFood' ? 'food' : 'water'] = t.value === '' ? '' : Math.max(0, parseInt(t.value, 10) || 0); render(); }
     else if (t.id === 'jTitle') { (S.journal.days[jShown] = S.journal.days[jShown] || {}).title = t.value.trim(); render(); }
