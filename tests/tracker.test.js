@@ -196,6 +196,11 @@ assert.deepEqual([T.craft('Heavy Crossbow').days, T.craft('plate armor').gp, T.c
 assert.deepEqual([T.craft('Potion of Healing').days, T.craft('Potion of Healing').gp], [1, 25]); assert.equal(T.craft('Banana'), null);
 assert.deepEqual([T.craft('Spell Scroll (Cantrip)').gp, T.craft('Spell Scroll (Level 3)').days, T.craft('spell scroll (level 9)').gp], [15, 5, 50000]);
 
+// table search: by name first, then by a line inside; the table's own name, source and die are not "lines"
+{ const tb = { a: { name: 'Door', die: 'd20', list: ['Wooden', 'Iron-bound'] }, b: { name: 'Room', source: 'door book', rows: [[1, 2, 'A door of iron', { roll: 'x' }]] }, c: { name: 'Mood', parts: [['Grim'], ['and quiet']] } };
+  assert.deepEqual(T.tableSearch(tb, 'door'), [{ id: 'a', name: 'Door', hit: '' }, { id: 'b', name: 'Room', hit: 'A door of iron' }]);
+  assert.deepEqual(T.tableSearch(tb, 'QUIET').map(x => x.id), ['c']); assert.deepEqual(T.tableSearch(tb, 'd20'), []); assert.deepEqual(T.tableSearch(tb, ' '), []); }
+
 console.log('hit dice ok');
 
 // Save files: a campaign backup round-trips; a hero export and an old dashboard sheet still read as heroes.

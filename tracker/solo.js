@@ -23,6 +23,7 @@
 
   let trapN = '';   // the trap picked on the Trap card
   let held = null, lootSet = { tier: '', n: 1 };   // held: treasure rolled and not yet taken ({ gp, items }); lootSet: the Treasure card's two boxes
+  let findQ = '';   // the table search box
   let camped = '';   // how the last night's camp went ('quiet' | 'disturbed'), until the Long Rest is taken or play moves on
   let s, last = null, enc = null, follow = {};   // follow: what the last Explore found that has a next step ({ npc, clue })
   function solo() {
@@ -165,6 +166,8 @@
         <div class="row gap wrap">${btn('dgn', '🏰 New dungeon', 'data-v="start"')}${btn('dgn', '🚪 Room', 'data-v="room"')}${btn('dgn', '➡️ Passage', 'data-v="passage"')}
           ${['door', 'stairs', 'secret_door', 'trap'].filter(k => has('tsat1.dgn.' + k) || has('generic.dgn.' + k)).map(k => btn('dgn', cap(k.replace('_', ' ')), `data-v="${k}"`)).join('')}
           ${btn('cave', 'Tunnel', 'data-v="tunnel"')}${btn('cave', 'Cavern', 'data-v="cavern"')}${btn('city', '🏙️ City street')}${btn('wild', '🌲 The land')}</div>
+        <div class="row gap"><input id="soloFind" type="search" placeholder="Search the tables" aria-label="Search the tables" value="${esc(findQ)}"></div>
+        ${findQ.trim() ? (found => `<div class="row gap wrap">${found.slice(0, 12).map(x => btn('table', esc(x.name), `data-v="${esc(x.id)}" title="${esc(x.hit)}"`)).join('') || '<span class="small muted">No table has that.</span>'}</div>${found.length > 12 ? `<p class="small muted">${found.length - 12} more. Type more to narrow it down.</p>` : ''}`)(window.Tracker.tableSearch(so.tables(), findQ)) : ''}
         <label>Any table <select id="soloTable"><option value="">Pick a table…</option>${tables.map(([id, t]) => `<option value="${esc(id)}">${esc(t.name || id)}</option>`).join('')}</select></label>
       </section>
       <section class="card"><h2>Threads</h2>
@@ -244,6 +247,7 @@
       case 'addThread': { const n = $('soloThread').value.trim(); if (!n) return $('soloThread').focus(); so.thread('quest', n, ''); break; }
       case 'selThread': selT = selT === v ? '' : v; return App().render();
       case 'story': so.story(v); break;
+      case 'table': so.logRoll(v, { kind: 'table', title: (so.table(v) || {}).name }); break;
       case 'loot': { const r = window.Tracker.loot(lootTier(), v, Object.values(E.ITEMS || {}), lootSet.n); held = { gp: r.gp, items: r.items.filter(n => !/of your choice$/.test(n)) };
         so.add('event', v === 'hoard' ? 'Treasure hoard' : `Treasure carried${lootSet.n > 1 ? ` by ${lootSet.n}` : ''}`, r.text); break; }
       case 'lootTake': App().give(held.gp, held.items); held = null; return App().render();
@@ -258,6 +262,7 @@
     const t = ev.target, so = s; if (!so) return;
     if (t.id === 'soloOracle') so.settings.oracle = t.value;
     else if (t.id === 'soloKw') so.settings.kwList = t.value;
+    else if (t.id === 'soloFind') { findQ = t.value; return App().render(); }
     else if (t.id === 'lootTier') { lootSet.tier = t.value; return; }
     else if (t.id === 'lootN') { lootSet.n = Math.max(1, parseInt(t.value, 10) || 1); return; }
     else if (t.id === 'soloPace') { so.settings.pace = t.value; keep(); return App().render(); }
