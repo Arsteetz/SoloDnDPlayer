@@ -558,6 +558,12 @@
       .filter(x => x.byName || x.hit).sort((a, b) => b.byName - a.byName || a.name.localeCompare(b.name)).map(({ id, name, hit }) => ({ id, name, hit: hit || '' }));
   }
 
+  // A table the player writes: a name and one result per line (repeat a line to make it more likely). null if either is missing.
+  function tableFromText(name, text) {
+    const n = String(name || '').trim(), list = String(text || '').split('\n').map(s => s.trim()).filter(Boolean);
+    return n && list.length ? { name: n, list } : null;
+  }
+
   // A save file: a whole campaign ({ campaign: 1, tracker, solo }), one hero ({ char, riders }), or an old dashboard sheet.
   const campaignFile = (tracker, solo) => ({ campaign: 1, saved: new Date().toISOString(), tracker, solo: solo || null });
   function readSave(d) {
@@ -566,7 +572,7 @@
     return ch && ch.stats ? { kind: 'hero', char: ch, riders: d.riders || null } : null;
   }
 
-  root.Tracker = { tableSearch, LIFESTYLES, SCROLLS, scrollName, craft, PRICES, priceOf, coins, buy, sellFor, journalFilter, eatDay, LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
+  root.Tracker = { tableFromText, tableSearch, LIFESTYLES, SCROLLS, scrollName, craft, PRICES, priceOf, coins, buy, sellFor, journalFilter, eatDay, LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
