@@ -686,6 +686,7 @@
     const info = J.days[jShown] || {}, list = J.entries.map((e, i) => [e, i]).filter(([e]) => e.day === jShown);
     $('tab-journal').innerHTML = `
       <section class="card"><div class="row"><h2>Journal</h2><button class="small" data-act="jNextDay">Start day ${J.day + 1}</button></div>
+        <div class="row gap"><span>🕰️ <b>${T.clockText(J)}</b></span><button class="small" data-act="jHour" title="An hour passes">+1 hour</button></div>
         <div class="grid2"><label>Day <select id="jDay">${ds.slice().reverse().map(d => `<option value="${d}"${d === jShown ? ' selected' : ''}>Day ${d}${(J.days[d] || {}).title ? ': ' + esc(J.days[d].title) : ''}${d === J.day ? ' (today)' : ''}</option>`).join('')}</select></label>
           <label>Title <input id="jTitle" value="${esc(info.title || '')}" placeholder="Give this day a title"></label></div></section>
       <section class="card"><ul class="log">${list.map(([e, i]) => `<li class="row"><span${e.kind === 'story' ? '' : ' class="muted"'}>${e.kind === 'story' ? esc(e.text).replace(/\n/g, '<br>') : e.text}</span><button class="ghost small" data-act="jDel" data-i="${i}" aria-label="Delete this line">✕</button></li>`).join('') || '<li class="muted small">Nothing on this day yet. Rolls land here as you play.</li>'}</ul>
@@ -1095,6 +1096,12 @@
     log('<b>Dawn.</b> Items that recharge at dawn are back.'); toast('Dawn: items recharged.');
   }
 
+  // The one campaign clock (the journal's day, plus an hour). hours: a number, or 'morning' for the next 8:00.
+  function pass(hours) {
+    const J = S.journal, was = J.day;
+    Object.assign(J, hours === 'morning' ? T.clockMorning(J) : T.clockAdd(J, hours));
+    if (J.day !== was) { jShown = J.day; log(`📅 <b>Day ${J.day} begins.</b>`); }
+  }
   function rest(kind) {
     const c = C();
     if (+c.hp < 1) return toast(`You need at least 1 HP to take a ${kind === 'long' ? 'Long' : 'Short'} Rest.`);
@@ -1111,6 +1118,9 @@
       Object.values(c.spellSlots || {}).forEach(s => { s.used = 0; if (s.extra) { s.max -= s.extra; s.extra = 0; } });   // slots made with Font of Magic vanish
     }
     const mins = kind === 'long' ? 480 : 60;
+    // the rest takes its time once: when the rest of the party then rests too, the clock has not moved since, so it stays
+    // shortcut: two rests of the same kind back to back count as one, add the hour in the Journal if you mean both
+    { const J = S.journal, at = () => `${kind}:${J.day}:${J.hour}`; if (J.restEnd !== at()) { pass(mins / 60); J.restEnd = at(); } }
     c.fxOn = []; if (c.concentrating && concMinutes(c) <= mins) endConcentration(c, 'its duration ran out');
     dropFx(f => (f.turns || 10) <= mins * 10);   // effects shorter than the rest end
     (c.inventory || []).forEach(it => { const rc = (itemDef(it) || {}).recharge;
@@ -1841,7 +1851,8 @@
         A.rollText = (A.rollText || '') + ` Legendary Resistance: it succeeds instead (${lrLeft(t)} left).`; log(`<b>${esc(t.name)}</b> uses Legendary Resistance.`); return renderAttack(); }
       case 'clearLog': S.log = []; break;
       case 'notesToJournal': { const t = String(c.notes || '').trim(); if (!t) return; jAdd('story', t); c.notes = ''; toast(`Added to the journal, day ${S.journal.day}.`); break; }
-      case 'jNextDay': S.journal.day += 1; jShown = S.journal.day; log(`📅 <b>Day ${S.journal.day} begins.</b>`); break;
+      case 'jNextDay': pass('morning'); break;
+      case 'jHour': pass(1); break;
       case 'jAddStory': { const t = ($('jStory').value || '').trim(); if (!t) return; S.journal.entries.push({ t: Date.now(), day: jShown, kind: 'story', text: t }); break; }
       case 'jDel': S.journal.entries.splice(+b.dataset.i, 1); break;
       case 'jExport': return jExport(!!b.dataset.all);
@@ -1888,6 +1899,6 @@
     if (FA && FA.ec && !FA.paid) FA.ec.x.econ = FA.ec.was;
     A = null; FA = null; R = null; Q = null; $('dlgBody').innerHTML = ''; render(); });
 
-  window.TrackerApp = { state: () => S, render, toast, log, skillCheck, trapSpring, hazard, HAZARDS, hero: () => C() };   // log(html): the Play page's rolls and the journal
+  window.TrackerApp = { state: () => S, render, toast, log, pass, skillCheck, trapSpring, hazard, HAZARDS, hero: () => C() };   // log(html): the Play page's rolls and the journal
   render();
 })();

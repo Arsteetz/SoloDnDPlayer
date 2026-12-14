@@ -162,6 +162,11 @@ assert.deepEqual(T.hitDice([{ className: 'Fighter', level: 2 }, { className: 'Wi
 assert.equal(T.influenceDC(''), 15); assert.equal(T.influenceDC(8), 15); assert.equal(T.influenceDC(18), 18);
 assert.ok(/^Willing/.test(T.willingness('Yes'))); assert.ok(/^Hesitant/.test(T.willingness('Maybe'))); assert.ok(/^Unwilling/.test(T.willingness('No')));
 
+// the campaign clock: hours roll over midnight; "morning" is the next 8:00
+assert.deepEqual(T.clockAdd({ day: 1 }, 1), { day: 1, hour: 9 }); assert.deepEqual(T.clockAdd({ day: 1, hour: 20 }, 8), { day: 2, hour: 4 });
+assert.deepEqual(T.clockMorning({ day: 2, hour: 4 }), { day: 2, hour: 8 }); assert.deepEqual(T.clockMorning({ day: 2, hour: 20 }), { day: 3, hour: 8 });
+assert.equal(T.clockText({ day: 3, hour: 14 }), 'Day 3, 14:00 (afternoon)'); assert.equal(T.dayPart(23), 'night');
+
 console.log('hit dice ok');
 
 // Save files: a campaign backup round-trips; a hero export and an old dashboard sheet still read as heroes.

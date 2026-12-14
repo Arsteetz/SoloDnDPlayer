@@ -475,6 +475,12 @@
   const influenceDC = int => Math.max(15, parseInt(int, 10) || 0);
   const willingness = answer => /yes/i.test(answer) ? 'Willing: it does as you ask, no check.' : /no/i.test(answer) ? 'Unwilling: it will not, whatever you roll.' : 'Hesitant: make an Influence check.';
 
+  // The campaign clock: a day and an hour of that day (8 when a save has none yet). Hours may run past midnight.
+  const clockAdd = (c, hours) => { const t = (c.hour ?? 8) + hours; return { day: c.day + Math.floor(t / 24), hour: ((t % 24) + 24) % 24 }; };
+  const clockMorning = c => ({ day: (c.hour ?? 8) < 6 ? c.day : c.day + 1, hour: 8 });   // the next 8 in the morning
+  const dayPart = h => (h < 6 || h >= 22 ? 'night' : h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening');
+  const clockText = c => `Day ${c.day}, ${String(c.hour ?? 8).padStart(2, '0')}:00 (${dayPart(c.hour ?? 8)})`;
+
   // A save file: a whole campaign ({ campaign: 1, tracker, solo }), one hero ({ char, riders }), or an old dashboard sheet.
   const campaignFile = (tracker, solo) => ({ campaign: 1, saved: new Date().toISOString(), tracker, solo: solo || null });
   function readSave(d) {
@@ -483,7 +489,7 @@
     return ch && ch.stats ? { kind: 'hero', char: ch, riders: d.riders || null } : null;
   }
 
-  root.Tracker = { influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
+  root.Tracker = { clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
