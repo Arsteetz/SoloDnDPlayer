@@ -45,17 +45,42 @@
     const el = $('toast'); el.innerHTML = html; el.hidden = false; el.onclick = () => { el.hidden = true; };   // tap to dismiss: it covers the page for 6 s
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 6000);
   }
-  // A d20 test: auto rolls it, manual says what to roll. why: where Advantage comes from (a feature or an item), if anywhere.
-  // kind and o go to the engine (Halfling Luck, Reliable Talent...): kind 'check'|'save'|'initiative', o { ability, skill, proficient }.
+  // A d20 Test (check, save, Initiative) opens the roll dialog: an optional DC, Normal/Advantage/Disadvantage and an extra modifier.
+  // why: Advantage from features or items. The hero's conditions and Exhaustion come from the rules engine's d20Modifiers.
+  // kind and o go to the engine (Halfling Luck, Reliable Talent...): kind 'check'|'save'|'initiative', o { ability, skill, proficient, against }.
+  let R = null;   // the roll dialog: { label, bonus, why, kind, o, cond, adv, dc, extra, res }
+  const advSeg = cur => `<div class="seg" role="group" aria-label="Advantage">${['dis', 'normal', 'adv'].map(v => `<button data-act="adv" data-v="${v}" aria-pressed="${cur === v}">${{ dis: 'Disadvantage', normal: 'Normal', adv: 'Advantage' }[v]}</button>`).join('')}</div>`;
+  const extraIn = v => `<label>Extra modifier <input id="rollExtra" placeholder="+2, -1, 1d4" value="${esc(v || '')}"></label>`;
+  const extraFx = v => (v = String(v || '').replace(/\s/g, '')) ? [{ dice: v, src: 'extra' }] : [];
+  const heroLooks = c => Object.assign(looks(c, P(c).senses), { exhaustion: +c.exhaustion || 0 });
   function d20Test(label, bonus, why = [], kind, o = {}) {
-    const adv = why.length ? ` <span class="muted">Advantage: ${esc(why.join(', '))}</span>` : '';
-    if (auto()) {
-      const r0 = T.rollD20(bonus, why.length ? 'adv' : 'normal'), c = C(), r = kind ? HS.onD20(c, P(c), env(), kind, r0, o) : Object.assign({ note: '' }, r0);
-      const fx = fxDice(kind === 'save' || kind === 'check' ? P(c).d20Dice(kind) : []);   // Bless, Guidance, Bane
-      const msg = `<b>${esc(label)}</b>: ${r.total + fx.total} <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(bonus)}${fx.text ? ', ' + esc(fx.text) : ''})</span>${adv}${noteHtml([r.note])}`;
-      log(msg); toast(msg);
-    } else toast(`<b>${esc(label)}</b>: roll <b>${why.length ? '2d20, keep higher,' : 'd20'} ${T.sign(bonus)}</b>${fxHint(kind === 'save' || kind === 'check' ? P(C()).d20Dice(kind) : [])}${adv}`);
-    render();
+    const cond = E.rules.d20Modifiers(kind || 'check', heroLooks(C()), o), a = why.length || cond.adv.length;
+    R = { label, bonus, why, kind, o, cond, adv: a && !cond.dis.length ? 'adv' : cond.dis.length && !a ? 'dis' : 'normal', dc: '', extra: '', res: null };
+    renderRoll(); if (!$('dlg').open) $('dlg').showModal();
+  }
+  function renderRoll() {
+    const cm = R.cond, b = R.bonus - cm.penalty, dc = parseInt(R.dc, 10), fx = (R.kind === 'save' || R.kind === 'check' ? P(C()).d20Dice(R.kind) : []).concat(extraFx(R.extra));
+    const why = [R.why.length && `Advantage from ${R.why.join(', ')}`, cm.adv.length && `Advantage: ${cm.adv.join(', ')}`, cm.dis.length && `Disadvantage: ${cm.dis.join(', ')}`, cm.penalty && `-${cm.penalty} from Exhaustion`].filter(Boolean);
+    let h = `<h2>${esc(R.label)}</h2>${cm.autoFail ? `<p class="instr">${esc(cm.autoFail)}.</p>` : ''}
+      <label>DC <input id="rollDc" type="number" inputmode="numeric" min="1" max="40" placeholder="optional" value="${esc(R.dc)}"></label>
+      <div class="chips">${[5, 10, 15, 20, 25, 30].map(n => `<button class="chip ${dc === n ? 'on' : ''}" data-act="rollDc" data-v="${n}">${n}</button>`).join('')}</div>
+      ${advSeg(R.adv)}${extraIn(R.extra)}`;
+    if (why.length) h += `<p class="small muted">${esc(why.join('. '))}</p>`;
+    if (R.res) h += `<p class="result">${R.res}</p>`;
+    h += auto() ? `<button class="primary wide" data-act="rollGo">${R.res ? 'Roll again' : 'Roll'} (d20 ${T.sign(b)})</button>`
+      : `<p class="instr">Roll <b>${R.adv === 'normal' ? 'd20' : '2d20, keep ' + (R.adv === 'adv' ? 'higher' : 'lower')} ${T.sign(b)}</b>${fxHint(fx)}${dc ? ` against DC ${dc}` : ''}</p>`;
+    $('dlgBody').innerHTML = h;
+  }
+  function rollGo() {
+    const c = C(), cm = R.cond, b = R.bonus - cm.penalty, dc = parseInt(R.dc, 10), vs = dc ? ` vs DC ${dc}` : '';
+    if (cm.autoFail) R.res = `<b>${esc(R.label)}</b>${vs}: <b class="miss">fails</b> <span class="muted">(${esc(cm.autoFail)})</span>`;
+    else {   // Bless and the extra modifier go in before the engine's features see the total (Tactical Mind, Dark One's Own Luck compare it to the DC)
+      const r0 = T.rollD20(b, R.adv), fx = fxDice((R.kind === 'save' || R.kind === 'check' ? P(c).d20Dice(R.kind) : []).concat(extraFx(R.extra))); r0.total += fx.total;
+      const r = R.kind ? HS.onD20(c, P(c), env(), R.kind, r0, dc ? Object.assign({ dc }, R.o) : R.o) : Object.assign({ note: '' }, r0);
+      const ok = dc ? r.total >= dc : null, mode = { adv: ', Advantage', dis: ', Disadvantage', normal: '' }[R.adv];
+      R.res = `<b>${esc(R.label)}</b>${vs}: ${r.total}${ok === null ? '' : ok ? ' <b class="hit">success</b>' : ' <b class="miss">failure</b>'} <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(b)}${fx.text ? ', ' + esc(fx.text) : ''}${mode})</span>${noteHtml([r.note])}`;
+    }
+    log(R.res); renderRoll(); render();
   }
 
   // ---------- what features and items change ----------
@@ -601,11 +626,11 @@
   }
   // Conditions on both sides (Prone, Poisoned, Restrained, Blinded, Invisible, Paralyzed...): the rules engine's attack modifiers.
   const looks = (x, senses) => ({ name: x.name, conditions: x.conditions || {}, senses: [].concat(x.senses || [], senses || []).join(', ') });
-  const condMods = (att, tgt, ranged) => E.rules.d20Modifiers('attack', att, { target: tgt, ranged, within5: !ranged });
+  const condMods = (att, tgt, ranged, o = {}) => E.rules.d20Modifiers('attack', att, Object.assign({ target: tgt, ranged, within5: !ranged }, o));
   const rangedNow = () => (A.sp ? !!(A.def && A.def.attack && A.def.attack !== 'melee') : T.weaponKind(A.w) === 'ranged');
   // The hero's attack on the target now: its features' Advantage (A.why) with the conditions; a hit within 5 ft of a Paralyzed foe is a crit.
   function heroCond() {
-    const c = C(), t = targetNow(), m = A.cond = condMods(looks(c, P(c).senses), t ? looks(t, (monOf(t) || {}).senses) : null, rangedNow()), adv = A.why.length || m.adv.length;
+    const c = C(), t = targetNow(), m = A.cond = condMods(heroLooks(c), t ? looks(t, (monOf(t) || {}).senses) : null, rangedNow(), { cover: A.cover, longRange: A.longRange }), adv = A.why.length || m.adv.length;
     A.adv = adv && !m.dis.length ? 'adv' : m.dis.length && !adv ? 'dis' : 'normal';
   }
   // A granted spell's free casts left (row.free {res, used, cost, share}): the feature's or feat's uses it spends (cost each), else once per
@@ -691,12 +716,13 @@
         ${auto() && n.m ? '<button class="primary wide" data-act="saveRoll">Roll its save</button>' : ''}
         <div class="row gap"><button class="primary" data-act="atkSet" data-v="fail">It failed</button><button class="danger" data-act="atkSet" data-v="saved">It saved</button></div>`;
     } else if (!A.outcome) {
-      h += `<div class="seg" role="group" aria-label="Advantage">${['dis', 'normal', 'adv'].map(v => `<button data-act="adv" data-v="${v}" aria-pressed="${A.adv === v}">${{ dis: 'Disadvantage', normal: 'Normal', adv: 'Advantage' }[v]}</button>`).join('')}</div>`;
-      const cm = A.cond || {}, py = target && T.foeParry(monOf(target)), cw = [A.why.length && `Advantage from ${A.why.join(', ')}`, (cm.adv || []).length && `Advantage: ${cm.adv.join(', ')}`, (cm.dis || []).length && `Disadvantage: ${cm.dis.join(', ')}`,
+      h += advSeg(A.adv) + `<div class="row gap"><label>Cover <select id="atkCover">${[['', 'None'], ['half', 'Half (+2 AC)'], ['three-quarters', 'Three-quarters (+5 AC)'], ['total', 'Total']].map(([v, l]) => `<option value="${v}" ${(A.cover || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`
+        + `${rangedNow() ? `<label class="small"><input type="checkbox" id="atkLong" ${A.longRange ? 'checked' : ''}> Long range</label>` : ''}</div>${extraIn(A.extra)}`;
+      const cm = A.cond || {}, ab = n.bonus - (cm.penalty || 0), py = target && T.foeParry(monOf(target)), cw = [A.why.length && `Advantage from ${A.why.join(', ')}`, (cm.adv || []).length && `Advantage: ${cm.adv.join(', ')}`, (cm.dis || []).length && `Disadvantage: ${cm.dis.join(', ')}`, cm.coverAC && `${cm.cover[0].toUpperCase() + cm.cover.slice(1)} cover: +${cm.coverAC} to its AC`, cm.penalty - (cm.coverAC || 0) && `-${cm.penalty - (cm.coverAC || 0)} from Exhaustion`, cm.autoFail,
         cm.autoCrit && 'A hit is a Critical Hit (within 5 ft)', !auto() && py && !(py.melee && rangedNow()) && `${target.name} can use ${py.name} as a Reaction: +${py.n} AC against a hit`].filter(Boolean);
       if (cw.length) h += `<p class="small muted">${esc(cw.join('. '))}</p>`;
-      h += auto() ? `<button class="primary wide" data-act="atkRoll">Roll attack (d20 ${T.sign(n.bonus)})</button>`
-        : `<p class="instr">Roll <b>${A.adv === 'normal' ? 'd20' : '2d20, keep ' + (A.adv === 'adv' ? 'higher' : 'lower')} ${T.sign(n.bonus)}</b>${fxHint(P(c).d20Dice('attack'))}${target ? ` vs AC ${esc(target.ac)}` : ''}</p>
+      h += auto() ? `<button class="primary wide" data-act="atkRoll" ${cm.autoFail ? 'disabled' : ''}>Roll attack (d20 ${T.sign(ab)})</button>`
+        : `<p class="instr">Roll <b>${A.adv === 'normal' ? 'd20' : '2d20, keep ' + (A.adv === 'adv' ? 'higher' : 'lower')} ${T.sign(ab)}</b>${fxHint(P(c).d20Dice('attack').concat(extraFx(A.extra)))}${target ? ` vs AC ${esc(target.ac)}` : ''}</p>
            <div class="row gap"><button class="danger" data-act="atkSet" data-v="miss">Miss</button><button class="primary" data-act="atkSet" data-v="hit">Hit</button><button data-act="atkSet" data-v="crit">Crit (nat ${n.crit < 20 ? n.crit + '-' : ''}20)</button></div>`;
       if (n.why && n.why.length) h += `<p class="small muted">Counted in: ${esc(n.why.join(', '))}</p>`;
     } else {
@@ -1404,11 +1430,13 @@
         log(`<b>${esc(n.name)}</b> on ${esc(targetNow().name)}: ${A.rollText} ${A.outcome === 'saved' ? 'saved' : 'failed'}`);
         return renderAttack();
       }
-      case 'adv': A.adv = b.dataset.v; return renderAttack();
+      case 'adv': if (R) { R.adv = b.dataset.v; return renderRoll(); } A.adv = b.dataset.v; return renderAttack();
+      case 'rollDc': R.dc = R.dc == b.dataset.v ? '' : b.dataset.v; return renderRoll();
+      case 'rollGo': return rollGo();
       case 'atkRoll': {
-        pay(); const n = atkNow(), bonus = n.bonus, r0 = T.rollD20(bonus, A.adv), t = targetNow();
+        pay(); const n = atkNow(), bonus = n.bonus - ((A.cond || {}).penalty || 0), r0 = T.rollD20(bonus, A.adv), t = targetNow();   // penalty: Exhaustion and cover
         const r = t ? HS.onD20(c, P(c), env(), 'attack', r0, { dc: +t.ac, spell: !!A.sp }) : Object.assign({ note: '' }, r0);   // Peerless Aim, Lucky...
-        const fx = fxDice(P(c).d20Dice('attack')); r.total += fx.total;   // Bless
+        const fx = fxDice(P(c).d20Dice('attack').concat(extraFx(A.extra))); r.total += fx.total;   // Bless, the extra modifier
         A.nat = r.nat; A.outcome = r.forceHit && r.nat < n.crit ? 'hit' : T.attackOutcome(r.nat, r.total, t ? t.ac : null, n.crit);
         A.rollText = `Attack <b>${r.total}</b> <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(bonus)}${fx.text ? ', ' + esc(fx.text) : ''})</span>${noteHtml([r.note])}`;
         // its Parry or Shield reaction, once a round, when that turns this hit into a miss; then a hit within 5 ft of a Paralyzed foe is a crit
@@ -1561,6 +1589,9 @@
     else if (t.dataset && t.dataset.act === 'foeNotes') { const e = S.enemies.find(x => x.id == t.dataset.id); if (e) { e.notes = t.value; save(); } }
     else if (t.dataset && t.dataset.pool) { const x = C().trackers.find(y => y.id == t.dataset.pool); if (x) { x.used = +x.max - Math.max(0, Math.min(+x.max, parseInt(t.value, 10) || 0)); render(); } }
     else if (t.id === 'atkTarget') { A.targetId = t.value; if (A.cond) heroCond(); renderAttack(); }
+    else if (t.id === 'atkCover' || t.id === 'atkLong') { A[t.id === 'atkCover' ? 'cover' : 'longRange'] = t.id === 'atkCover' ? t.value : t.checked; heroCond(); renderAttack(); }
+    else if (t.id === 'rollExtra' && A) A.extra = t.value;   // stored, not re-rendered: a re-render here would eat the tap on Roll
+    else if ((t.id === 'rollDc' || t.id === 'rollExtra') && R) { R[t.id === 'rollDc' ? 'dc' : 'extra'] = t.value; if (!auto()) renderRoll(); }
     else if (t.id === 'foeTo' && FA) { FA.to = [+t.value]; foeMode(); renderFoe(); }
     else if (t.dataset && t.dataset.act === 'initIn' && S.combat) { const x = byKey(t.dataset.k); if (!x) return; x.init = t.value === '' ? null : parseInt(t.value, 10) || 0;
       if (S.combat.fresh || !byKey(S.combat.cur)) { const f = fighters().find(y => y.init != null && (y.hero || +y.o.hp > 0)); if (f) { S.combat.cur = f.k; if (f.hero) S.active = +f.k.slice(1); } }   // no one has acted: the highest goes first
@@ -1580,7 +1611,7 @@
   $('dlg').addEventListener('close', () => {
     if (A && A.ec && !(A.paid || A.outcome || A.dmgDone)) A.ec.x.econ = A.ec.was;   // closed before anything was rolled: nothing spent
     if (FA && FA.ec && !FA.paid) FA.ec.x.econ = FA.ec.was;
-    A = null; FA = null; $('dlgBody').innerHTML = ''; render(); });
+    A = null; FA = null; R = null; $('dlgBody').innerHTML = ''; render(); });
 
   window.TrackerApp = { state: () => S, render, toast, log };   // log(html): the Play page's rolls and the journal
   render();
