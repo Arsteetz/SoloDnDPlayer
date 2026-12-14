@@ -21,7 +21,7 @@
     remove(id) { delete reg()[id]; }
   });
 
-  let s, last = null, enc = null;
+  let s, last = null, enc = null, follow = {};   // follow: what the last Explore found that has a next step ({ npc, clue })
   function solo() {
     if (s) return s;
     let state = null; try { state = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* fresh */ }
@@ -61,6 +61,7 @@
         <input id="soloQ" placeholder="Ask a yes/no question…" aria-label="Question">
         <div class="chips">${so.LIKELIHOOD ? E.solo.likeLabels(cur).map(([k, l]) => `<button class="chip" data-solo="ask" data-v="${k}">${esc(l)}</button>`).join('') : ''}</div>
         ${last ? `<p class="solo-last"><b>${esc(last.title)}</b><br>${esc(last.text).replace(/\n/g, '<br>')}${last.data && last.data.dice ? `<br><span class="small muted">${esc(last.data.dice)}</span>` : ''}</p>` : ''}
+        ${enc && enc.monsters.length || follow.npc || follow.clue ? `<div class="row gap wrap">${enc && enc.monsters.length ? btn('intro', '👁️ How it opens') : ''}${follow.npc ? btn('npcReact', `🧑 ${esc(follow.npc.name || 'NPC')}: reaction`) : ''}${follow.clue ? btn('clueKeep', '🔎 Keep the clue') : ''}</div>` : ''}
         ${enc && enc.monsters.length ? `<button class="wide" data-solo="addEnc">Add to enemies: ${esc(enc.monsters.map(m => `${m.count > 1 ? m.count + '× ' : ''}${m.name}`).join(', '))}</button>` : ''}
         <div class="row gap wrap">${btn('kw', '🗝️ Keywords')}${btn('notice', '👀 Anything here?')}${btn('scene', '🎬 New scene')}</div>
         <label>Oracle <select id="soloOracle">${orcs.map(([k, o]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label>
@@ -90,6 +91,17 @@
       </section>`;
   }
 
+  // How an encounter opens (the app's own small tables): who has noticed whom, how far apart, and the first impression.
+  // It never starts combat: you decide what happens next.
+  const pick = xs => xs[Math.floor(Math.random() * xs.length)], d6 = () => 1 + Math.floor(Math.random() * 6);
+  function intro(so, wild = so.state.world.env === 'wilderness') {
+    const feet = (d6() + d6()) * (wild ? 20 : 5);
+    const aware = pick(['They have not noticed you: you could hide, sneak past or strike first (they would be Surprised).', 'You notice each other at the same moment.', 'You notice each other at the same moment.',
+      'They noticed you first: if it comes to a fight, you are Surprised.', 'Neither side has noticed the other yet: a Stealth check against their Passive Perception keeps it that way.']);
+    const mood = pick(['Hostile', 'Hostile', 'Hostile', 'Wary: they watch what you do', 'Wary: they watch what you do', 'Indifferent: busy with something else']);
+    so.add('event', 'Encounter opens', `About ${feet} ft away. ${aware} First impression: ${mood}.`);
+  }
+
   // Adds the built encounter's SRD monsters to the Play page's enemy cards.
   function addEncounter() {
     const S = App().state(), M = E.MONSTERS || {}; let n = 0;
@@ -108,7 +120,12 @@
       case 'encRoll': so.encounterRoll(); break;
       case 'enc': enc = so.buildEncounter(v, { env: so.state.world.env === 'wilderness' ? so.state.world.terrain : so.state.world.env }); so.add('event', 'Encounter', enc.text, { encounter: enc }); break;
       case 'addEnc': addEncounter(); break;
-      case 'explore': so.explore(so.state.world.area || 'room'); break;
+      case 'explore': { const r = so.explore(so.state.world.area || 'room'), hit = t => r.results.find(x => x && x.type === t), clue = r.found.find(f => /^🔎/.test(f));
+        const e = hit('encounter'); follow = { npc: (hit('npc') || {}).npc, clue: clue && clue.replace(/^🔎 Clue: /, '') };
+        if (e && e.encounter.monsters.length) { enc = e.encounter; intro(so, /^wild/.test(so.state.world.area || 'room')); } break; }
+      case 'intro': intro(so); break;
+      case 'npcReact': so.npcReaction({ name: (follow.npc || {}).name }); break;
+      case 'clueKeep': so.thread('clue', follow.clue.split(/[.:]/)[0].slice(0, 60), follow.clue, {}); delete follow.clue; App().toast('Clue kept under Threads.'); break;
       case 'npc': so.npc(); break;
       case 'quest': so.quest(); break;
       case 'villain': so.villain(); break;
@@ -148,5 +165,5 @@
     // the player's ruling: set its intention by hand (tag), or it does not flee or surrender after all (stay)
     set: kept((so, id, tag) => { const m = so.mind(id); if (m) Object.assign(m, { tag, text: 'Set by you.' }); }), stay: kept((so, id) => { const m = so.mind(id); if (m) { m.fled = false; m.surrendered = false; } }) };
 
-  window.SoloUI = { render, solo, quick, minds, reload: () => { s = null; last = null; enc = null; } };   // reload: after Undo, read the stored state again
+  window.SoloUI = { render, solo, quick, minds, reload: () => { s = null; last = null; enc = null; follow = {}; } };   // reload: after Undo, read the stored state again
 })();
