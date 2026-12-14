@@ -191,3 +191,14 @@ console.log('hit dice ok');
   delete ch.conditions.frightened; T.condTick(ch, () => true); assert.ok(!ch.condFx.some(x => x.k === 'frightened'), 'turned off by hand: the entry goes');
   assert.ok(a.id);
 }
+
+// A monster's leaning in words: no attack, target or move is named, because the app knows no distances.
+{
+  assert.equal(T.leaning({ action: 'attack' }, false), 'It attacks.');
+  assert.ok(/hangs back/.test(T.leaning({ action: 'attack' }, true)));
+  assert.ok(/hangs back/.test(T.leaning({ action: 'attack', why: 'backs off and fires' }, false)));
+  assert.ok(/all out/.test(T.leaning({ action: 'attack', why: 'its most powerful attack' }, false)));
+  assert.ok(/goes for Bo if it can reach/.test(T.leaning({ action: 'attack', why: 'strikes the weakest' }, false, 'Bo')));
+  assert.ok(/wants to flee/.test(T.leaning({ action: 'flee' }))); assert.ok(/Defensive/.test(T.leaning({ action: 'dodge' })));
+  assert.ok(/alive/.test(T.leaning({ action: 'attack', nonlethal: true }, false)));
+}

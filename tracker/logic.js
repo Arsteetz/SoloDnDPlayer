@@ -398,6 +398,22 @@
     'A stranger drags you to safety. You owe them a favour, and they know it.', 'You are left for dead. You wake at dawn with a scar and 1 level of Exhaustion.',
     'Your enemies take one item you value and leave you alive as a warning.', 'You wake somewhere you do not know. A day has passed, and whatever you were chasing is a day ahead.'];
 
+  // What a monster leans toward this turn, in words: plan from the Solo engine's monsterTurn. The app knows no distances, so it names no
+  // attack, target or move: the player picks what fits the table. ranged: the engine's pick was a ranged attack. weakest: the name of the hero worst hurt.
+  function leaning(plan, ranged, weakest) {
+    const w = plan.why || '';
+    if (plan.action === 'flee') return 'It wants to flee.';
+    if (plan.action === 'surrender') return 'It wants to surrender.';
+    if (plan.action === 'dodge') return 'Defensive this turn: it Dodges or backs off rather than attack.';
+    if (plan.action === 'hold') return plan.stalk ? 'It keeps its distance and watches for weakness: no attack this turn unless you force one.' : 'It holds back this turn.';
+    if (plan.action === 'help') return 'It sets up an ally (a shove or the Help action) rather than attack, if an ally is close enough.';
+    const how = /hit and run/.test(w) ? 'Hit and run: it strikes, then tries to get clear.'
+      : ranged || /back|distance|cover|fires/.test(w) ? 'It hangs back: it would rather shoot than close, if it has the room and a ranged attack.'
+      : /powerful|all-out|enraged|fearless/.test(w) ? 'It presses the attack, all out: its strongest option from where it stands.'
+      : /secondary/.test(w) ? 'It attacks, but holds its best in reserve.' : 'It attacks.';
+    return how + (/weakest/.test(w) && weakest ? ` It goes for ${weakest} if it can reach them.` : '') + (plan.nonlethal ? ' It wants you alive: it knocks out rather than kills.' : '');
+  }
+
   // A save file: a whole campaign ({ campaign: 1, tracker, solo }), one hero ({ char, riders }), or an old dashboard sheet.
   const campaignFile = (tracker, solo) => ({ campaign: 1, saved: new Date().toISOString(), tracker, solo: solo || null });
   function readSave(d) {
@@ -410,6 +426,6 @@
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
-    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, diceRoll, reroll, condAdd, condDrop, condTick, DEFEAT,
+    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, leaning, diceRoll, reroll, condAdd, condDrop, condTick, DEFEAT,
     freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs };
 })(typeof window !== 'undefined' ? window : globalThis);
