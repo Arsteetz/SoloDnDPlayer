@@ -727,7 +727,7 @@
   const rangedNow = () => (A.sp ? !!(A.def && A.def.attack && A.def.attack !== 'melee') : T.weaponKind(A.w) === 'ranged');
   // The hero's attack on the target now: its features' Advantage (A.why) with the conditions; a hit within 5 ft of a Paralyzed foe is a crit.
   function heroCond() {
-    const c = C(), t = targetNow(), m = A.cond = condMods(heroLooks(c), t ? looks(t, (monOf(t) || {}).senses) : null, rangedNow(), { cover: A.cover, longRange: A.longRange }), adv = A.why.length || m.adv.length;
+    const c = C(), t = targetNow(), m = A.cond = condMods(heroLooks(c), t ? looks(t, (monOf(t) || {}).senses) : null, rangedNow(), { cover: A.cover, longRange: A.longRange, hostileNearby: A.near, dis: A.sight === 'blind' && "can't see the target", adv: A.sight === 'unseen' && "the target can't see you" }), adv = A.why.length || m.adv.length;
     A.adv = adv && !m.dis.length ? 'adv' : m.dis.length && !adv ? 'dis' : 'normal';
   }
   // A granted spell's free casts left (row.free {res, used, cost, share}): the feature's or feat's uses it spends (cost each), else once per
@@ -814,7 +814,8 @@
         <div class="row gap"><button class="primary" data-act="atkSet" data-v="fail">It failed</button><button class="danger" data-act="atkSet" data-v="saved">It saved</button></div>`;
     } else if (!A.outcome) {
       h += advSeg(A.adv) + `<div class="row gap"><label>Cover <select id="atkCover">${[['', 'None'], ['half', 'Half (+2 AC)'], ['three-quarters', 'Three-quarters (+5 AC)'], ['total', 'Total']].map(([v, l]) => `<option value="${v}" ${(A.cover || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`
-        + `${rangedNow() ? `<label class="small"><input type="checkbox" id="atkLong" ${A.longRange ? 'checked' : ''}> Long range</label>` : ''}</div>${extraIn(A.extra)}`;
+        + `${rangedNow() ? `<label class="small"><input type="checkbox" id="atkLong" ${A.longRange ? 'checked' : ''}> Long range</label><label class="small"><input type="checkbox" id="atkNear" ${A.near ? 'checked' : ''}> Enemy within 5 ft</label>` : ''}</div>`
+        + `<label>Sight <select id="atkSight">${[['', 'You see each other'], ['blind', 'You can\'t see the target'], ['unseen', 'The target can\'t see you']].map(([v, l]) => `<option value="${v}" ${(A.sight || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>${extraIn(A.extra)}`;
       const cm = A.cond || {}, ab = n.bonus - (cm.penalty || 0), py = target && T.foeParry(monOf(target)), cw = [A.why.length && `Advantage from ${A.why.join(', ')}`, (cm.adv || []).length && `Advantage: ${cm.adv.join(', ')}`, (cm.dis || []).length && `Disadvantage: ${cm.dis.join(', ')}`, cm.coverAC && `${cm.cover[0].toUpperCase() + cm.cover.slice(1)} cover: +${cm.coverAC} to its AC`, cm.penalty - (cm.coverAC || 0) && `-${cm.penalty - (cm.coverAC || 0)} from Exhaustion`, cm.autoFail,
         cm.autoCrit && 'A hit is a Critical Hit (within 5 ft)', !auto() && py && !(py.melee && rangedNow()) && `${target.name} can use ${py.name} as a Reaction: +${py.n} AC against a hit`].filter(Boolean);
       if (cw.length) h += `<p class="small muted">${esc(cw.join('. '))}</p>`;
@@ -1289,7 +1290,7 @@
     if (!S.combat) return ''; const t = turnOf(x), k = keyOf(x), sp = T.NO_MOVE.some(c => (x.conditions || {})[c]) ? 0 : speedOf(x) * (1 + (+t.dash || 0));
     const chip = (kind, label, used, max) => `<button class="chip ${used < max ? 'on' : ''}" data-act="econ" data-k="${k}" data-t="${kind}" aria-pressed="${used < max}" title="Tap to mark it used or free it">${label}${max > 1 ? ` ${max - used}/${max}` : ''}</button>`;
     return `<div class="turnbar"><div class="chips">${chip('action', 'Action', +t.action || 0, 1 + (+t.extra || 0))}${chip('bonus', 'Bonus', +t.bonus || 0, 1)}${chip('reaction', 'Reaction', +t.reaction || 0, 1)}</div>
-      <div class="row gap small" style="margin:4px 0 0">${myTurn(x) ? `<label>Moved <input type="number" inputmode="numeric" step="5" min="0" class="narrow" value="${+t.moved || 0}" data-act="moveIn" data-k="${k}" aria-label="${esc(x.name || 'Hero')} feet moved"> of ${sp} ft</label><button class="small ghost" data-act="dash" data-k="${k}">Dash</button>` : S.roster.some(h => h.char === x) ? '<span class="muted">Not your turn: an attack or spell now uses your Reaction (an Opportunity Attack or a readied action).</span>' : ''}
+      <div class="row gap small" style="margin:4px 0 0">${myTurn(x) ? `${S.showMove ? `<label>Moved <input type="number" inputmode="numeric" step="5" min="0" class="narrow" value="${+t.moved || 0}" data-act="moveIn" data-k="${k}" aria-label="${esc(x.name || 'Hero')} feet moved"> of ${sp} ft</label>` : `<span class="muted">Speed ${sp} ft</span>`}<button class="small ghost" data-act="dash" data-k="${k}">Dash</button><button class="small ghost" data-act="showMove" aria-pressed="${!!S.showMove}" title="Count the feet moved each turn on the phone, or leave movement to the paper map">${S.showMove ? 'Hide movement' : 'Track movement'}</button>` : S.roster.some(h => h.char === x) ? '<span class="muted">Not your turn: an attack or spell now uses your Reaction (an Opportunity Attack or a readied action).</span>' : ''}
       ${+t.attacks > 0 ? `<span class="pill">${t.attacks} more attack${t.attacks > 1 ? 's' : ''} in this Attack action</span>` : ''}</div></div>`;
   }
   function combatCard() {
@@ -1559,6 +1560,7 @@
         OPEN.add('f' + k.slice(1)); render(); const el = $('foe-' + k.slice(1)); if (el) { el.open = true; el.scrollIntoView({ block: 'start' }); (el.querySelector('summary') || el).focus({ preventScroll: true }); } return; }
       case 'econ': { const x = byKey(b.dataset.k), t = x && turnOf(x), k = b.dataset.t; if (!t) return;
         const max = k === 'action' ? 1 + (+t.extra || 0) : 1; t[k] = (+t[k] || 0) >= max ? max - 1 : (+t[k] || 0) + 1; if (k === 'action' && t[k] < max) t.attacks = 0; break; }
+      case 'showMove': S.showMove = !S.showMove; break;
       case 'dash': { const x = byKey(b.dataset.k); if (!x || !payTurn(x, 'action', 'Dash')) return; turnOf(x).dash++; turnOf(x).attacks = 0; log(`<b>${esc(x.name || 'Hero')}</b> takes the Dash action.`); break; }
       case 'endTurn': if (S.combat) { passTurn(); window.scrollTo(0, 0); break; } T.resetRiders(HERO().riders, 'turn'); fxEndBy(c);
         { const p = P(c), ended = HS.onTurnEnd(c, p, env()).concat(condEndOfTurn(c)); S.round++; c.fxOn = (c.fxOn || []).filter(n => ((p.list.find(e => e.name === n) || { def: {} }).def.toggle || {}).endsOn !== 'nextTurn');
@@ -1762,6 +1764,7 @@
     else if (t.dataset && t.dataset.act === 'foeNotes') { const e = S.enemies.find(x => x.id == t.dataset.id); if (e) { e.notes = t.value; save(); } }
     else if (t.dataset && t.dataset.pool) { const x = C().trackers.find(y => y.id == t.dataset.pool); if (x) { x.used = +x.max - Math.max(0, Math.min(+x.max, parseInt(t.value, 10) || 0)); render(); } }
     else if (t.id === 'atkTarget') { A.targetId = t.value; if (A.cond) heroCond(); renderAttack(); }
+    else if (t.id === 'atkNear' || t.id === 'atkSight') { A[t.id === 'atkNear' ? 'near' : 'sight'] = t.id === 'atkNear' ? t.checked : t.value; heroCond(); renderAttack(); }
     else if (t.id === 'atkCover' || t.id === 'atkLong') { A[t.id === 'atkCover' ? 'cover' : 'longRange'] = t.id === 'atkCover' ? t.value : t.checked; heroCond(); renderAttack(); }
     else if (t.id === 'rollExtra' && A) A.extra = t.value;   // stored, not re-rendered: a re-render here would eat the tap on Roll
     else if ((t.id === 'rollDc' || t.id === 'rollExtra') && R) { R[t.id === 'rollDc' ? 'dc' : 'extra'] = t.value; if (!auto()) renderRoll(); }
