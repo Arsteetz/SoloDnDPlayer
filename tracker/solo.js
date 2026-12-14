@@ -123,6 +123,12 @@
         <div class="row gap wrap">${btn('event', '⚡ Random event')}${btn('encRoll', '🎲 Encounter table')}${['low', 'moderate', 'high'].map(d => btn('enc', `⚔️ ${cap(d)}`, `data-v="${d}"`)).join('')}</div>
         <div class="row gap"><select id="soloArea" aria-label="Explore area">${AREAS.map(([k, l]) => `<option value="${k}"${k === (w.area || 'room') ? ' selected' : ''}>${l}</option>`).join('')}</select>${btn('explore', '🔦 Explore')}</div>
       </section>
+      <section class="card"><h2>Published adventure</h2>
+        <p class="small muted">Playing from a book without reading ahead. The book always wins: these only answer what you choose to ask.</p>
+        <div class="row gap"><input id="bookN" type="number" inputmode="numeric" min="1" placeholder="Areas" aria-label="How many areas the adventure has" class="narrow" value="${(st.book || {}).n || ''}"><input id="bookLast" type="number" inputmode="numeric" min="1" placeholder="Final" aria-label="Number of the final area, kept for last" title="The number of the final area, kept for last" class="narrow" value="${(st.book || {}).last || ''}">${btn('book', '🗺️ Next area', 'data-v="next"')}</div>
+        ${st.book && st.book.visited.length ? `<p class="small">Visited: ${st.book.visited.join(', ')} <button class="ghost small" data-solo="book" data-v="reset">Start over</button></p>` : ''}
+        <div class="row gap wrap">${btn('book', '📖 As written?', 'data-v="written"')}${btn('book', '👹 Creatures here?', 'data-v="creatures"')}${btn('book', '💂 Guards at their post?', 'data-v="guards"')}${btn('book', '🚶 Wanderers?', 'data-v="wander"')}</div>
+      </section>
       ${trapCard()}
       <section class="card"><h2>Hazards</h2><p class="small muted">On ${esc(App().hero().name || 'the hero on screen')}.</p>
         <div class="row gap"><input id="soloFall" type="number" inputmode="numeric" min="0" step="10" placeholder="ft" aria-label="Feet fallen" class="narrow"><label class="small"><input type="checkbox" id="soloFallWater"> into water, check made</label>${btn('haz', '🪂 Fall', `data-v="falling" title="${esc(H().falling)}"`)}</div>
@@ -214,6 +220,7 @@
       case 'addThread': { const n = $('soloThread').value.trim(); if (!n) return $('soloThread').focus(); so.thread('quest', n, ''); break; }
       case 'selThread': selT = selT === v ? '' : v; return App().render();
       case 'story': so.story(v); break;
+      case 'book': so.book(v === 'guards' ? 'creatures' : v, { n: +$('bookN').value, last: +$('bookLast').value, stationary: v === 'guards' }); break;
       default: return;
     }
     keep(); App().render();
