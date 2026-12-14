@@ -535,6 +535,19 @@
   const buy = (gp, name, n = 1) => { const p = priceOf(name), cost = p ? Math.round(p.gp * n * 100) / 100 : 0; return { ok: !!p && gp >= cost, cost, left: Math.round((gp - cost) * 100) / 100 }; };
   const sellFor = name => { const p = priceOf(name); return p ? Math.round(p.gp * 50) / 100 : 0; };
 
+  // Downtime (2024 PHB, chapter 6). Lifestyles cost GP a day. Crafting takes a day for each 10 GP of the item's price and
+  // raw materials worth half of it; a Potion of Healing is 1 day and 25 GP; a Spell Scroll goes by spell level ([days, GP]).
+  const LIFESTYLES = { Wretched: 0, Squalid: 0.1, Poor: 0.2, Modest: 1, Comfortable: 2, Wealthy: 4, Aristocratic: 10 };
+  const SCROLLS = [[1, 15], [1, 25], [3, 100], [5, 150], [10, 1000], [25, 1500], [40, 10000], [50, 12500], [60, 15000], [120, 50000]];
+  const scrollName = lv => `Spell Scroll (${lv ? 'Level ' + lv : 'Cantrip'})`;
+  function craft(name) {
+    const sc = /^spell scroll \((cantrip|level (\d))\)$/i.exec(String(name || '').trim()), p = priceOf(name);
+    if (sc) { const lv = +sc[2] || 0; return { name: scrollName(lv), days: SCROLLS[lv][0], gp: SCROLLS[lv][1], needs: 'Arcana or Calligrapher\'s Tools proficiency, and the spell prepared each day' }; }
+    if (!p) return null;
+    if (p.name === 'Potion of Healing') return { name: p.name, days: 1, gp: 25, needs: 'Herbalism Kit proficiency' };
+    return { name: p.name, days: Math.max(1, Math.ceil(p.gp / 10)), gp: Math.floor(p.gp / 2), needs: 'proficiency with the right tool' };
+  }
+
   // A save file: a whole campaign ({ campaign: 1, tracker, solo }), one hero ({ char, riders }), or an old dashboard sheet.
   const campaignFile = (tracker, solo) => ({ campaign: 1, saved: new Date().toISOString(), tracker, solo: solo || null });
   function readSave(d) {
@@ -543,7 +556,7 @@
     return ch && ch.stats ? { kind: 'hero', char: ch, riders: d.riders || null } : null;
   }
 
-  root.Tracker = { PRICES, priceOf, coins, buy, sellFor, journalFilter, eatDay, LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
+  root.Tracker = { LIFESTYLES, SCROLLS, scrollName, craft, PRICES, priceOf, coins, buy, sellFor, journalFilter, eatDay, LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
