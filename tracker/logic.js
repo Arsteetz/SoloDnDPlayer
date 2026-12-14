@@ -116,6 +116,13 @@
     (riders || []).forEach(r => { if (order.includes(r.limit)) r.used = false; if (when === 'long') r.spent = 0; });
   }
 
+  // Hit Point Dice by die size, one per class level: [{ die: 10, max: 2 }, { die: 8, max: 3 }]. dieOf(className) -> 6..12 or nothing.
+  function hitDice(classes, dieOf, fallback) {
+    const n = {};
+    (classes || []).forEach(k => { const d = dieOf(k.className) || fallback; n[d] = (n[d] || 0) + (+k.level || 0); });
+    return Object.keys(n).map(Number).sort((a, b) => b - a).map(d => ({ die: d, max: n[d] }));
+  }
+
   // Damage text for a hit: the weapon's dice + modifier, then each picked rider's dice.
   // wp (optional): the engine's weapon profile, so features and magic items count: { dmgDice, dmgBonus, extraDamage }.
   function damageParts(c, w, picks, wp) {
@@ -353,7 +360,7 @@
 
   root.Tracker = { ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
-    resetRiders, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
+    resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
     foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown,
     freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs };

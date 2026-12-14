@@ -154,3 +154,8 @@ const jmd = T.journalMarkdown({ days: { 2: { title: 'The chapel' } }, entries: [
   { day: 2, kind: 'story', text: 'Bells.' }] }, null, ['Mira']);
 assert.equal(jmd, '---\nparty:\n  - "[[Mira]]"\n---\n\n# Day 1\n\nWe set out.\n\n*Perception: 14*  \n*Casts Bless\\**\n\n# Day 2: The chapel\n\nBells.\n');
 assert.equal(T.journalMarkdown({ entries: [{ day: 1, kind: 'story', text: 'a' }, { day: 3, kind: 'story', text: 'c' }] }, [3]), '# Day 3\n\nc\n');
+
+// Hit Point Dice: one per class level, grouped by die size; an unknown class uses the sheet's die
+assert.deepEqual(T.hitDice([{ className: 'Fighter', level: 2 }, { className: 'Wizard', level: 3 }, { className: 'Odd', level: 1 }], n => ({ Fighter: 10, Wizard: 6 })[n], 8),
+  [{ die: 10, max: 2 }, { die: 8, max: 1 }, { die: 6, max: 3 }]);
+console.log('hit dice ok');
