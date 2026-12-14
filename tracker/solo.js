@@ -144,7 +144,9 @@
   // Monster minds for the Play page's combat: intentions when a fight starts, morale as they are hurt, a suggested action each turn.
   const kept = fn => (...a) => { const r = fn(solo(), ...a); keep(); return r; };
   const minds = { start: kept((so, es) => so.startCombat(es)), end: kept(so => so.endCombat()), hurt: kept((so, e, n, dead) => so.monsterHurt(e, n, dead)),
-    round: kept(so => so.newRound()), turn: kept((so, e, ctx) => so.monsterTurn(e, ctx)), mind: id => solo().mind(id) };
+    round: kept(so => so.newRound()), turn: kept((so, e, ctx) => so.monsterTurn(e, ctx)), mind: id => solo().mind(id),
+    // the player's ruling: set its intention by hand (tag), or it does not flee or surrender after all (stay)
+    set: kept((so, id, tag) => { const m = so.mind(id); if (m) Object.assign(m, { tag, text: 'Set by you.' }); }), stay: kept((so, id) => { const m = so.mind(id); if (m) { m.fled = false; m.surrendered = false; } }) };
 
   window.SoloUI = { render, solo, quick, minds, reload: () => { s = null; last = null; enc = null; } };   // reload: after Undo, read the stored state again
 })();

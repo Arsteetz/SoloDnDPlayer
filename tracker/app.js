@@ -503,7 +503,7 @@
       ${fold ? `<summary class="foeline"><b>${esc(e.name)}</b><span class="pill">AC ${esc(e.ac)}</span>${hpMini(e.hp, e.maxHp, true)}${conds.map(k => `<span class="pill">${esc(k)}</span>`).join('')}</summary>` : ''}
       <div class="row"><div><h3>${esc(e.name)}</h3><small class="muted">${m ? `${esc(m.size)} ${esc(m.type)} · CR ${esc(m.cr)}` : 'Custom'}</small></div>
         <div class="row gap"><label class="small muted">Init <input type="number" class="narrow" value="${e.init != null ? esc(e.init) : ''}" data-act="foeInitIn" data-id="${e.id}" aria-label="${esc(e.name)} initiative"></label><span class="pill">AC ${esc(e.ac)}</span><button class="small ghost" data-act="foeDel" data-id="${e.id}" aria-label="Remove ${esc(e.name)}">✕</button></div></div>
-        ${e.hp > 0 ? `<div class="row gap wrap small" style="margin:0">${S.combat && mindsOn() && MI().mind(e.id) ? `<span class="pill" title="${esc(MI().mind(e.id).text)}">💭 ${esc(MI().mind(e.id).tag)}</span>${S.combat.cur === 'e' + e.id ? `<button class="small" data-act="foeSuggest" data-id="${e.id}">Suggest action</button>` : ''}` : ''}${['fled', 'surrendered'].map(k => `<button class="small ghost" data-act="foeOut" data-id="${e.id}" data-v="${k}" aria-pressed="${e.out === k}" title="Out of the fight without being killed: it takes no more turns">${k === 'fled' ? 'Fled' : 'Surrendered'}</button>`).join('')}</div>` : ''}
+        ${e.hp > 0 ? `<div class="row gap wrap small" style="margin:0">${mindRow(e)}${['fled', 'surrendered'].map(k => `<button class="small ghost" data-act="foeOut" data-id="${e.id}" data-v="${k}" aria-pressed="${e.out === k}" title="Out of the fight without being killed: it takes no more turns">${k === 'fled' ? 'Fled' : 'Surrendered'}</button>`).join('')}</div>` : ''}
       <div class="row"><span class="big">${e.hp}<span class="muted">/${e.maxHp}</span>${+e.tempHp ? ` <span class="small">+${esc(e.tempHp)} temp</span>` : ''}</span>${e.out ? `<span class="pill">${esc(e.out)}</span>` : ''}${e.hp <= 0 ? `<span class="pill danger">Down</span><button class="small ghost" data-act="foeKO" data-id="${e.id}" title="A melee attack that drops a creature to 0 HP can knock it out instead">Knock out</button>` : ''}${conds.map(k => `<span class="pill">${esc(k)}</span>`).join('')}${(e.spellFx || []).map(f => `<span class="pill">✨ ${esc(f.name)}</span>`).join('')}</div>
       <div class="bar foe"><span style="width:${pct}%"></span></div>
       <div class="row gap"><input type="number" inputmode="numeric" min="0" placeholder="Amount" id="amt-${e.id}" aria-label="${esc(e.name)} HP amount">
@@ -1172,16 +1172,28 @@
   // "Start of its turn": legendary actions back, recharge rolls, Regeneration.
   // ---------- monster minds (engine/solo.js): S.minds 'off' | 'suggest' (a button on its card) | 'auto' (suggested as its turn starts) ----------
   const mindsOn = () => (S.minds || 'suggest') !== 'off', MI = () => window.SoloUI.minds;
-  const mindView = e => { const m = monOf(e) || {}; return { id: e.id, name: e.name, hp: +e.hp, maxHp: +e.maxHp, cr: m.cr, type: m.type, abilities: m.abilities }; };
+  // e.script, the adventure's word on this creature: 'fearless' (never flees or surrenders) or 'scripted' (no intention, no suggestions). It wins over the dice.
+  const mindView = e => { const m = monOf(e) || {}; return { id: e.id, name: e.name, hp: +e.hp, maxHp: +e.maxHp, cr: m.cr, type: m.type, abilities: m.abilities, fearless: e.script === 'fearless' }; };
+  const INTENTS = { attack: 'Attacks', enraged: 'Fights to the death', territorial: 'Defends its ground', capture: 'Wants you alive', stalk: 'Stalks the weakest', ranged: 'Harasses from range', curious: 'Curious, keeps away', flee: 'Flees' };
+  function mindRow(e) {
+    if (!mindsOn()) return '';
+    const md = S.combat && e.script !== 'scripted' && MI().mind(e.id), mine = S.combat && S.combat.cur === 'e' + e.id;
+    return `<label class="small">Adventure says <select data-act="foeScript" data-id="${e.id}"><option value="">nothing: the dice decide</option><option value="fearless"${e.script === 'fearless' ? ' selected' : ''}>it fights to the death</option><option value="scripted"${e.script === 'scripted' ? ' selected' : ''}>what it does: no suggestions</option></select></label>
+      ${md ? `<label class="small" title="${esc(md.text)}">💭 Intention <select data-act="foeIntent" data-id="${e.id}">${Object.entries(INTENTS).map(([k, l]) => `<option value="${k}"${md.tag === k ? ' selected' : ''}>${l}</option>`).join('')}${INTENTS[md.tag] ? '' : `<option selected>${esc(md.tag)}</option>`}</select></label>` : ''}
+      ${e.ask ? `<p class="instr">💭 ${esc(e.name)} wants to ${e.ask === 'fled' ? 'flee' : 'surrender'}. <button class="small" data-act="foeAsk" data-id="${e.id}" data-v="yes">Accept</button> <button class="small ghost" data-act="foeAsk" data-id="${e.id}" data-v="no">It fights on</button></p>` : md && mine ? `<button class="small" data-act="foeSuggest" data-id="${e.id}">Suggest action</button>` : ''}`;
+  }
   // What it does this turn: attack (which, at whom), Dodge, hold, flee or surrender. Fleeing and surrendering take it out of the fight.
   function suggest(e) {
+    if (e.script === 'scripted') return;
     const m = monOf(e) || {}, atks = (m.actions || []).filter(a => a.name !== 'Multiattack' && attackish(a));
     const heroes = S.roster.map((h, i) => ({ id: i, name: h.char.name || 'Hero', hp: +h.char.hp, maxHp: HS.maxHp(h.char, P(h.char)) }));
-    const plan = MI().turn(mindView(e), { hp: +e.hp, maxHp: +e.maxHp, humanoid: /humanoid/i.test(m.type || ''), allies: S.enemies.filter(x => x !== e && x.hp > 0 && !x.out).length, targets: heroes,
+    const plan = MI().turn(mindView(e), { hp: +e.hp, maxHp: +e.maxHp, humanoid: /humanoid/i.test(m.type || ''), allies: S.enemies.filter(x => x !== e && x.hp > 0 && !x.out).length, targets: heroes, fearless: e.script === 'fearless',
       attacks: atks.map(a => ({ name: a.name, avg: (a.damage || []).reduce((n, d) => n + (+d.avg || 0), 0), ranged: a.kind === 'ranged', recharge: !!(T.foeLimit(a) || {}).min })) });
-    if (plan.action === 'flee' || plan.action === 'surrender') { e.out = plan.action === 'flee' ? 'fled' : 'surrendered'; return toast(`💭 ${esc(plan.text)} Tap ${e.out === 'fled' ? 'Fled' : 'Surrendered'} on its card if you rule otherwise.`); }   // the Solo engine has logged it
-    const a = atks[plan.attackIndex || 0], t = heroes.find(h => h.id === plan.targetId);
-    const msg = `💭 ${esc(plan.text)}${plan.action === 'attack' && a ? ` <b>${esc(a.name)}</b>${(m.actions || []).some(x => x.name === 'Multiattack') ? ' (or its Multiattack)' : ''}${t ? ` at <b>${esc(t.name)}</b>` : ''}${plan.nonlethal ? ', to knock out' : ''}.` : ''}`;
+    const weak = heroes.filter(h => h.hp > 0).sort((x, y) => x.hp / x.maxHp - y.hp / y.maxHp)[0];
+    const lean = T.leaning(plan, (atks[plan.attackIndex || 0] || {}).kind === 'ranged', weak && weak.name);
+    // a broken morale is a question, not a fact: the player (or the adventure) may rule that it fights on
+    if (plan.action === 'flee' || plan.action === 'surrender') { e.ask = plan.action === 'flee' ? 'fled' : 'surrendered'; return toast(`💭 <b>${esc(e.name)}</b>: ${esc(lean)} Accept it or rule that it fights on, on its card.`); }
+    const msg = `💭 <b>${esc(e.name)}</b>: ${esc(lean)} <span class="muted small">Which attack, at whom and from where is yours to decide.</span>`;
     log(msg); toast(msg);
   }
   function foeTurn(e) {
@@ -1258,7 +1270,7 @@
     S.enemies.forEach(e => { e.econ = T.freshTurn(); e.init = null; });
     log(`<b>Combat starts.</b>${S.combat.surprise ? ` ${S.combat.surprise === 'party' ? 'The party is' : 'The enemies are'} Surprised (Disadvantage on Initiative).` : ''} Initiative:<br>${lines.join('<br>')}`);
     if (S.enemies.length) foeInit(S.combat.surprise === 'enemies');
-    if (mindsOn() && S.enemies.length) MI().start(S.enemies.filter(e => e.hp > 0).map(mindView));
+    if (mindsOn() && S.enemies.length) MI().start(S.enemies.filter(e => e.hp > 0 && e.script !== 'scripted').map(mindView));
     const first = fighters().find(f => f.init != null && (f.hero || +f.o.hp > 0));
     if (first) beginTurn(first);
   }
@@ -1315,7 +1327,7 @@
   function combatCard() {
     if (!S.combat) return `<section class="card"><p class="small muted" style="margin:0 0 8px">Start combat to roll initiative and count each creature's action, Bonus Action and Reaction.</p>
       <div class="row gap"><div class="seg surprise" role="group" aria-label="Who is surprised">${[['', 'No surprise'], ['party', 'We\'re surprised'], ['enemies', 'They\'re surprised']].map(([v, l]) => `<button data-act="surprise" data-v="${v}" aria-pressed="${surprise === v}">${l}</button>`).join('')}</div><button data-act="combatStart">Start combat</button></div>
-      <label class="small">Enemy minds <select id="mindsSel"><option value="suggest"${(S.minds || 'suggest') === 'suggest' ? ' selected' : ''}>Suggested: intention at the start, a Suggest button on its turn</option><option value="auto"${S.minds === 'auto' ? ' selected' : ''}>Auto: suggests each enemy turn</option><option value="off"${S.minds === 'off' ? ' selected' : ''}>Manual: you decide everything</option></select></label></section>`;
+      <label class="small">Enemy minds <select id="mindsSel"><option value="suggest"${(S.minds || 'suggest') === 'suggest' ? ' selected' : ''}>Suggested: an intention at the start, a nudge when you ask</option><option value="auto"${S.minds === 'auto' ? ' selected' : ''}>Auto: a nudge on each enemy turn</option><option value="off"${S.minds === 'off' ? ' selected' : ''}>Manual: you decide everything</option></select></label></section>`;
     const order = fighters(), sur = combatRound() === 1 && S.combat.surprise;
     return `<section class="card combat"><div class="row"><h2>Combat · Round ${combatRound()}</h2><span class="row gap" style="margin:0"><button class="primary" data-act="turnNext">Next turn</button><button class="ghost small" data-act="combatEnd">End combat</button></span></div>
       <ol class="order">${order.map(f => { const x = f.o, conds = Object.keys(x.conditions || {}).filter(k => x.conditions[k]), cur = f.k === S.combat.cur;
@@ -1673,6 +1685,9 @@
       case 'foeDel': S.enemies = S.enemies.filter(e => e.id != id); break;
       case 'clearDown': S.enemies = S.enemies.filter(e => e.hp > 0 && !e.out); break;
       case 'foeSuggest': suggest(S.enemies.find(x => x.id == id)); break;
+      case 'foeAsk': { const e = S.enemies.find(x => x.id == id), k = e.ask; delete e.ask;
+        if (b.dataset.v === 'no') { MI().stay(e.id); log(`<b>${esc(e.name)}</b> fights on (your ruling).`); break; }
+        e.out = k; log(`<b>${esc(e.name)}</b> ${k === 'fled' ? 'flees' : 'surrenders'}: it is out of the fight.`); if (S.combat && S.combat.cur === keyOf(e)) passTurn(); break; }
       case 'foeOut': { const e = S.enemies.find(x => x.id == id), v = b.dataset.v; if (e.out === v) { delete e.out; break; }
         e.out = v; log(`<b>${esc(e.name)}</b> ${v === 'fled' ? 'flees' : 'surrenders'}: it is out of the fight.`);
         if (S.combat && S.combat.cur === keyOf(e)) passTurn(); break; }
@@ -1789,6 +1804,8 @@
     else if (t.dataset && t.dataset.pool) { const x = C().trackers.find(y => y.id == t.dataset.pool); if (x) { x.used = +x.max - Math.max(0, Math.min(+x.max, parseInt(t.value, 10) || 0)); render(); } }
     else if (t.id === 'atkTarget') { A.targetId = t.value; if (A.cond) heroCond(); renderAttack(); }
     else if (t.id === 'mindsSel') { S.minds = t.value; save(); }
+    else if (t.dataset && t.dataset.act === 'foeScript') { const e = S.enemies.find(x => x.id == t.dataset.id); e.script = t.value; delete e.ask; if (t.value === 'fearless' && S.combat) MI().stay(e.id); render(); }
+    else if (t.dataset && t.dataset.act === 'foeIntent') { MI().set(t.dataset.id, t.value); render(); }
     else if (t.id === 'atkNear' || t.id === 'atkSight') { A[t.id === 'atkNear' ? 'near' : 'sight'] = t.id === 'atkNear' ? t.checked : t.value; heroCond(); renderAttack(); }
     else if (t.id === 'atkCover' || t.id === 'atkLong') { A[t.id === 'atkCover' ? 'cover' : 'longRange'] = t.id === 'atkCover' ? t.value : t.checked; heroCond(); renderAttack(); }
     else if (t.id === 'rollExtra' && A) A.extra = t.value;   // stored, not re-rendered: a re-render here would eat the tap on Roll
