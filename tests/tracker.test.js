@@ -177,6 +177,10 @@ assert.deepEqual(T.travelTime(40, 'normal'), { days: 1, hours: 6 }); assert.deep
   const h = T.loot(1, 'hoard', cat, 1, low); assert.equal(h.gp, 800); assert.deepEqual(h.items, ['An uncommon magic item of your choice']);
   const hi = T.loot(0, 'hoard', cat, 1, { rng: () => 0.74 }); assert.ok(hi.items.length === 2 && hi.items.every(n => /Potion|uncommon/.test(n))); }
 
+// supplies: a day uses one food and one water a head; an empty count is not tracked
+assert.deepEqual(T.eatDay({ food: 5, water: '' }, 2), { food: 3, short: { food: 0 } });
+assert.deepEqual(T.eatDay({ food: 1, water: 0 }, 2), { food: 0, water: 0, short: { food: 1, water: 2 } });
+
 console.log('hit dice ok');
 
 // Save files: a campaign backup round-trips; a hero export and an old dashboard sheet still read as heroes.
