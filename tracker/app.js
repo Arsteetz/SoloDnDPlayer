@@ -1102,6 +1102,12 @@
     Object.assign(J, hours === 'morning' ? T.clockMorning(J) : T.clockAdd(J, hours));
     if (J.day !== was) { jShown = J.day; log(`📅 <b>Day ${J.day} begins.</b>`); }
   }
+  // Treasure from the Solo page goes to the hero on screen: gold, and the named items into the inventory.
+  function give(gp, names) {
+    const c = C(); (c.currency = c.currency || {}).gp = (+c.currency.gp || 0) + gp;
+    names.forEach(n => (c.inventory = c.inventory || []).push({ id: uid(), name: n, qty: 1 }));
+    log(`💰 <b>${esc(c.name || 'Hero')}</b> takes ${gp.toLocaleString('en-US')} GP${names.length ? ' and ' + names.map(esc).join(', ') : ''}. Now ${c.currency.gp.toLocaleString('en-US')} GP.`); save(); render();
+  }
   // The whole party rests at once (a night's camp on the Solo page). The night's hours are already on the clock.
   function restParty(kind) {
     const J = S.journal, a = S.active; J.restEnd = `${kind}:${J.day}:${J.hour}`;
@@ -1904,6 +1910,6 @@
     if (FA && FA.ec && !FA.paid) FA.ec.x.econ = FA.ec.was;
     A = null; FA = null; R = null; Q = null; $('dlgBody').innerHTML = ''; render(); });
 
-  window.TrackerApp = { state: () => S, render, toast, log, pass, restParty, skillCheck, trapSpring, hazard, HAZARDS, hero: () => C() };   // log(html): the Play page's rolls and the journal
+  window.TrackerApp = { state: () => S, render, toast, log, pass, restParty, give, skillCheck, trapSpring, hazard, HAZARDS, hero: () => C() };   // log(html): the Play page's rolls and the journal
   render();
 })();

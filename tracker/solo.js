@@ -22,6 +22,7 @@
   });
 
   let trapN = '';   // the trap picked on the Trap card
+  let held = null, lootSet = { tier: '', n: 1 };   // held: treasure rolled and not yet taken ({ gp, items }); lootSet: the Treasure card's two boxes
   let camped = '';   // how the last night's camp went ('quiet' | 'disturbed'), until the Long Rest is taken or play moves on
   let s, last = null, enc = null, follow = {};   // follow: what the last Explore found that has a next step ({ npc, clue })
   function solo() {
@@ -100,6 +101,8 @@
       ${t.id === selT ? `<div class="row gap"><select data-thread-status="${esc(t.id)}" aria-label="Status">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}"${k === st ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
         <textarea data-thread-notes="${esc(t.id)}" rows="3" placeholder="Notes" aria-label="Notes on ${esc(t.name)}">${esc(t.notes || '')}</textarea>` : ''}</li>`;
   }
+  // the tier picked on the Treasure card, or the one that fits the hero's level
+  const lootTier = () => lootSet.tier !== '' ? +lootSet.tier : E.solo.tierOf(window.Tracker.level(App().hero())) - 1;
   function render() {
     const so = solo(), st = so.state, w = st.world, has = id => !!so.table(id);
     const orcs = oracleList(), cur = curOracle();
@@ -126,6 +129,13 @@
           <select id="soloTerrain" aria-label="Terrain">${TERRAINS.map(k => `<option${k === w.terrain ? ' selected' : ''}>${k}</option>`).join('')}</select></div>
         <div class="row gap wrap">${btn('event', '⚡ Random event')}${btn('encRoll', '🎲 Encounter table')}${['low', 'moderate', 'high'].map(d => btn('enc', `⚔️ ${cap(d)}`, `data-v="${d}"`)).join('')}</div>
         <div class="row gap"><select id="soloArea" aria-label="Explore area">${AREAS.map(([k, l]) => `<option value="${k}"${k === (w.area || 'room') ? ' selected' : ''}>${l}</option>`).join('')}</select>${btn('explore', '🔦 Explore')}</div>
+      </section>
+      <section class="card"><h2>Treasure</h2>
+        <div class="row gap"><select id="lootTier" aria-label="Challenge Rating of the monsters">${window.Tracker.LOOT.map((L, i) => `<option value="${i}"${i === lootTier() ? ' selected' : ''}>${L.cr}</option>`).join('')}</select>
+          <input id="lootN" type="number" inputmode="numeric" min="1" value="${lootSet.n}" aria-label="How many monsters" title="How many monsters" class="narrow"></div>
+        <div class="row gap wrap">${btn('loot', '🪙 What they carried', 'data-v="each"')}${btn('loot', '👑 Hoard', 'data-v="hoard"')}</div>
+        ${held ? `<button class="wide" data-solo="lootTake">Give to ${esc(App().hero().name || 'the hero on screen')}: ${held.gp.toLocaleString('en-US')} GP${held.items.length ? ` and ${held.items.length} item${held.items.length > 1 ? 's' : ''}` : ''}</button>` : ''}
+        <p class="small muted">"What they carried" rolls once for each monster. A hoard is for a lair or a boss, and comes with magic items.</p>
       </section>
       <section class="card"><h2>Published adventure</h2>
         <p class="small muted">Playing from a book without reading ahead. The book always wins: these only answer what you choose to ask.</p>
@@ -234,6 +244,9 @@
       case 'addThread': { const n = $('soloThread').value.trim(); if (!n) return $('soloThread').focus(); so.thread('quest', n, ''); break; }
       case 'selThread': selT = selT === v ? '' : v; return App().render();
       case 'story': so.story(v); break;
+      case 'loot': { const r = window.Tracker.loot(lootTier(), v, Object.values(E.ITEMS || {}), lootSet.n); held = { gp: r.gp, items: r.items.filter(n => !/of your choice$/.test(n)) };
+        so.add('event', v === 'hoard' ? 'Treasure hoard' : `Treasure carried${lootSet.n > 1 ? ` by ${lootSet.n}` : ''}`, r.text); break; }
+      case 'lootTake': App().give(held.gp, held.items); held = null; return App().render();
       case 'book': so.book(v === 'guards' ? 'creatures' : v, { n: +$('bookN').value, last: +$('bookLast').value, stationary: v === 'guards' }); break;
       default: return;
     }
@@ -245,6 +258,8 @@
     const t = ev.target, so = s; if (!so) return;
     if (t.id === 'soloOracle') so.settings.oracle = t.value;
     else if (t.id === 'soloKw') so.settings.kwList = t.value;
+    else if (t.id === 'lootTier') { lootSet.tier = t.value; return; }
+    else if (t.id === 'lootN') { lootSet.n = Math.max(1, parseInt(t.value, 10) || 1); return; }
     else if (t.id === 'soloPace') { so.settings.pace = t.value; keep(); return App().render(); }
     else if (t.dataset.threadStatus) { so.updateThread(t.dataset.threadStatus, { status: t.value }); keep(); return App().render(); }
     else if (t.dataset.threadNotes) { so.updateThread(t.dataset.threadNotes, { notes: t.value }); return keep(); }

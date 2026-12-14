@@ -489,6 +489,21 @@
     return { days, hours: Math.ceil((m - days * p.day) / p.hour) };
   }
 
+  // Treasure by Challenge Rating (2024 DMG): what each monster carries, and a hoard with its magic items. Coins are all
+  // counted in GP (a PP is 10 GP). rar: the rarities a hoard's items come from at that tier, which is this site's own choice.
+  const LOOT = [{ cr: 'CR 0–4', each: ['3d6', 1], hoard: ['2d4', 100], items: '1d4-1', rar: ['common', 'uncommon'] }, { cr: 'CR 5–10', each: ['2d8', 10], hoard: ['8d10', 100], items: '1d3', rar: ['uncommon', 'rare'] },
+    { cr: 'CR 11–16', each: ['2d10', 100], hoard: ['8d8', 1000], items: '1d4', rar: ['rare', 'very rare'] }, { cr: 'CR 17+', each: ['2d8', 1000], hoard: ['6d10', 10000], items: '1d6', rar: ['very rare', 'legendary'] }];
+  // kind 'each' (n monsters) or 'hoard'. catalog: the magic items loaded ({ name, rarity }); an item is a name from it, or
+  // "A rare magic item of your choice" when nothing of that rarity is loaded. Returns { gp, items, text }.
+  function loot(tier, kind, catalog = [], n = 1, o = {}) {
+    const L = LOOT[tier] || LOOT[0], pick = a => a[d(a.length, o.rng) - 1]; let gp = 0; const items = [];
+    if (kind === 'hoard') {
+      gp = roll(L.hoard[0], o).total * L.hoard[1];
+      for (let i = Math.max(0, roll(L.items, o).total); i > 0; i--) { const r = pick(L.rar), pool = catalog.filter(x => String(x.rarity).toLowerCase() === r); items.push(pool.length ? pick(pool).name : `${/^[aeiou]/.test(r) ? 'An' : 'A'} ${r} magic item of your choice`); }
+    } else for (let i = Math.max(1, Math.floor(n) || 1); i > 0; i--) gp += roll(L.each[0], o).total * L.each[1];
+    return { gp, items, text: `${gp.toLocaleString('en-US')} GP${items.length ? ', and ' + items.join(', ') : ''}.` };
+  }
+
   // A save file: a whole campaign ({ campaign: 1, tracker, solo }), one hero ({ char, riders }), or an old dashboard sheet.
   const campaignFile = (tracker, solo) => ({ campaign: 1, saved: new Date().toISOString(), tracker, solo: solo || null });
   function readSave(d) {
@@ -497,7 +512,7 @@
     return ch && ch.stats ? { kind: 'hero', char: ch, riders: d.riders || null } : null;
   }
 
-  root.Tracker = { PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
+  root.Tracker = { LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
