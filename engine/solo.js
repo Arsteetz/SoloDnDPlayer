@@ -524,7 +524,7 @@
       return { happened, results };
     }
 
-    // ---- 6d12 exploration (TSAT2) ----
+    // ---- Exploring an area: six d12s, one per kind of find ----
     function explore(area = 'room', o = {}) {
       const t = T('tsat2.6d12') || GENERIC.sixd12;
       const col = { wild: 0, wildspecial: 1, room: 2, roomspecial: 3, passage: 4 }[String(area).toLowerCase().replace(/[^a-z]/g, '')] ?? 2;
@@ -558,6 +558,8 @@
     }
 
     // ---- Dungeon / cavern / city crawls (TSAT1 ch.8, TSAT2 ch.2) ----
+    // a book's table when its pack is loaded, else the site's own table of the same name
+    const own = id => T(id) ? id : id.replace(/^tsat\d\./, 'generic.');
     function dungeonStart(o = {}) {
       const size = roll(T('tsat1.dgn.size') ? 'tsat1.dgn.size' : 'generic.size');
       const done = size.text.match(/\d+d\d+(?:\s*\+\s*\d+)?[^[\d]*\[(\d+)\]/); const m = size.text.match(/(\d+d\d+(?:\+\d+)?)/); const rooms = done ? +done[1] : m ? rollExpr(rng, m[1]).total : 99;
@@ -577,13 +579,13 @@
       const lim = dg.roomsSeen >= dg.roomsTotal;
       if (kind === 'room') {
         dg.roomsSeen++;
-        const r = roll('tsat1.dgn.room'); const c = roll('tsat1.dgn.room_contents', { mod: o.mod || 0 });
+        const r = roll(own('tsat1.dgn.room')); const c = roll(own('tsat1.dgn.room_contents'), { mod: o.mod || 0 });
         results.push(r, c); parts.push(`Room ${dg.roomsSeen}/${dg.roomsTotal}: ${flatText(r)}`, `Contents: ${flatText(c)}`);
         if (lim) parts.push('This is the last room: exits here are dead ends.');
       } else if (kind === 'passage') {
-        const p = roll('tsat1.dgn.passage'); const c = roll('tsat1.dgn.passage_contents', { mod: o.mod || 0 });
+        const p = roll(own('tsat1.dgn.passage')); const c = roll(own('tsat1.dgn.passage_contents'), { mod: o.mod || 0 });
         results.push(p, c); parts.push(`Passage: ${flatText(p)}`, `Contents: ${flatText(c)}`);
-      } else { const r = roll(kind.includes('.') ? kind : `tsat1.dgn.${kind}`); results.push(r); parts.push(flatText(r)); }
+      } else { const r = roll(kind.includes('.') ? kind : own(`tsat1.dgn.${kind}`)); results.push(r); parts.push(flatText(r)); }
       // wandering encounters by activity (per step, 1 roll scaled)
       const act = ((T('tsat1.enc_rolls') || GENERIC.encRolls).dungeon || {})[dg.activity] || 2;
       if (d(100) <= act * 4) { const e = encounterRoll('dungeon', { log: false }).result; results.push(e); parts.push(`Wandering: ${flatText(e)}`); }
@@ -591,7 +593,7 @@
       const entry = add('dungeon', `${dg.name}: ${cap(kind)}`, text, { results });
       return { text, results, entry, actions: dedupe(results.flatMap(r => r.actions || [])) };
     }
-    function caveStep(kind = 'tunnel') { const r = roll(`tsat2.cave.${kind}`); logRoll('dungeon', `Cavern: ${cap(kind)}`, r); return r; }
+    function caveStep(kind = 'tunnel') { const r = roll(own(`tsat2.cave.${kind}`)); logRoll('dungeon', `Cavern: ${cap(kind)}`, r); return r; }
     function cityStep(o = {}) {
       st.world.env = 'urban';
       const parts = []; const results = [];
@@ -601,9 +603,15 @@
       if (o.district) { const id = `tsat2.city.dist.${o.district}`; if (T(id) && d(100) <= 30) { const r = roll(id); results.push(r); parts.push(`Disturbance in the district: ${r.text}`); } }
       const er = ((T('tsat1.enc_rolls') || GENERIC.encRolls).urban || {})[st.world.settlement || 'town'] || [6, 3];
       if (d(100) <= 25 * er[0] / 6) { const r = encounterRoll('urban', { log: false }).result; results.push(r); parts.push(`Encounter: ${flatText(r)}`); }
+      if (!T('tsat2.city.street')) { const r = roll('generic.city.street'); results.unshift(r); parts.unshift(r.text); }
       if (!parts.length) parts.push('The streets are quiet.');
       const entry = add('city', `Streets of ${st.world.place || 'the city'}`, parts.join('\n'), { results });
       return { text: parts.join('\n'), results, entry };
+    }
+    // What the land looks like here, by the terrain set under "Where you are". No distances or positions: the map is on paper.
+    function wildStep() {
+      const r = roll(T(`generic.wild.${st.world.terrain}`) ? `generic.wild.${st.world.terrain}` : 'generic.wild.forest');
+      logRoll('travel', `The land: ${st.world.terrain || 'forest'}`, r); return r;
     }
     function tavern() {
       const name = T('tsat1.tavern_name') ? roll('tsat1.tavern_name').text : 'The Wayfarer\'s Rest';
@@ -874,7 +882,7 @@
       randomEvent, encounterRoll, notice, buildEncounter, sceneCheck,
       npc, quest, villain, rumour, tavern, skillChallenge,
       weather, travelDay, campNight, fate,
-      explore, dungeonStart, dungeonStep, caveStep, cityStep,
+      explore, dungeonStart, dungeonStep, caveStep, cityStep, wildStep,
       intention, forget, startCombat, endCombat, monsterHurt, newRound, monsterTurn, mind: id => st.minds[String(id)],
       // the creature attacked (a turn rolled by hand, or the sheet's own tactics): an intention to stay away is over
       attacked: (id, ranged) => { const m = st.minds[String(id)]; if (!m) return false; const was = m.tag; planAttacks = [{ ranged: !!ranged }]; settle({ action: 'attack', attackIndex: 0 }, m); if (m.tag !== was) save(); return m.tag !== was; },
@@ -915,13 +923,15 @@
         results: [[-99, 3, 'No, and…'], [4, 8, 'No'], [9, 10, 'No, but…'], [11, 11, 'Maybe'], [12, 13, 'Yes, but…'], [14, 18, 'Yes'], [19, 99, 'Yes, and…']] },
       npc: { name: 'NPC reaction (generic)', die: 'd20', mods: {}, results: [[-99, 7, 'No'], [8, 13, 'Maybe'], [14, 99, 'Yes']] }
     },
-    encRolls: { threshold: 25, wilderness: { low: [2, 1], medium: [4, 2], high: [6, 3] }, urban: { hamlet: [2, 1], village: [4, 2], town: [6, 3], city: [8, 4] }, dungeon: { 'deathly quiet': 1, quiet: 2, 'fairly quiet': 3, active: 4, busy: 5, insane: 6 } },
+    encRolls: { threshold: 20, wilderness: { low: [1, 1], medium: [3, 1], high: [5, 2] }, urban: { hamlet: [1, 1], village: [3, 1], town: [5, 2], city: [7, 3] }, dungeon: { 'deathly quiet': 1, quiet: 2, 'fairly quiet': 3, active: 4, busy: 5, insane: 6 } },
     camp: { dc: { forest: 8, grassland: 10, hills: 8, desert: 12, swamp: 14, mountain: 14, arctic: 15, coastal: 10, subterranean: 12 } },
     doRules: { featureChange: 11, featureDie: 20, mobileChance: 30, stationaryChance: 15, wanderChance: 30, spawnDie: 12 },
-    sixd12: { monsters: [10, 9, 9, 9, 11], clues: [10, 9, 9, 8, 11], npc: [12, 11, 12, 11, 12],
-      feature: [[[8, 10, 'feature'], [11, 11, 'two features'], [12, 12, 'trap']], [[6, 10, 'feature'], [11, 12, 'trap']], [[10, 10, 'feature'], [11, 11, 'two features'], [12, 12, 'trap']], [[8, 9, 'feature'], [10, 10, 'two features'], [11, 12, 'trap']], [[9, 10, 'feature'], [11, 11, 'two features'], [12, 12, 'trap']]],
-      treasure: [{ none: [[10, 12, 'mundane item']], enemies: [[11, 12, 'individual treasure']] }, { none: [[7, 9, 'mundane item']], enemies: [[9, 11, 'individual treasure'], [12, 12, 'hoard']] }, { none: [[12, 12, 'hoard']], enemies: [[10, 11, 'individual treasure'], [12, 12, 'hoard']] }, { none: [], enemies: [[9, 10, 'individual treasure'], [11, 12, 'hoard']] }, { none: [], enemies: [[11, 12, 'individual treasure']] }],
-      event: [[[8, 8, 'random event'], [11, 12, 'skill challenge']], [[7, 9, 'random event'], [10, 12, 'skill challenge']], [[9, 10, 'random event'], [11, 12, 'skill challenge']], [[8, 9, 'random event'], [10, 12, 'skill challenge']], [[11, 11, 'random event'], [12, 12, 'skill challenge']]] },
+    // The site's own odds on a d12 per area (open wilds, a notable spot outdoors, a room, a notable room, a passage):
+    // monsters about 1 in 6 where it is quiet and up to 5 in 12 in a notable room; people mostly outdoors; no traps in open country.
+    sixd12: { monsters: [11, 10, 9, 8, 11], clues: [11, 9, 10, 8, 12], npc: [11, 10, 12, 12, 12],
+      feature: [[[9, 11, 'feature'], [12, 12, 'two features']], [[7, 10, 'feature'], [11, 11, 'two features'], [12, 12, 'trap']], [[8, 10, 'feature'], [11, 12, 'trap']], [[6, 9, 'feature'], [10, 10, 'two features'], [11, 12, 'trap']], [[10, 10, 'feature'], [11, 12, 'trap']]],
+      treasure: [{ none: [[12, 12, 'mundane item']], enemies: [[10, 12, 'individual treasure']] }, { none: [[10, 12, 'mundane item']], enemies: [[8, 11, 'individual treasure'], [12, 12, 'hoard']] }, { none: [[11, 12, 'mundane item']], enemies: [[9, 12, 'individual treasure']] }, { none: [[11, 11, 'mundane item'], [12, 12, 'hoard']], enemies: [[7, 10, 'individual treasure'], [11, 12, 'hoard']] }, { none: [], enemies: [[10, 12, 'individual treasure']] }],
+      event: [[[10, 11, 'random event'], [12, 12, 'skill challenge']], [[8, 10, 'random event'], [11, 12, 'skill challenge']], [[11, 11, 'random event'], [12, 12, 'skill challenge']], [[9, 10, 'random event'], [11, 12, 'skill challenge']], [[12, 12, 'skill challenge']]] },
     weather: ['Clear and bright', 'Overcast', 'Light rain', 'Heavy rain', 'Fog', 'Windy', 'Hot and still', 'Cold snap', 'Thunderstorm', 'Mild and pleasant'],
     npc: { race: ['Human', 'Human', 'Human', 'Halfling', 'Dwarf', 'Elf', 'Half-elf', 'Gnome', 'Half-orc', 'Tiefling', 'Dragonborn', 'Goliath'],
       job: ['farmer', 'merchant', 'guard', 'priest', 'smith', 'hunter', 'sailor', 'scholar', 'thief', 'innkeeper', 'noble', 'beggar', 'soldier', 'healer', 'bard', 'adventurer'],
@@ -932,10 +942,37 @@
     tables: {
       'generic.keywords': { name: 'Keywords (generic)', list: ['Ambush', 'Betrayal', 'Bridge', 'Burden', 'Cage', 'Chase', 'Coin', 'Crown', 'Curse', 'Darkness', 'Debt', 'Disguise', 'Door', 'Dream', 'Echo', 'Feast', 'Fire', 'Flood', 'Fog', 'Gift', 'Grave', 'Guard', 'Hunger', 'Idol', 'Illness', 'Key', 'Ladder', 'Letter', 'Light', 'Lost', 'Map', 'Mask', 'Message', 'Mirror', 'Mist', 'Oath', 'Omen', 'Orphan', 'Password', 'Plague', 'Poison', 'Portal', 'Prisoner', 'Promise', 'Race', 'Ransom', 'Relic', 'Ritual', 'Rival', 'Ruin', 'Rumour', 'Sacrifice', 'Secret', 'Shadow', 'Ship', 'Smoke', 'Song', 'Spy', 'Storm', 'Stranger', 'Thief', 'Throne', 'Tower', 'Trade', 'Trap', 'Treasure', 'Truce', 'Tunnel', 'Vow', 'Wager', 'War', 'Warning', 'Water', 'Wedding', 'Well', 'Wound'] },
       'generic.difficulty': { name: 'Difficulty', die: 'd20', rows: R([1, 15, 'Low'], [16, 18, 'Moderate'], [19, 20, 'High']) },
-      'generic.notice': { name: 'Noticed', die: 'd20', rows: R([1, 9, 'Something small and odd lies here.'], [10, 18, 'A feature of the place stands out.'], [19, 20, 'Something happens!', { roll: '@event' }]) },
+      'generic.notice': { name: 'Noticed', die: 'd20', rows: R([1, 7, 'Something small and odd lies here.'], [8, 17, 'A feature of the place stands out.'], [18, 20, 'Something happens!', { roll: '@event' }]) },
       'generic.enc.wilderness': { name: 'Wilderness encounter (generic)', die: 'd20', rows: R([1, 2, 'Tracks cross your path: something big passed recently.'], [3, 4, 'A traveller who needs help.', {}], [5, 6, 'An abandoned camp, still warm.'], [7, 8, 'Weather turns suddenly.'], [9, 10, 'A merchant caravan.'], [11, 12, 'Ruins half hidden by growth.'], [13, 14, 'A wounded animal.'], [15, 16, 'Bandits demand a toll.'], [17, 18, 'Monster: medium encounter.', { encounter: 'medium' }], [19, 20, 'Monster: hard encounter.', { encounter: 'hard' }]) },
       'generic.enc.urban': { name: 'Urban encounter (generic)', die: 'd20', rows: R([1, 3, 'A pickpocket brushes past you.'], [4, 6, 'A street preacher warns of doom.'], [7, 9, 'A brawl spills out of a tavern.'], [10, 12, 'A noble\'s procession blocks the road.'], [13, 15, 'Someone mistakes you for someone else.'], [16, 17, 'A desperate NPC asks for help.'], [18, 19, 'The watch questions you.'], [20, 20, 'Toughs jump you in an alley: medium encounter.', { encounter: 'medium' }]) },
       'generic.enc.dungeon': { name: 'Dungeon encounter (generic)', die: 'd20', rows: R([1, 3, 'Distant footsteps, then silence.'], [4, 6, 'A fresh corpse of an adventurer.'], [7, 9, 'Scratched warnings on the wall.'], [10, 12, 'A cold draught from a hidden gap.'], [13, 14, 'A prisoner begs to be freed.'], [15, 16, 'Wandering monsters: easy encounter.', { encounter: 'easy' }], [17, 19, 'Wandering monsters: medium encounter.', { encounter: 'medium' }], [20, 20, 'Something big: hard encounter.', { encounter: 'hard' }]) },
+      // ---- Describing the place: the site's own tables. Parts are rolled one from each list and read as one sentence. ----
+      'generic.dgn.room': { name: 'Room', parts: [['A cramped', 'A small', 'A modest', 'A broad', 'A long, narrow', 'A lofty', 'A low-ceilinged', 'A huge'],
+        ['square chamber', 'round chamber', 'vaulted hall', 'rough-hewn cellar', 'pillared room', 'L-shaped room', 'sunken room, three steps down,', 'gallery with a balcony', 'domed chamber', 'half-collapsed room'],
+        ['with no other way out.', 'with one more exit.', 'with one more exit.', 'with two more exits.', 'with two more exits.', 'with three more exits.', 'with an exit in every wall.', 'with one more exit and a hatch in the floor.'],
+        ['Dust lies thick and undisturbed.', 'The air is damp and smells of rot.', 'Scorch marks blacken one wall.', 'Water drips steadily somewhere.', 'Smashed furniture is heaped in a corner.', 'It is strangely clean.', 'Faded murals cover the walls.', 'Cobwebs hang in sheets.', 'A cold draught stirs the dust.', 'Fresh footprints cross the floor.', 'Rubble covers half the floor.', 'It is warm, and smells of smoke.']] },
+      'generic.dgn.room_contents': { name: 'Room contents', die: 'd20', rows: R([1, 6, 'Empty.'], [7, 9, 'Nothing lives here, but something catches the eye.', { roll: 'generic.feature' }], [10, 11, 'Someone left a trace.', { roll: 'generic.clue' }], [12, 13, 'It is trapped.', { roll: 'generic.trap' }], [14, 15, 'Something bars the way.', { roll: 'generic.challenge' }],
+        [16, 17, 'Something lives here.', { encounter: 'easy' }], [18, 19, 'Guards, and something worth guarding.', { encounter: 'medium' }], [20, 999, 'A lair. Its owner is home, and so is its hoard.', { encounter: 'hard' }]) },
+      'generic.dgn.passage': { name: 'Passage', parts: [['A narrow', 'A wide', 'A low', 'A sloping', 'A winding', 'A straight', 'A flooded, ankle-deep', 'A crumbling'], ['corridor', 'tunnel', 'stepped passage', 'gallery', 'crawlway', 'arched hallway'],
+        ['runs a short way', 'runs a short way', 'runs a fair way', 'runs a long way', 'runs on out of sight'], ['to a door.', 'to a door.', 'to a room.', 'to a fork, left or right.', 'to a crossroads.', 'to a dead end.', 'to stairs.', 'and turns a corner to a door.', 'past a side door, then on.']] },
+      'generic.dgn.passage_contents': { name: 'Passage contents', die: 'd20', rows: R([1, 11, 'Empty.'], [12, 13, 'Someone came this way.', { roll: 'generic.clue' }], [14, 15, 'It is trapped.', { roll: 'generic.trap' }], [16, 17, 'Something odd.', { roll: 'generic.feature' }], [18, 999, 'Something is coming the other way.', { encounter: 'easy' }]) },
+      'generic.dgn.door': { name: 'Door', list: ['Wooden, unlocked.', 'Wooden, unlocked.', 'Ajar: you can peek through.', 'Hanging off its hinges.', 'A curtain of hide, no door.', 'Wooden, stuck: DC 12 Athletics check to force it.', 'Wooden, locked: DC 15 Sleight of Hand check with Thieves\' Tools, or DC 15 Athletics check to break it.',
+        'Iron-bound, locked: DC 15 Sleight of Hand check with Thieves\' Tools, or DC 20 Athletics check to break it.', 'A stone slab: DC 15 Athletics check to slide it.', 'A lowered portcullis: DC 18 Athletics check to lift it, or find the winch.', 'Barred from the far side: DC 18 Athletics check to break it.', 'Locked, with a keyhole big enough to look through: DC 15 Sleight of Hand check with Thieves\' Tools.'] },
+      'generic.dgn.stairs': { name: 'Stairs', list: ['Down one level.', 'Down one level.', 'Up one level.', 'Down two levels.', 'A spiral stair, both up and down.', 'A shaft with a ladder, down.', 'Broken steps down: DC 12 Acrobatics check or fall 10 feet.', 'A ramp down, slick with damp.'] },
+      'generic.cave.tunnel': { name: 'Tunnel', parts: [['A tight', 'A twisting', 'A wide', 'A steep', 'A dripping', 'A dry, sandy'], ['tunnel', 'fissure', 'lava tube', 'stream bed', 'crawl'], ['climbs', 'drops', 'winds on', 'narrows, then opens'], ['to a cavern.', 'to a cavern.', 'to a fork.', 'to a dead end.', 'to a ledge over a drop.', 'to running water.', 'and loops back on itself.']] },
+      'generic.cave.cavern': { name: 'Cavern', parts: [['A vast', 'A cramped', 'A tall', 'A low', 'An echoing', 'A glittering'], ['cavern', 'grotto', 'chamber', 'cave'], ['hung with stalactites,', 'split by a chasm,', 'half filled by a still pool,', 'carpeted with pale fungus,', 'thick with bats,', 'littered with bones,', 'crossed by a stream,', 'lit by a crack to the sky,'], ['with one tunnel out.', 'with two tunnels out.', 'with three tunnels out.', 'with no other way out.']] },
+      'generic.city.street': { name: 'Street', parts: [['A narrow', 'A broad', 'A crooked', 'A steep', 'A muddy', 'A cobbled', 'A crowded', 'A quiet'], ['lane', 'street', 'alley', 'market row', 'square', 'canal-side walk', 'stair street', 'avenue'],
+        ['lined with shops.', 'of leaning houses.', 'full of stalls and shouting.', 'beside a temple.', 'of workshops and smoke.', 'past a walled manor.', 'of taverns and noise.', 'under washing lines.', 'by the town wall.', 'near the gate.'],
+        ['Children chase a dog.', 'A cart has shed its load.', 'Two neighbours argue loudly.', 'A crier reads the news.', 'Someone is watching you.', 'A funeral passes.', 'A beggar holds out a bowl.', 'Guards walk by, bored.', 'A street performer draws a crowd.', 'It smells of baking bread.', 'A door slams and someone runs.', 'Rain has left deep puddles.']] },
+      'generic.wild.forest': { name: 'Forest', parts: [['Old oaks crowd close', 'Tall pines stand in ranks', 'Birch and bracken thin out', 'A deer trail threads the undergrowth', 'Fallen trunks block the way', 'A mossy hollow opens'], ['beside a cold stream.', 'under a canopy that hides the sky.', 'around a clearing of stumps.', 'where mushrooms ring a dead tree.', 'and the birds have gone quiet.', 'below a hill crowned with standing stones.']] },
+      'generic.wild.grassland': { name: 'Grassland', parts: [['Waist-high grass rolls away', 'A dirt track crosses open pasture', 'Low rises hide the horizon', 'Wildflowers cover the plain', 'A lone tree marks the way', 'Grazed turf stretches flat'], ['under a huge sky.', 'toward a line of distant smoke.', 'past an old boundary stone.', 'beside a slow, brown river.', 'where a herd has trampled a wide path.', 'around the bones of a burned farmstead.']] },
+      'generic.wild.hills': { name: 'Hills', parts: [['Heather-covered slopes rise', 'A sheep track climbs', 'Rounded hills fold into each other', 'A stony ridge runs', 'Gorse and scree cover the hillside', 'A narrow valley cuts'], ['toward a ruined watchtower.', 'past a tarn of black water.', 'above a village of slate roofs.', 'between two barrow mounds.', 'where the wind never drops.', 'beside a quarry long abandoned.']] },
+      'generic.wild.mountain': { name: 'Mountain', parts: [['A goat path clings', 'Bare rock climbs steeply', 'A high pass opens', 'Scree slides underfoot', 'A cold torrent tumbles', 'Snow patches linger'], ['above a dizzying drop.', 'between two jagged peaks.', 'beneath circling eagles.', 'past a cairn of piled stones.', 'where thin air shortens the breath.', 'below a cave mouth, dark and wide.']] },
+      'generic.wild.arctic': { name: 'Arctic', parts: [['Wind-packed snow stretches', 'Blue ice cracks and groans', 'A frozen river winds', 'Drifts bury everything', 'Bare black rocks break the white', 'A low sun glares'], ['to a blurred horizon.', 'beside a wall of glacier.', 'under a sky of shifting lights.', 'around the ribs of some huge beast.', 'where tracks vanish as you watch.', 'near a hunters\' shelter of hide and bone.']] },
+      'generic.wild.desert': { name: 'Desert', parts: [['Dunes march in long waves', 'Cracked salt flats shimmer', 'Red rock towers stand', 'A dry riverbed winds', 'Thorn scrub dots the gravel', 'Heat haze swallows the distance'], ['toward a smudge of green.', 'under a white, pitiless sun.', 'around half-buried ruins.', 'beside the bleached bones of a camel.', 'where the wind sings in the stone.', 'past a well with a broken rope.']] },
+      'generic.wild.swamp': { name: 'Swamp', parts: [['Black water spreads', 'Reeds close in overhead', 'Twisted trees stand knee-deep', 'A causeway of rotten logs runs', 'Mist lies low', 'Mud sucks at every step'], ['between islands of firm ground.', 'around a leaning stilt hut.', 'where bubbles rise and burst.', 'under clouds of biting flies.', 'past pale lights that drift away.', 'beside a drowned stone road.']] },
+      'generic.wild.coastal': { name: 'Coast', parts: [['Grey waves pound', 'A shingle beach curves', 'Chalk cliffs drop sheer', 'Dunes and marram grass run', 'Tide pools glitter', 'A sea fog rolls in'], ['below a lonely lighthouse.', 'around the ribs of a wreck.', 'toward a fishing village.', 'past caves the tide has cut.', 'where gulls wheel and scream.', 'beside nets hung out to dry.']] },
+      'generic.wild.underdark': { name: 'Underdark', parts: [['A tunnel wide as a road runs', 'Glowing fungus lights the way', 'A black lake laps', 'Pillars of stone rise', 'A chasm falls away', 'Warm, wet air drifts'], ['into silence.', 'beneath a ceiling lost in the dark.', 'past webs as thick as rope.', 'toward a faint, steady hammering.', 'where something has scraped the walls.', 'beside a bridge of fused bone.']] },
       'generic.intention': { name: 'Monster intention (generic)', die: 'd100', bossBonus: 15, rows: R([1, 5, 'Panics and flees.', { tag: 'flee' }], [6, 12, 'Curious, keeps its distance.', { tag: 'curious' }], [13, 20, 'Stalks you, waiting for weakness.', { tag: 'stalk' }], [21, 28, 'Harasses from range.', { tag: 'ranged' }], [29, 34, 'Wants to take you alive.', { tag: 'capture' }], [35, 75, 'Attacks.', { tag: 'attack' }], [76, 88, 'Defends its territory.', { tag: 'territorial' }], [89, 999, 'Furious, fights to the death.', { tag: 'enraged' }]) },
       'generic.monster_ai': { name: 'Monster tactics (generic)', die: 'd100', rows: R([1, 40, 'Attacks its target.', { tag: 'attack' }], [41, 60, 'Uses its best attack.', { tag: 'powerful' }], [61, 75, 'Uses a secondary attack.', { tag: 'secondary' }], [76, 88, 'Backs off and fires, or Dodges.', { tag: 'rangedOrDodge' }], [89, 95, 'Wavers: flees if the fight is going badly.', { tag: 'flee30' }], [96, 999, 'Surrenders or flees if badly hurt.', { tag: 'surrender' }]) },
       'generic.emotion': { name: 'Mood (generic)', die: 'd20', rows: R([1, 2, 'Hostile (-5)', { mod: -5, emotion: 'Hostile' }], [3, 5, 'Suspicious (-3)', { mod: -3, emotion: 'Suspicious' }], [6, 8, 'Wary (-1)', { mod: -1, emotion: 'Wary' }], [9, 13, 'Neutral (0)', { mod: 0, emotion: 'Neutral' }], [14, 16, 'Curious (+1)', { mod: 1, emotion: 'Curious' }], [17, 19, 'Friendly (+3)', { mod: 3, emotion: 'Friendly' }], [20, 20, 'Delighted (+5)', { mod: 5, emotion: 'Delighted' }]) },
