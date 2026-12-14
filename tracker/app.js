@@ -680,10 +680,11 @@
 
   // ---------- Journal page: the story and every log line, by in-game day, exported as Markdown ----------
   let jShown = null;   // the day on screen
+  const jF = { kind: '', q: '' };   // the journal's filter: a kind of line, and a search across every day
   const jDays = () => [...new Set([...S.journal.entries.map(e => e.day), S.journal.day])].sort((a, b) => a - b);
   function renderJournal() {
     const J = S.journal, ds = jDays(); if (!ds.includes(jShown)) jShown = J.day;
-    const info = J.days[jShown] || {}, list = J.entries.map((e, i) => [e, i]).filter(([e]) => e.day === jShown);
+    const info = J.days[jShown] || {}, list = T.journalFilter(J.entries, { day: jShown, kind: jF.kind, q: jF.q });
     $('tab-journal').innerHTML = `
       <section class="card"><div class="row"><h2>Journal</h2><button class="small" data-act="jNextDay">Start day ${J.day + 1}</button></div>
         <div class="row gap"><span>🕰️ <b>${T.clockText(J)}</b></span><button class="small" data-act="jHour" title="An hour passes">+1 hour</button></div>
@@ -691,7 +692,10 @@
         <p class="small muted">Counted for one person: each new day uses ${S.roster.length} of each for your party of ${S.roster.length}. Leave a box empty to not track it.</p>
         <div class="grid2"><label>Day <select id="jDay">${ds.slice().reverse().map(d => `<option value="${d}"${d === jShown ? ' selected' : ''}>Day ${d}${(J.days[d] || {}).title ? ': ' + esc(J.days[d].title) : ''}${d === J.day ? ' (today)' : ''}</option>`).join('')}</select></label>
           <label>Title <input id="jTitle" value="${esc(info.title || '')}" placeholder="Give this day a title"></label></div></section>
-      <section class="card"><ul class="log">${list.map(([e, i]) => `<li class="row"><span${e.kind === 'story' ? '' : ' class="muted"'}>${e.kind === 'story' ? esc(e.text).replace(/\n/g, '<br>') : e.text}</span><button class="ghost small" data-act="jDel" data-i="${i}" aria-label="Delete this line">✕</button></li>`).join('') || '<li class="muted small">Nothing on this day yet. Rolls land here as you play.</li>'}</ul>
+      <section class="card"><div class="row gap"><input id="jQ" type="search" placeholder="Search every day" aria-label="Search the journal" value="${esc(jF.q)}"></div>
+        <div class="chips">${[['', 'All'], ['story', 'Story'], ['solo', '🔮 Solo'], ['rolls', 'Rolls']].map(([k, l]) => `<button class="chip${k === jF.kind ? ' on' : ''}" data-act="jKind" data-k="${k}" aria-pressed="${k === jF.kind}">${l}</button>`).join('')}</div>
+        ${jF.q.trim() ? `<p class="small muted">${list.length} line${list.length === 1 ? '' : 's'} on any day.</p>` : ''}
+        <ul class="log">${list.map(([e, i]) => `<li class="row"><span${e.kind === 'story' ? '' : ' class="muted"'}>${jF.q.trim() ? `<b>Day ${e.day}</b> ` : ''}${e.kind === 'story' ? esc(e.text).replace(/\n/g, '<br>') : e.text}</span><button class="ghost small" data-act="jDel" data-i="${i}" aria-label="Delete this line">✕</button></li>`).join('') || `<li class="muted small">${jF.q.trim() || jF.kind ? 'Nothing matches.' : 'Nothing on this day yet. Rolls land here as you play.'}</li>`}</ul>
         <label>Add a story line <textarea id="jStory" rows="3" placeholder="What happened?"></textarea></label>
         <div class="row end"><button data-act="jAddStory">Add</button></div></section>
       <section class="card row gap wrap"><button class="primary" data-act="jExport">Export day ${jShown} (Markdown)</button><button data-act="jExport" data-all="1">Export whole journal</button></section>`;
@@ -1872,6 +1876,7 @@
       case 'notesToJournal': { const t = String(c.notes || '').trim(); if (!t) return; jAdd('story', t); c.notes = ''; toast(`Added to the journal, day ${S.journal.day}.`); break; }
       case 'jNextDay': pass('morning'); break;
       case 'jHour': pass(1); break;
+      case 'jKind': jF.kind = b.dataset.k; break;
       case 'jAddStory': { const t = ($('jStory').value || '').trim(); if (!t) return; S.journal.entries.push({ t: Date.now(), day: jShown, kind: 'story', text: t }); break; }
       case 'jDel': S.journal.entries.splice(+b.dataset.i, 1); break;
       case 'jExport': return jExport(!!b.dataset.all);
@@ -1883,6 +1888,7 @@
     const t = ev.target;
     if (t.id === 'notes') { C().notes = t.value; save(); }
     else if (t.id === 'jDay') { jShown = +t.value; render(); }
+    else if (t.id === 'jQ') { jF.q = t.value; render(); }
     else if (t.id === 'supFood' || t.id === 'supWater') { (S.supplies = S.supplies || {})[t.id === 'supFood' ? 'food' : 'water'] = t.value === '' ? '' : Math.max(0, parseInt(t.value, 10) || 0); render(); }
     else if (t.id === 'jTitle') { (S.journal.days[jShown] = S.journal.days[jShown] || {}).title = t.value.trim(); render(); }
     else if (t.id === 'gp') { (C().currency = C().currency || {}).gp = Math.max(0, +t.value || 0); render(); }

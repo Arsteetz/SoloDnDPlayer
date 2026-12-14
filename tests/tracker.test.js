@@ -181,6 +181,12 @@ assert.deepEqual(T.travelTime(40, 'normal'), { days: 1, hours: 6 }); assert.deep
 assert.deepEqual(T.eatDay({ food: 5, water: '' }, 2), { food: 3, short: { food: 0 } });
 assert.deepEqual(T.eatDay({ food: 1, water: 0 }, 2), { food: 0, water: 0, short: { food: 1, water: 2 } });
 
+// journal filters: one day's lines by kind; a search looks at every day and ignores the markup
+{ const es = [{ day: 1, kind: 'story', text: 'We met Vey' }, { day: 1, kind: 'mech', text: '🔮 <b>Oracle</b>: Yes' }, { day: 2, kind: 'mech', text: '<b>Vey</b> takes 4 damage' }];
+  assert.deepEqual(T.journalFilter(es, { day: 1 }).map(x => x[1]), [0, 1]); assert.deepEqual(T.journalFilter(es, { day: 1, kind: 'solo' }).map(x => x[1]), [1]);
+  assert.deepEqual(T.journalFilter(es, { day: 1, q: 'vey' }).map(x => x[1]), [0, 2]); assert.deepEqual(T.journalFilter(es, { day: 1, q: 'vey', kind: 'rolls' }).map(x => x[1]), [2]);
+  assert.deepEqual(T.journalFilter(es, { day: 1, q: 'b>' }), []); }
+
 console.log('hit dice ok');
 
 // Save files: a campaign backup round-trips; a hero export and an old dashboard sheet still read as heroes.
