@@ -51,7 +51,9 @@ input.narrow, .narrow { width:4.5rem; flex:none; }
 label { display:block; font-size:.8125rem; color:var(--muted); margin:8px 0; }
 
 .top { position:sticky; top:0; z-index:5; display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 16px; background:rgba(9,9,11,.85); -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px); border-bottom:1px solid var(--line); }
-.top strong { font-weight:600; letter-spacing:-.01em; margin-right:auto; }
+.top strong { font-weight:600; letter-spacing:-.01em; margin-right:auto; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+@media (max-width:440px) { .top strong { display:none; } }
+.top .quick { display:flex; gap:6px; margin-right:auto; } #dlg .chip[data-act^=q] { text-transform:none; } .top .quick button { min-width:44px; padding:4px 8px; font-size:1.05rem; }
 .seg { display:flex; padding:2px; background:var(--field); border:1px solid var(--edge); border-radius:var(--r-sm); }
 .seg button { border:0; border-radius:6px; background:transparent; min-height:36px; padding:6px 10px; font-size:.8125rem; flex:1; white-space:nowrap; color:var(--muted); }
 .seg button[aria-pressed=true] { background:var(--accent); color:var(--on-accent); }

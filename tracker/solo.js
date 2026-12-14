@@ -43,10 +43,15 @@
   const AREAS = [['wild', 'Wilderness'], ['wildspecial', 'Special wilderness'], ['room', 'Room'], ['roomspecial', 'Special room'], ['passage', 'Passage']];
   const btn = (act, label, extra = '') => `<button class="small" data-solo="${act}" ${extra}>${label}</button>`;
 
+  const oracleList = () => Object.entries(solo().oracles()).filter(([k]) => k !== 'npc');
+  function curOracle() { const orcs = oracleList(), k = solo().state.settings.oracle; return orcs.some(([x]) => x === k) ? k : (orcs.find(([x]) => x === 'tsat2') || orcs[0])[0]; }
+  // The quick bar's Oracle (any page): the likelihoods of the oracle picked on the Solo page. Returns the result.
+  const quick = { likes: () => solo().LIKELIHOOD ? E.solo.likeLabels(curOracle()) : [],
+    ask(q, v) { last = null; solo().ask(q || 'Oracle', v, { oracle: curOracle() }); keep(); return last; } };
+
   function render() {
     const so = solo(), st = so.state, w = st.world, has = id => !!so.table(id);
-    const orcs = Object.entries(so.oracles()).filter(([k]) => k !== 'npc');
-    const cur = orcs.some(([k]) => k === st.settings.oracle) ? st.settings.oracle : (orcs.find(([k]) => k === 'tsat2') || orcs[0])[0];
+    const orcs = oracleList(), cur = curOracle();
     const books = Object.values(reg()).map(p => p.name);
     const tables = Object.entries(so.tables()).sort((a, b) => String(a[1].name).localeCompare(b[1].name));
     const open = (st.threads || []).filter(t => t.status === 'open');
@@ -136,5 +141,5 @@
     keep();
   });
 
-  window.SoloUI = { render, solo, reload: () => { s = null; last = null; enc = null; } };   // reload: after Undo, read the stored state again
+  window.SoloUI = { render, solo, quick, reload: () => { s = null; last = null; enc = null; } };   // reload: after Undo, read the stored state again
 })();

@@ -53,6 +53,16 @@
     return { total: Math.max(0, total), text: parts.join(' ').replace(/^\+/, '') };
   }
 
+  // The dice roller: every die kept, so one can be rolled again. { dice: [{ d, s, v }], k, total, text }; total may go below 0.
+  function diceRoll(expr, rng = Math.random) {
+    const dice = [], ts = parseDice(expr); let k = 0;
+    ts.forEach(t => { if (t.k !== undefined) k += t.k; else for (let i = 0; i < Math.min(t.n, 100); i++) dice.push({ d: t.d, s: t.s, v: d(t.d, rng) }); });
+    return ts.length ? diceTotal({ expr: String(expr).replace(/\s+/g, ''), dice, k }) : null;
+  }
+  const diceTotal = r => Object.assign(r, { total: r.dice.reduce((a, x) => a + x.s * x.v, r.k),
+    text: r.dice.map(x => `${x.s < 0 ? '-' : ''}d${x.d}:${x.v}`).join(' ') + (r.k ? ` ${sign(r.k)}` : '') });
+  const reroll = (r, i, rng = Math.random) => { r.dice[i].v = d(r.dice[i].d, rng); r.rerolled = (r.rerolled || 0) + 1; return diceTotal(r); };
+
   // Text for "tell me what to roll": doubles dice on a crit.
   function diceLabel(expr, crit) {
     return parseDice(expr).map((t, i) => t.k !== undefined ? sign(t.k) : `${t.s < 0 ? '-' : (i ? '+' : '')}${t.n * (crit ? 2 : 1)}d${t.d}`)
@@ -370,6 +380,6 @@
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
-    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave,
+    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, diceRoll, reroll,
     freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs };
 })(typeof window !== 'undefined' ? window : globalThis);
