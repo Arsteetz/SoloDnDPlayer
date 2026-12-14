@@ -1279,14 +1279,32 @@
   // The sources holding a hero's conditions: one compact pill each, ✕ to end it.
   const condPills = c => (c.condFx || []).length ? `<div class="chips cond-fx">${c.condFx.map(x => `<span class="pill">${esc(x.k)}${x.src ? ` · ${esc(x.src)}` : ''}${x.rounds ? ` · ${x.rounds} rnd` : ''}${x.dc ? ` · ${ABN[x.abil] || ''} DC ${x.dc}` : ''}<button class="ghost small" data-act="condEnd" data-id="${x.id}" aria-label="End ${esc(x.k)}${x.src ? ' from ' + esc(x.src) : ''}">✕</button></span>`).join('')}</div>` : '';
   // End of a hero's turn: their save-ends conditions roll, timed ones count down.
+  // A save the app rolls for a hero: their bonus, their features' Advantage, their conditions and Exhaustion. Returns the total.
+  function autoSave(ch, ab, dc, vs) {
+    const p = P(ch), why = adv(p, 'save_' + ab, ...(vs ? ['save_vs_' + vs] : [])), cm = E.rules.d20Modifiers('save', heroLooks(ch), { ability: ab });
+    if (cm.autoFail) return -Infinity;
+    const mode = (why.length || cm.adv.length) && !cm.dis.length ? 'adv' : cm.dis.length && !(why.length || cm.adv.length) ? 'dis' : 'normal';
+    return HS.onD20(ch, p, env(), 'save', T.rollD20(saveOf(ch, p, ab) - cm.penalty, mode), { ability: ab, dc }).total;
+  }
   function condEndOfTurn(ch) {
-    return T.condTick(ch, (ab, dc, x) => {
-      if (!auto()) return null;
-      const p = P(ch), why = adv(p, 'save_' + ab, 'save_vs_' + x.k), cm = E.rules.d20Modifiers('save', heroLooks(ch), { ability: ab });
-      const mode = (why.length || cm.adv.length) && !cm.dis.length ? 'adv' : cm.dis.length && !(why.length || cm.adv.length) ? 'dis' : 'normal';
-      const r = HS.onD20(ch, p, env(), 'save', T.rollD20(saveOf(ch, p, ab) - cm.penalty, mode), { ability: ab, dc });
-      return r.total >= dc;
-    }).map(n => `${esc(ch.name || 'Hero')}: ${esc(n)}`);
+    return T.condTick(ch, (ab, dc, x) => auto() ? autoSave(ch, ab, dc, x.k) >= dc : null).map(n => `${esc(ch.name || 'Hero')}: ${esc(n)}`);
+  }
+  // ---------- traps (the Solo page): a check to find or disarm one, or the hero on screen springs it ----------
+  function skillCheck(k, dc, label) {
+    const c = C(), p = P(c); d20Test(label || T.SKILL_NAMES[k], skillBonus(c, p, k), adv(p, 'skill_' + k, 'check_' + T.SKILLS[k]), 'check', { ability: T.SKILLS[k], skill: k, proficient: !!c.skills[k] });
+    R.dc = String(dc); renderRoll();
+  }
+  function trapSpring(tr) {
+    const c = C(), p = P(c), who = esc(c.name || 'Hero'), x = T.trapAt(tr, T.level(c)), sv = tr.save, dmgText = x.parts.map(q => `${tr.darts ? '1d3 darts, each ' : ''}${q.dice} ${q.type}`).join(' plus ');
+    if (!auto()) { const m = `<b>${esc(tr.name)}</b> springs on ${who}: ${sv ? `roll a ${ABN[sv.abil]} save, DC ${x.dc}. On a failure` : 'no save:'} ${dmgText ? `take ${dmgText} with the Damage button` : ''}${tr.half ? ' (half on a success)' : ''}${tr.cond ? `${dmgText ? ', and' : ''} tick ${tr.cond[0]} ${tr.cond[1]}` : ''}. ${esc(tr.after || '')}`; log(m); return toast(m); }
+    const tot = sv ? autoSave(c, sv.abil, x.dc, tr.cond && tr.cond[0]) : null, ok = sv ? tot >= x.dc : false, out = [];
+    if (x.parts.length && (!ok || tr.half)) {
+      const n = tr.darts ? T.roll('1d3').total : 1, parts = x.parts.map(q => { let a = 0; for (let i = 0; i < n; i++) a += T.roll(q.dice).total; return { amount: ok ? Math.floor(a / 2) : a, type: q.type }; });
+      const d = HS.takeDamage(c, p, env(), parts, {}); out.push(`${tr.darts ? `${n} dart${n > 1 ? 's' : ''}: ` : ''}takes <b>${d.total}</b>${ok ? ' (half)' : ''} → ${c.hp}/${HS.maxHp(c, p)} HP${noteHtml(d.notes)}`); if (d.total) concentrationSave(c, d.total);
+    }
+    if (tr.cond && !ok) { T.condAdd(c, { k: tr.cond[0], src: `${tr.name}${tr.cond[0] === 'restrained' ? `, Athletics DC ${x.dc} to escape` : ''}` }); out.push(`<b>${tr.cond[0]}</b>${tr.cond[1] ? ': ' + esc(tr.cond[1]) : ''}`); }
+    const m = `<b>${esc(tr.name)}</b> springs on ${who}${sv ? `: ${ABN[sv.abil]} save ${tot === -Infinity ? 'fails' : tot} vs DC ${x.dc}, ${ok ? 'saved' : 'failed'}` : ''}${out.length ? '. ' + out.join('; ') : ok ? ': no effect' : ''}. <span class="muted">${esc(tr.after || '')}</span>`;
+    log(m); toast(m); render();
   }
   // A creature's turn starts: its turn resources back, the start-of-turn effects (the engine's, a pack's on.turnStart, a monster's recharge).
   function beginTurn(f) {
@@ -1843,6 +1861,6 @@
     if (FA && FA.ec && !FA.paid) FA.ec.x.econ = FA.ec.was;
     A = null; FA = null; R = null; Q = null; $('dlgBody').innerHTML = ''; render(); });
 
-  window.TrackerApp = { state: () => S, render, toast, log };   // log(html): the Play page's rolls and the journal
+  window.TrackerApp = { state: () => S, render, toast, log, skillCheck, trapSpring, hero: () => C() };   // log(html): the Play page's rolls and the journal
   render();
 })();
