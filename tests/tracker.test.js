@@ -170,3 +170,11 @@ console.log('hit dice ok');
   assert.equal(T.readSave({ name: 'Old', stats: {} }).char.name, 'Old');
   assert.equal(T.readSave({ foo: 1 }), null);
 }
+
+// The dice roller keeps each die; a reroll changes one and the total follows.
+{
+  const r = T.diceRoll('2d6 - 1d4 + 3', max);
+  assert.equal(r.total, 6 + 6 - 4 + 3); assert.equal(r.dice.length, 3); assert.equal(r.text, 'd6:6 d6:6 -d4:4 +3');
+  T.reroll(r, 0, min); assert.equal(r.total, 1 + 6 - 4 + 3); assert.equal(r.rerolled, 1);
+  assert.equal(T.diceRoll('hello'), null); assert.equal(T.diceRoll('1d4-5', min).total, -4);
+}

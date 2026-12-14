@@ -93,6 +93,34 @@
       : `<p class="instr">Roll <b>${R.adv === 'normal' ? 'd20' : '2d20, keep ' + (R.adv === 'adv' ? 'higher' : 'lower')} ${T.sign(b)}</b>${fxHint(fx)}${dc ? ` against DC ${dc}` : ''}</p>`;
     $('dlgBody').innerHTML = h;
   }
+  // ---------- quick bar: dice roller and Oracle, from any page ----------
+  let Q = null;   // { kind: 'dice'|'oracle', expr, r, q, res }
+  function openQuick(kind) { Q = { kind, expr: (Q && Q.expr) || '1d20', r: null, q: '', res: null }; renderQuick(); if (!$('dlg').open) $('dlg').showModal(); }
+  function renderQuick() {
+    const r = Q.r;
+    $('dlgBody').innerHTML = Q.kind === 'dice' ? `<h2>Dice</h2>
+      <div class="chips">${[4, 6, 8, 10, 12, 20, 100].map(n => `<button class="chip" data-act="qDie" data-v="${n}">d${n}</button>`).join('')}</div>
+      <div class="row gap"><input id="qExpr" value="${esc(Q.expr)}" placeholder="2d6+3" aria-label="Dice to roll" autocomplete="off"><button class="primary" data-act="qRoll">Roll</button></div>
+      ${r ? `<p class="result"><b>${r.total}</b> <span class="muted">${esc(r.expr)}${r.rerolled ? `, ${r.rerolled} rerolled` : ''}</span></p>
+        <p class="small muted">Tap a die to roll it again.</p><div class="chips">${r.dice.map((x, i) => `<button class="chip" data-act="qRe" data-i="${i}" aria-label="Reroll d${x.d}, now ${x.v}">${x.s < 0 ? '−' : ''}${x.v}<span class="muted small">/d${x.d}</span></button>`).join('')}${r.k ? `<span class="muted">${T.sign(r.k)}</span>` : ''}</div>` : ''}
+      <button class="ghost wide" data-act="close">Done</button>`
+      : `<h2>Oracle</h2><input id="qQ" value="${esc(Q.q)}" placeholder="Ask a yes/no question…" aria-label="Question">
+      <div class="chips">${window.SoloUI.quick.likes().map(([k, l]) => `<button class="chip" data-act="qAsk" data-v="${k}" style="text-transform:none">${esc(l)}</button>`).join('')}</div>
+      ${Q.res ? `<p class="solo-last"><b>${esc(Q.res.title)}</b><br>${esc(Q.res.text).replace(/\n/g, '<br>')}</p>` : ''}
+      <button class="ghost wide" data-act="close">Done</button>`;
+  }
+  function quickAct(act, b) {
+    if (act === 'qAsk') { Q.q = $('qQ').value.trim(); Q.res = window.SoloUI.quick.ask(Q.q, b.dataset.v); }
+    else if (act === 'qRe') { T.reroll(Q.r, +b.dataset.i); log(`🎲 Reroll: <b>${Q.r.total}</b> <span class="muted">(${esc(Q.r.expr)}: ${esc(Q.r.text)})</span>`); }
+    else {
+      if (act === 'qDie') $('qExpr').value = '1d' + b.dataset.v;
+      const r = T.diceRoll($('qExpr').value); Q.expr = $('qExpr').value;
+      if (!r) return toast('Type dice like <b>2d6+3</b>.');
+      Q.r = r; log(`🎲 <b>${r.total}</b> <span class="muted">(${esc(r.expr)}: ${esc(r.text)})</span>`);
+    }
+    renderQuick(); render();
+  }
+
   function rollGo() {
     const c = C(), cm = R.cond, b = R.bonus - cm.penalty, dc = parseInt(R.dc, 10), vs = dc ? ` vs DC ${dc}` : '';
     if (cm.autoFail) R.res = `<b>${esc(R.label)}</b>${vs}: <b class="miss">fails</b> <span class="muted">(${esc(cm.autoFail)})</span>`;
@@ -1342,6 +1370,8 @@
     const b = ev.target.closest('[data-act],[data-mode],[data-tab]'); if (!b) return; const act0 = b.dataset.act;
     if (b.dataset.mode) { S.mode = b.dataset.mode; toast(auto() ? 'Auto roll: the app rolls the dice.' : 'Tell me what to roll: you roll real dice and type in the result.'); return render(); }
     if (act0 === 'undo') return undo();
+    if (act0 === 'quick') return openQuick(b.dataset.v);
+    if (/^q(Die|Roll|Re|Ask)$/.test(act0 || '')) return quickAct(act0, b);
     if (b.dataset.tab) { S.tab = b.dataset.tab; window.scrollTo(0, 0); return render(); }
     const c = C(), act = b.dataset.act, id = b.dataset.id;
     const amt = () => Math.max(0, parseInt(($('hpAmt') || {}).value, 10) || 0);
@@ -1682,7 +1712,7 @@
   $('dlg').addEventListener('close', () => {
     if (A && A.ec && !(A.paid || A.outcome || A.dmgDone)) A.ec.x.econ = A.ec.was;   // closed before anything was rolled: nothing spent
     if (FA && FA.ec && !FA.paid) FA.ec.x.econ = FA.ec.was;
-    A = null; FA = null; R = null; $('dlgBody').innerHTML = ''; render(); });
+    A = null; FA = null; R = null; Q = null; $('dlgBody').innerHTML = ''; render(); });
 
   window.TrackerApp = { state: () => S, render, toast, log };   // log(html): the Play page's rolls and the journal
   render();
