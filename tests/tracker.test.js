@@ -170,6 +170,13 @@ assert.equal(T.clockText({ day: 3, hour: 14 }), 'Day 3, 14:00 (afternoon)'); ass
 // travel pace (2024): 40 miles at a Normal pace is a day and 6 hours; a Fast day is 30 miles
 assert.deepEqual(T.travelTime(40, 'normal'), { days: 1, hours: 6 }); assert.deepEqual(T.travelTime(30, 'fast'), { days: 1, hours: 0 }); assert.deepEqual(T.travelTime(5, 'slow'), { days: 0, hours: 3 });
 
+// treasure: every die at its lowest; a hoard's items come from the catalog when it has that rarity, else "of your choice"
+{ const low = { rng: () => 0 }, cat = [{ name: 'Potion of Healing', rarity: 'common' }];
+  assert.equal(T.loot(0, 'each', cat, 3, low).gp, 9); assert.equal(T.loot(2, 'each', cat, 1, low).gp, 200);
+  assert.deepEqual(T.loot(0, 'hoard', cat, 1, low), { gp: 200, items: [], text: '200 GP.' });   // 1d4-1 at its lowest: no items
+  const h = T.loot(1, 'hoard', cat, 1, low); assert.equal(h.gp, 800); assert.deepEqual(h.items, ['An uncommon magic item of your choice']);
+  const hi = T.loot(0, 'hoard', cat, 1, { rng: () => 0.74 }); assert.ok(hi.items.length === 2 && hi.items.every(n => /Potion|uncommon/.test(n))); }
+
 console.log('hit dice ok');
 
 // Save files: a campaign backup round-trips; a hero export and an old dashboard sheet still read as heroes.
