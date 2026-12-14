@@ -63,6 +63,21 @@
   }
 
   const H = () => App().HAZARDS;
+  // An extended challenge: successes before failures, counted by you. Kept in the campaign state, so Undo and backups have it.
+  const chalSet = { need: 3, fail: 3 };   // the two boxes, kept across the page's redraws
+  function challengeCard() {
+    const ch = App().state().challenge;
+    return `<h3>Extended challenge</h3>${ch ? `<p class="small"><b>${ch.ok}/${ch.need}</b> successes · <b>${ch.bad}/${ch.fail}</b> failures</p>
+      <div class="row gap wrap">${btn('chal', '✓ Success', 'data-v="ok"')}${btn('chal', '✗ Failure', 'data-v="bad"')}${btn('chal', 'End', 'data-v="end"')}</div>`
+      : `<div class="row gap"><label class="small">Successes <input id="chalNeed" type="number" min="1" value="${chalSet.need}" class="narrow"></label><label class="small">before failures <input id="chalFail" type="number" min="1" value="${chalSet.fail}" class="narrow"></label>${btn('chal', 'Start', 'data-v="start"')}</div>`}`;
+  }
+  function challenge(so, v) {
+    const S = App().state(), ch = S.challenge;
+    if (v === 'start') { S.challenge = { need: chalSet.need, fail: chalSet.fail, ok: 0, bad: 0 }; return so.add('event', 'Extended challenge', `${S.challenge.need} successes before ${S.challenge.fail} failures.`); }
+    if (v === 'end' || !ch) { delete S.challenge; return; }
+    ch[v]++;
+    if (ch.ok >= ch.need || ch.bad >= ch.fail) { so.add('event', 'Extended challenge', ch.ok >= ch.need ? `Success, with ${ch.bad} failure${ch.bad === 1 ? '' : 's'} along the way.` : `Failed, with ${ch.ok} of ${ch.need} successes.`); delete S.challenge; }
+  }
   function render() {
     const so = solo(), st = so.state, w = st.world, has = id => !!so.table(id);
     const orcs = oracleList(), cur = curOracle();
@@ -89,7 +104,7 @@
       </section>
       ${trapCard()}
       <section class="card"><h2>Hazards</h2><p class="small muted">On ${esc(App().hero().name || 'the hero on screen')}.</p>
-        <div class="row gap"><input id="soloFall" type="number" inputmode="numeric" min="0" step="10" placeholder="Fall, ft" aria-label="Feet fallen" class="narrow"><label class="small"><input type="checkbox" id="soloFallWater"> into water, check made</label>${btn('haz', '🪂 Fall', `data-v="falling" title="${esc(H().falling)}"`)}</div>
+        <div class="row gap"><input id="soloFall" type="number" inputmode="numeric" min="0" step="10" placeholder="ft" aria-label="Feet fallen" class="narrow"><label class="small"><input type="checkbox" id="soloFallWater"> into water, check made</label>${btn('haz', '🪂 Fall', `data-v="falling" title="${esc(H().falling)}"`)}</div>
         <div class="row gap wrap">${btn('haz', '🔥 Burning: 1d4', `data-v="burning" title="${esc(H().burning)}"`)}${btn('haz', '🫁 Out of breath', `data-v="suffocation" title="${esc(H().suffocation)}"`)}${btn('haz', '💧 No water today', `data-v="dehydration" title="${esc(H().dehydration)}"`)}
           ${btn('haz', '🍞 Half rations', `data-v="malnutrition" title="${esc(H().malnutrition)}"`)}${btn('haz', '🍽️ Starving (day 5+)', `data-v="starving" title="${esc(H().malnutrition)}"`)}</div>
         <details class="small"><summary class="muted">The rules</summary>${Object.values(H()).map(t => `<p>${esc(t)}</p>`).join('')}</details>
@@ -97,6 +112,8 @@
       <section class="card"><h2>Generators</h2>
         <div class="row gap wrap">${btn('npc', '🧑 NPC')}${btn('quest', '📜 Quest')}${btn('villain', '😈 Villain')}${btn('tavern', '🍺 Tavern')}${btn('rumour', '👂 Rumour')}${btn('challenge', '🧗 Skill challenge')}
           ${btn('weather', '🌦️ Weather')}${btn('travel', '🧭 Travel day')}${btn('camp', '🏕️ Night camp')}${btn('fate', '🌅 Fate')}</div>
+        ${last && window.Tracker.checksIn(last.text).length ? `<div class="row gap wrap">${window.Tracker.checksIn(last.text).map((x, i) => btn('lastCheck', `🎲 ${esc(x.label)}`, `data-v="${i}"`)).join('')}</div>` : ''}
+        ${challengeCard()}
         <h3>Dungeon</h3>
         <div class="row gap wrap">${btn('dgn', '🏰 New dungeon', 'data-v="start"')}${has('tsat1.dgn.room') ? btn('dgn', '🚪 Room', 'data-v="room"') + btn('dgn', '➡️ Passage', 'data-v="passage"') : ''}
           ${['door', 'stairs', 'secret_door', 'trap'].filter(k => has('tsat1.dgn.' + k)).map(k => btn('dgn', cap(k.replace('_', ' ')), `data-v="${k}"`)).join('')}
@@ -145,6 +162,8 @@
         const e = hit('encounter'); follow = { npc: (hit('npc') || {}).npc, clue: clue && clue.replace(/^🔎 Clue: /, '') };
         if (e && e.encounter.monsters.length) { enc = e.encounter; intro(so, /^wild/.test(so.state.world.area || 'room')); } break; }
       case 'intro': intro(so); break;
+      case 'lastCheck': { const x = window.Tracker.checksIn(last.text)[+v]; return App().skillCheck(x.k, x.dc, `${last.title}: ${x.label}`); }
+      case 'chal': challenge(so, v); break;
       case 'haz': return App().hazard(v === 'starving' ? 'malnutrition' : v, { feet: $('soloFall').value, water: $('soloFallWater').checked, starving: v === 'starving' });
       case 'trapRandom': { const list = window.Tracker.trapsFor(window.Tracker.level(App().hero())); trapN = pick(list).name; so.add('event', 'Trap', `${trapN}: ${list.find(t => t.name === trapN).trigger}.`); break; }
       case 'trapCheck': { const tr = window.Tracker.TRAPS.find(t => t.name === trapN), [k, dc, what] = tr.detect[+v]; return App().skillCheck(k, dc, `${tr.name}: ${what.split(' (')[0]}`); }
@@ -178,6 +197,7 @@
     else if (t.id === 'soloEnv') so.state.world.env = t.value;
     else if (t.id === 'soloTerrain') so.state.world.terrain = t.value;
     else if (t.id === 'soloArea') so.state.world.area = t.value;
+    else if (t.id === 'chalNeed' || t.id === 'chalFail') { chalSet[t.id === 'chalNeed' ? 'need' : 'fail'] = Math.max(1, parseInt(t.value, 10) || 3); return; }
     else if (t.id === 'soloTrap') { trapN = t.value; return App().render(); }
     else if (t.id === 'soloTable' && t.value) { so.logRoll(t.value, { kind: 'table', title: (so.table(t.value) || {}).name }); App().render(); }
     else return;

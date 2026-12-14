@@ -461,6 +461,15 @@
   const trapAt = (tr, lvl) => ({ dc: tr.save ? at(tr.save.dc, band(lvl)) : 0, parts: (tr.dmg || []).map(([d, type]) => ({ dice: at(d, band(lvl)), type })) });
   const trapsFor = lvl => TRAPS.filter(t => band(lvl) >= (t.min || 0));
 
+  // The checks a line of text asks for ("DC 12 Athletics check", "DC 13 Intelligence check", "DC 15 Wisdom (Perception)"): [{ k, dc, label }],
+  // k a skill key or an ability key. Saves are left out: they are not the hero's choice to roll here.
+  function checksIn(text) {
+    const out = [], names = Object.entries(SKILL_NAMES).map(([k, n]) => [k, n]).concat(ABILS.map(a => [a, { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' }[a]]));
+    String(text || '').replace(/DC (\d+) ([A-Z][a-z]+(?: of Hand| Handling)?)(?: \(([A-Z][a-z]+(?: of Hand| Handling)?)\))?(?! sav)/g, (all, dc, a, b) => {
+      const hit = names.find(([, n]) => n.toLowerCase() === String(b || a).toLowerCase()); if (hit) out.push({ k: hit[0], dc: +dc, label: `${hit[1]} DC ${dc}` }); return all; });
+    return out;
+  }
+
   // A save file: a whole campaign ({ campaign: 1, tracker, solo }), one hero ({ char, riders }), or an old dashboard sheet.
   const campaignFile = (tracker, solo) => ({ campaign: 1, saved: new Date().toISOString(), tracker, solo: solo || null });
   function readSave(d) {
@@ -473,6 +482,6 @@
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
-    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, leaning, diceRoll, reroll, condAdd, condDrop, condTick, DEFEAT, balanceWarnings, roundDamage, TRAPS, trapAt, trapsFor,
+    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, checksIn, leaning, diceRoll, reroll, condAdd, condDrop, condTick, DEFEAT, balanceWarnings, roundDamage, TRAPS, trapAt, trapsFor,
     freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs };
 })(typeof window !== 'undefined' ? window : globalThis);
