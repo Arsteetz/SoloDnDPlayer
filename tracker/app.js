@@ -376,7 +376,7 @@
       <section class="card"><h2>Party</h2>${[['hero', 'Heroes'], ['sidekick', 'Sidekicks (take class levels)'], ['companion', 'Companions (familiars, steeds, summons: at their stat block)']].map(([k, label]) => { const xs = S.roster.map((h, i) => [h, i]).filter(([h]) => window.Build.kindOf(h.char) === k);
         return xs.length ? `<h3>${label}</h3><div class="chips">${xs.map(([h, i]) => `<button class="chip ${i === S.active ? 'on' : ''}" data-act="hero" data-i="${i}" aria-pressed="${i === S.active}">${esc(h.char.name || 'New hero')}</button>`).join('')}</div>` : ''; }).join('')}
         <div class="row gap wrap"><button class="primary" data-act="newChar">New hero</button>${window.Build.sidekickClasses().length ? '<button data-act="sidekick">Add sidekick</button>' : ''}<button data-act="companion">Add companion</button>${Object.entries(E.SUMMONS || {}).filter(([n, x]) => x.feature && P(c).has(n)).map(([n]) => `<button data-act="featSummon" data-k="${esc(n)}">${esc(n)}</button>`).join('')}
-        <button class="ghost" data-act="export">Export</button><label class="button ghost">Import<input type="file" id="importFile" accept=".json" hidden></label>
+        <button class="ghost" data-act="export">Export hero</button><button class="ghost" data-act="backup">Back up campaign</button><label class="button ghost">Import<input type="file" id="importFile" accept=".json" hidden></label>
         <button class="ghost" data-act="packs">Content packs (${window.Packs.count()})</button>
         <button class="ghost danger" data-act="removeHero">Remove ${esc(c.name || 'this hero')}</button></div></section>
       <section class="card"><h2>Skills <span class="muted small">tap to roll</span></h2><div class="skills">
@@ -941,28 +941,36 @@
   const addRider = r => { HERO().riders.push({ id: uid(), used: false, ...JSON.parse(JSON.stringify(r)) }); };
 
   // ---------- import / export ----------
+  const SOLO_KEY = 'mobileTracker.solo';
+  const download = (data, name) => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
   function importSave(file) {
     const rd = new FileReader();
     rd.onload = () => {
-      try {
-        const d = JSON.parse(rd.result);
-        const ch = d.char || d; // our own export, or a save file from the old dashboard
-        if (!ch || !ch.stats) throw new Error('no character');
-        addHero(ch, []);
-        if (d.riders) HERO().riders = d.riders;
-        else {
-          const names = (ch.trackers || []).map(t => String(t.name).toLowerCase());
-          T.RIDER_PRESETS.forEach(p => { if (names.some(n => n.includes(p.name.toLowerCase())) && !HERO().riders.some(r => r.name === p.name)) addRider(p); });
-        }
-        toast(`Loaded <b>${esc(HERO().char.name || 'hero')}</b>.`); render();
-      } catch (e) { toast('That file is not a character save.'); }
+      let d; try { d = T.readSave(JSON.parse(rd.result)); } catch (e) { d = null; }
+      if (!d) return toast('That file is not a character or campaign save.');
+      if (d.kind === 'campaign') {
+        if (!confirm('Load this campaign? It replaces every hero, enemy, the journal and the Solo state on this phone. Back up first if you want to keep them.')) return;
+        try { localStorage.setItem(KEY, JSON.stringify(d.tracker)); if (d.solo) localStorage.setItem(SOLO_KEY, JSON.stringify(d.solo)); else localStorage.removeItem(SOLO_KEY); }
+        catch (e) { return toast('Could not load: storage is full.'); }
+        return location.reload();   // every module (the Solo engine too) starts again from the loaded state
+      }
+      addHero(d.char, []);
+      if (d.riders) HERO().riders = d.riders;
+      else {
+        const names = (d.char.trackers || []).map(t => String(t.name).toLowerCase());
+        T.RIDER_PRESETS.forEach(p => { if (names.some(n => n.includes(p.name.toLowerCase())) && !HERO().riders.some(r => r.name === p.name)) addRider(p); });
+      }
+      toast(`Loaded <b>${esc(HERO().char.name || 'hero')}</b>.`); render();
     };
     rd.readAsText(file);
   }
-  function exportSave() {
-    const blob = new Blob([JSON.stringify({ char: HERO().char, riders: HERO().riders }, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${(C().name || 'hero').replace(/\W+/g, '_')}.json`; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  const exportSave = () => download({ char: HERO().char, riders: HERO().riders }, `${(C().name || 'hero').replace(/\W+/g, '_')}.json`);
+  function exportCampaign() {
+    let solo = null; try { solo = JSON.parse(localStorage.getItem(SOLO_KEY)); } catch (e) { /* none yet */ }
+    download(T.campaignFile(S, solo), `Campaign ${new Date().toISOString().slice(0, 10)}.json`);
   }
 
   // Hit Point Dice: the pool from the class levels, c.hdUsed = { 8: 2 } spent of each size
@@ -1377,6 +1385,7 @@
       case 'dawn': dawn(); break;
       case 'hitDie': spendHitDie(+b.dataset.die); break;
       case 'export': return exportSave();
+      case 'backup': return exportCampaign();
       case 'newChar': return window.Creator.open(addHero);
       case 'sidekick': return window.Creator.sidekick(Math.round(S.roster.reduce((n, x) => n + T.level(x.char), 0) / S.roster.length), addHero);   // the party's average level
       case 'levelUp':

@@ -159,3 +159,14 @@ assert.equal(T.journalMarkdown({ entries: [{ day: 1, kind: 'story', text: 'a' },
 assert.deepEqual(T.hitDice([{ className: 'Fighter', level: 2 }, { className: 'Wizard', level: 3 }, { className: 'Odd', level: 1 }], n => ({ Fighter: 10, Wizard: 6 })[n], 8),
   [{ die: 10, max: 2 }, { die: 8, max: 1 }, { die: 6, max: 3 }]);
 console.log('hit dice ok');
+
+// Save files: a campaign backup round-trips; a hero export and an old dashboard sheet still read as heroes.
+{
+  const tracker = { roster: [{ char: { name: 'A', stats: {} }, riders: [] }], enemies: [], journal: { day: 1, days: {}, entries: [] } }, solo = { journal: [] };
+  const f = JSON.parse(JSON.stringify(T.campaignFile(tracker, solo)));
+  assert.deepEqual(T.readSave(f), { kind: 'campaign', tracker, solo });
+  assert.equal(T.readSave({ campaign: 1, tracker: { roster: [] } }), null);
+  assert.equal(T.readSave({ char: { stats: {} }, riders: [] }).kind, 'hero');
+  assert.equal(T.readSave({ name: 'Old', stats: {} }).char.name, 'Old');
+  assert.equal(T.readSave({ foo: 1 }), null);
+}
