@@ -1050,6 +1050,7 @@
     const box = R().sheetSpeed(d.speed), baseSpeed = box.walk || box.fly || 0;
     let speed = baseSpeed;
     p.of('speed').forEach(x => { if (x.when === 'notHeavy' && p.armor === 'heavy') return; if (x.when === 'noArmor' && (p.armor !== 'none' || shield)) return; speed += p.val(x); });
+    speed = Math.max(0, speed - 5 * (+d.exhaustion || 0));   // Exhaustion: -5 ft a level
     p.speed = speed; p.cantMove = !baseSpeed;   // cantMove: Speed 0 on the sheet; what adds to Speed doesn't get it moving (refresh)
     // Initiative
     p.initBonus = mods.dex + p.of('init').reduce((s, x) => s + p.val(x), 0);

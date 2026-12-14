@@ -226,3 +226,13 @@ console.log('monster and companion fix tests passed');
   C.unregister('other-runes'); C.unregister('rune-forge'); C.unregister('lonely'); assert.deepEqual(mine({ name: 'Longsword' }), [], 'gone with its pack');
   console.log('code pack tests passed');
 }
+
+// Exhaustion: -5 ft Speed a level (never below 0). Heroic Inspiration (c.hook.heroic, the Play page's toggle) rerolls a failed roll once.
+{
+  const h = make({ species: 'Dwarf', cls: 'Fighter', level: 1 }), base = F.derive(h).speed;
+  h.exhaustion = 2; assert.equal(F.derive(h).speed, base - 10); h.exhaustion = 6; assert.equal(F.derive(h).speed, 0);
+  h.exhaustion = 0; h.hook = { heroic: true };
+  const r = H.onD20(h, F.derive(h), { rollD20: () => ({ nat: 18, total: 18 }) }, 'save', { nat: 3, total: 5 }, { ability: 'con', dc: 12 });
+  assert.equal(r.nat, 18); assert.equal(h.hook.heroic, false, 'spent');
+}
+console.log('exhaustion and heroic inspiration tests passed');
