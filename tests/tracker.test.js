@@ -218,3 +218,14 @@ console.log('hit dice ok');
   assert.ok(T.balanceWarnings(solo, [ogre, ogre, ogre], null).some(x => /Outnumbered 3 to 1/.test(x)));
   assert.ok(T.balanceWarnings([{ name: 'Mira', level: 1, hp: 4, maxHp: 9 }], [ogre], null).some(x => /kill Mira outright/.test(x)));
 }
+
+// Traps: the SRD's eight, scaled by level band.
+{
+  assert.equal(T.TRAPS.length, 8); assert.equal(T.trapsFor(3).length, 7, 'Rolling Stone starts at level 11'); assert.equal(T.trapsFor(11).length, 8);
+  const roof = T.TRAPS.find(t => t.name === 'Collapsing Roof'), spiked = T.TRAPS.find(t => t.name === 'Spiked Pit'), statue = T.TRAPS.find(t => t.name === 'Fire-Casting Statue');
+  assert.deepEqual(T.trapAt(roof, 1), { dc: 13, parts: [{ dice: '2d10', type: 'bludgeoning' }] });
+  assert.deepEqual(T.trapAt(roof, 17), { dc: 19, parts: [{ dice: '18d10', type: 'bludgeoning' }] });
+  assert.deepEqual(T.trapAt(spiked, 5).parts.map(p => p.dice), ['3d6', '3d8']); assert.equal(T.trapAt(spiked, 5).dc, 0);
+  assert.equal(T.trapAt(statue, 12).dc, 15); assert.equal(T.trapAt(statue, 12).parts[0].dice, '10d10');
+  T.TRAPS.forEach(t => t.detect.forEach(([k]) => assert.ok(T.SKILLS[k], `${t.name}: ${k} is a skill`)));
+}

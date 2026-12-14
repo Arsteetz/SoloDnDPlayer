@@ -21,6 +21,7 @@
     remove(id) { delete reg()[id]; }
   });
 
+  let trapN = '';   // the trap picked on the Trap card
   let s, last = null, enc = null, follow = {};   // follow: what the last Explore found that has a next step ({ npc, clue })
   function solo() {
     if (s) return s;
@@ -49,6 +50,18 @@
   const quick = { likes: () => solo().LIKELIHOOD ? E.solo.likeLabels(curOracle()) : [],
     ask(q, v) { last = null; solo().ask(q || 'Oracle', v, { oracle: curOracle() }); keep(); return last; } };
 
+  // The SRD's example traps at the level of the hero on screen: checks to find or disarm one, and Spring it for the save and damage.
+  function trapCard() {
+    const TR = window.Tracker, c = App().hero(), lvl = TR.level(c), list = TR.trapsFor(lvl), tr = list.find(t => t.name === trapN), x = tr && TR.trapAt(tr, lvl);
+    return `<section class="card"><h2>Trap</h2>
+      <div class="row gap"><select id="soloTrap" aria-label="Trap"><option value="">Pick a trap…</option>${list.map(t => `<option${t.name === trapN ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>${btn('trapRandom', '🎲 Random')}</div>
+      ${tr ? `<p class="small"><b>Trigger:</b> ${esc(tr.trigger)}. <b>Effect at level ${lvl}:</b> ${tr.save ? `${tr.save.abil.toUpperCase()} save DC ${x.dc}` : 'no save'}${x.parts.length ? `, ${x.parts.map(q => `${tr.darts ? '1d3 × ' : ''}${q.dice} ${q.type}`).join(' + ')}${tr.half ? ' (half on a success)' : ''}` : ''}${tr.cond ? `, ${tr.cond[0]} ${esc(tr.cond[1])}` : ''}. ${esc(tr.after || '')}</p>
+        <div class="row gap wrap">${tr.detect.map(([k, dc, what], i) => `<button class="small" data-solo="trapCheck" data-v="${i}" title="${esc(what)}">${esc(TR.SKILL_NAMES[k] || k)} DC ${dc}: ${esc(what.split(' (')[0].split(':')[0])}</button>`).join('')}</div>
+        <p class="small muted">${esc(tr.disarm)}</p>
+        <button class="wide danger" data-solo="trapSpring">Spring it on ${esc(c.name || 'the hero on screen')}</button>` : '<p class="small muted">Checks to find and disarm it, and the save and damage if it goes off. Where the trap is stays on your map.</p>'}
+    </section>`;
+  }
+
   function render() {
     const so = solo(), st = so.state, w = st.world, has = id => !!so.table(id);
     const orcs = oracleList(), cur = curOracle();
@@ -73,6 +86,7 @@
         <div class="row gap wrap">${btn('event', '⚡ Random event')}${btn('encRoll', '🎲 Encounter table')}${['low', 'moderate', 'high'].map(d => btn('enc', `⚔️ ${cap(d)}`, `data-v="${d}"`)).join('')}</div>
         <div class="row gap"><select id="soloArea" aria-label="Explore area">${AREAS.map(([k, l]) => `<option value="${k}"${k === (w.area || 'room') ? ' selected' : ''}>${l}</option>`).join('')}</select>${btn('explore', '🔦 Explore')}</div>
       </section>
+      ${trapCard()}
       <section class="card"><h2>Generators</h2>
         <div class="row gap wrap">${btn('npc', '🧑 NPC')}${btn('quest', '📜 Quest')}${btn('villain', '😈 Villain')}${btn('tavern', '🍺 Tavern')}${btn('rumour', '👂 Rumour')}${btn('challenge', '🧗 Skill challenge')}
           ${btn('weather', '🌦️ Weather')}${btn('travel', '🧭 Travel day')}${btn('camp', '🏕️ Night camp')}${btn('fate', '🌅 Fate')}</div>
@@ -124,6 +138,9 @@
         const e = hit('encounter'); follow = { npc: (hit('npc') || {}).npc, clue: clue && clue.replace(/^🔎 Clue: /, '') };
         if (e && e.encounter.monsters.length) { enc = e.encounter; intro(so, /^wild/.test(so.state.world.area || 'room')); } break; }
       case 'intro': intro(so); break;
+      case 'trapRandom': { const list = window.Tracker.trapsFor(window.Tracker.level(App().hero())); trapN = pick(list).name; so.add('event', 'Trap', `${trapN}: ${list.find(t => t.name === trapN).trigger}.`); break; }
+      case 'trapCheck': { const tr = window.Tracker.TRAPS.find(t => t.name === trapN), [k, dc, what] = tr.detect[+v]; return App().skillCheck(k, dc, `${tr.name}: ${what.split(' (')[0]}`); }
+      case 'trapSpring': return App().trapSpring(window.Tracker.TRAPS.find(t => t.name === trapN));
       case 'npcReact': so.npcReaction({ name: (follow.npc || {}).name }); break;
       case 'clueKeep': so.thread('clue', follow.clue.split(/[.:]/)[0].slice(0, 60), follow.clue, {}); delete follow.clue; App().toast('Clue kept under Threads.'); break;
       case 'npc': so.npc(); break;
@@ -153,6 +170,7 @@
     else if (t.id === 'soloEnv') so.state.world.env = t.value;
     else if (t.id === 'soloTerrain') so.state.world.terrain = t.value;
     else if (t.id === 'soloArea') so.state.world.area = t.value;
+    else if (t.id === 'soloTrap') { trapN = t.value; return App().render(); }
     else if (t.id === 'soloTable' && t.value) { so.logRoll(t.value, { kind: 'table', title: (so.table(t.value) || {}).name }); App().render(); }
     else return;
     keep();

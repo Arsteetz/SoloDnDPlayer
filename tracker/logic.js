@@ -437,6 +437,30 @@
     return out;
   }
 
+  // The SRD 5.2 example traps. Values are per level band [1-4, 5-10, 11-16, 17-20]; one value means it does not scale.
+  // save: { abil, dc }; dmg: [[dice per band, type]]; half: half damage on a save; darts: 1d3 hits; cond: [condition, note]; min: first band it exists at.
+  const TRAPS = [
+    { name: 'Collapsing Roof', trigger: 'a creature crosses a trip wire', save: { abil: 'dex', dc: [13, 15, 17, 19] }, dmg: [[['2d10', '4d10', '10d10', '18d10'], 'bludgeoning']], half: true, after: 'The rubble is Difficult Terrain.',
+      detect: [['perception', 11, 'spot the trip wire and the unstable ceiling (Search)']], disarm: 'Once spotted, the wire can be cut or stepped over with no check.' },
+    { name: 'Falling Net', trigger: 'a creature crosses a trip wire', save: { abil: 'dex', dc: [10, 12, 14, 16] }, cond: ['restrained', 'an action and a Strength (Athletics) check against the same DC frees you or a creature in reach'],
+      detect: [['perception', 11, 'spot the trip wire and the net (Search)']], disarm: 'Once spotted, the wire can be cut or stepped over with no check.' },
+    { name: 'Fire-Casting Statue', trigger: 'a creature steps on a pressure plate', save: { abil: 'dex', dc: [15] }, dmg: [[['2d10', '4d10', '10d10', '18d10'], 'fire']], half: true, after: 'A Cone from the statue (15, 30, 60 or 120 ft by level). It resets at the start of the next turn.',
+      detect: [['perception', 10, 'find the glyph on the statue, within 5 ft (Search)'], ['arcana', 15, 'learn the glyph means fire (Study)'], ['perception', 15, 'spot the pressure plate (Search)']], disarm: 'An action with a sharp tool defaces the glyph. An Iron Spike under the plate stops it triggering.' },
+    { name: 'Hidden Pit', trigger: 'a creature steps on the lid', dmg: [[['1d6', '3d6', '6d6', '12d6'], 'bludgeoning']], after: 'The pit is 10, 30, 60 or 120 ft deep by level. Getting out takes a Climb Speed, climbing gear or magic.',
+      detect: [['investigation', 15, 'detect the pit (Study)']], disarm: 'An Iron Spike wedged under the lid, or Arcane Lock, keeps it shut.' },
+    { name: 'Poisoned Darts', trigger: 'a creature steps on a pressure plate', save: { abil: 'dex', dc: [13] }, dmg: [[['1d6', '2d6', '4d6', '7d6'], 'poison']], darts: true, after: 'It resets at the start of the next turn, up to three times.',
+      detect: [['perception', 15, 'spot the holes in the wall (Search)'], ['perception', 15, 'spot the pressure plate (Search)']], disarm: 'Plugging the holes stops the darts. An Iron Spike under the plate stops it triggering.' },
+    { name: 'Poisoned Needle', trigger: 'a creature opens the lock without its key, or fails to disarm it', save: { abil: 'con', dc: [11, 13, 15, 17] }, dmg: [[['1d10', '2d10', '4d10', '10d10'], 'poison']], half: true, cond: ['poisoned', 'for 1 hour'],
+      detect: [['perception', 15, 'spot the needle (Search)'], ['sleight', 15, 'disarm it as an action: a failure springs the trap']], disarm: 'Knock or similar magic opens the lock safely.' },
+    { name: 'Rolling Stone', min: 2, trigger: 'a creature steps on a hidden pressure plate', save: { abil: 'dex', dc: [15] }, dmg: [[['10d10'], 'bludgeoning']], cond: ['prone', ''], after: 'The stone rolls Initiative at +8 and moves 60 ft a turn until it hits a wall.',
+      detect: [['investigation', 15, 'work out what the plate does (Study)'], ['athletics', 20, 'slow the stone by 15 ft as an action; at 0 it stops']], disarm: 'An Iron Spike under the plate stops it triggering. The stone: AC 17, 100 HP, Damage Threshold 10.' },
+    { name: 'Spiked Pit', trigger: 'a creature steps on the lid', dmg: [[['1d6', '3d6', '6d6', '12d6'], 'bludgeoning'], [['2d8', '3d8', '8d8', '13d8'], 'piercing']], after: 'The pit is 10, 30, 60 or 120 ft deep by level. Getting out takes a Climb Speed, climbing gear or magic.',
+      detect: [['investigation', 15, 'detect the pit (Study)']], disarm: 'An Iron Spike wedged under the lid, or Arcane Lock, keeps it shut.' }];
+  const band = lvl => lvl >= 17 ? 3 : lvl >= 11 ? 2 : lvl >= 5 ? 1 : 0, at = (xs, b) => xs[Math.min(b, xs.length - 1)];
+  // A trap at a level: { dc, parts: [{ dice, type }] }.
+  const trapAt = (tr, lvl) => ({ dc: tr.save ? at(tr.save.dc, band(lvl)) : 0, parts: (tr.dmg || []).map(([d, type]) => ({ dice: at(d, band(lvl)), type })) });
+  const trapsFor = lvl => TRAPS.filter(t => band(lvl) >= (t.min || 0));
+
   // A save file: a whole campaign ({ campaign: 1, tracker, solo }), one hero ({ char, riders }), or an old dashboard sheet.
   const campaignFile = (tracker, solo) => ({ campaign: 1, saved: new Date().toISOString(), tracker, solo: solo || null });
   function readSave(d) {
@@ -449,6 +473,6 @@
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
-    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, leaning, diceRoll, reroll, condAdd, condDrop, condTick, DEFEAT, balanceWarnings, roundDamage,
+    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, leaning, diceRoll, reroll, condAdd, condDrop, condTick, DEFEAT, balanceWarnings, roundDamage, TRAPS, trapAt, trapsFor,
     freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs };
 })(typeof window !== 'undefined' ? window : globalThis);
