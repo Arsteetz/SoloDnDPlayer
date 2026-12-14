@@ -236,3 +236,12 @@ console.log('monster and companion fix tests passed');
   assert.equal(r.nat, 18); assert.equal(h.hook.heroic, false, 'spent');
 }
 console.log('exhaustion and heroic inspiration tests passed');
+
+// Death: damage at 0 HP is a failed death save (two on a crit, and it ends Stable); leftover damage of the HP maximum kills outright.
+{
+  const mk = () => ({ name: 'Pat', className: 'Wizard', level: '1', hp: '6', maxHp: '6', tempHp: '0', stats: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, saves: {}, skills: {}, expertise: {}, trackers: [], weapons: [], spells: [], inventory: [], conditions: {}, deathSaves: { successes: 0, failures: 0 } });
+  let w = mk(); H.takeDamage(w, F.derive(w), { round: 1 }, [{ amount: 11, type: '' }], {}); assert.equal(+w.hp, 0); assert.equal(w.deathSaves.failures, 0, '5 left over is under the maximum of 6');
+  w.deathSaves.stable = true; H.takeDamage(w, F.derive(w), { round: 1 }, [{ amount: 2, type: '' }], {}); assert.equal(w.deathSaves.failures, 1); assert.ok(!w.deathSaves.stable);
+  H.takeDamage(w, F.derive(w), { round: 1 }, [{ amount: 2, type: '' }], { crit: true }); assert.equal(w.deathSaves.failures, 3);
+  w = mk(); const d = H.takeDamage(w, F.derive(w), { round: 1 }, [{ amount: 12, type: '' }], {}); assert.equal(w.deathSaves.failures, 3); assert.ok(d.notes.some(n => /Massive damage/.test(n)));
+}

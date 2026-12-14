@@ -422,7 +422,9 @@
       <div class="row gap"><input type="number" id="hpAmt" inputmode="numeric" min="0" placeholder="Amount" aria-label="HP amount">
         <button data-act="hp" data-dir="dmg" class="danger">Damage</button><button data-act="hp" data-dir="heal">Heal</button><button data-act="hp" data-dir="temp" class="ghost">Temp</button></div>
       <div class="row gap small" style="margin:0"><select id="hpType" aria-label="Damage type"><option value="">Damage type</option>${DTYPES.map(t => `<option value="${t}">${t}</option>`).join('')}</select><label class="small"><input type="checkbox" id="hpAtk" checked> from an attack</label></div>
-      ${hp === 0 ? `<div class="row gap death"><span>Death saves</span><span>✓ ${bubbles('successes', ds.successes)}</span><span>✗ ${bubbles('failures', ds.failures)}</span><button data-act="deathRoll">${auto() ? 'Roll' : 'Roll d20'}</button></div>` : ''}
+      ${hp === 0 ? `<div class="row gap wrap death"><span>Death saves</span><span>✓ ${bubbles('successes', ds.successes)}</span><span>✗ ${bubbles('failures', ds.failures)}</span>${ds.failures >= 3 ? '<span class="pill danger">Dead</span>' : ds.stable || ds.successes >= 3 ? '<span class="pill">Stable</span>' : `<button data-act="deathRoll">${auto() ? 'Roll' : 'Roll d20'}</button>`}</div>
+        ${ds.failures < 3 && !ds.stable && ds.successes < 3 ? `<div class="row gap wrap small" style="margin:0">${S.roster.map((h, i) => [h.char, i]).filter(([x]) => x !== c && +x.hp > 0).map(([x, i]) => `<button class="small" data-act="stabilize" data-i="${i}"${(x.inventory || []).some(it => /healer.?s kit/i.test(it.name)) ? ' data-kit="1"' : ''}>${esc(x.name || 'Hero')}: ${(x.inventory || []).some(it => /healer.?s kit/i.test(it.name)) ? 'Healer\'s Kit' : 'Medicine DC 10'}</button>`).join('')}
+          <button class="small ghost" data-act="defeat" title="A house rule, not in the rulebook: instead of dying, roll for what the defeat costs you">Defeat instead (house rule)</button></div>` : ''}` : ''}
     </section>`;
   }
 
@@ -501,7 +503,7 @@
       ${fold ? `<summary class="foeline"><b>${esc(e.name)}</b><span class="pill">AC ${esc(e.ac)}</span>${hpMini(e.hp, e.maxHp, true)}${conds.map(k => `<span class="pill">${esc(k)}</span>`).join('')}</summary>` : ''}
       <div class="row"><div><h3>${esc(e.name)}</h3><small class="muted">${m ? `${esc(m.size)} ${esc(m.type)} · CR ${esc(m.cr)}` : 'Custom'}</small></div>
         <div class="row gap"><label class="small muted">Init <input type="number" class="narrow" value="${e.init != null ? esc(e.init) : ''}" data-act="foeInitIn" data-id="${e.id}" aria-label="${esc(e.name)} initiative"></label><span class="pill">AC ${esc(e.ac)}</span><button class="small ghost" data-act="foeDel" data-id="${e.id}" aria-label="Remove ${esc(e.name)}">✕</button></div></div>
-      <div class="row"><span class="big">${e.hp}<span class="muted">/${e.maxHp}</span>${+e.tempHp ? ` <span class="small">+${esc(e.tempHp)} temp</span>` : ''}</span>${e.hp <= 0 ? '<span class="pill danger">Down</span>' : ''}${conds.map(k => `<span class="pill">${esc(k)}</span>`).join('')}${(e.spellFx || []).map(f => `<span class="pill">✨ ${esc(f.name)}</span>`).join('')}</div>
+      <div class="row"><span class="big">${e.hp}<span class="muted">/${e.maxHp}</span>${+e.tempHp ? ` <span class="small">+${esc(e.tempHp)} temp</span>` : ''}</span>${e.hp <= 0 ? `<span class="pill danger">Down</span><button class="small ghost" data-act="foeKO" data-id="${e.id}" title="A melee attack that drops a creature to 0 HP can knock it out instead">Knock out</button>` : ''}${conds.map(k => `<span class="pill">${esc(k)}</span>`).join('')}${(e.spellFx || []).map(f => `<span class="pill">✨ ${esc(f.name)}</span>`).join('')}</div>
       <div class="bar foe"><span style="width:${pct}%"></span></div>
       <div class="row gap"><input type="number" inputmode="numeric" min="0" placeholder="Amount" id="amt-${e.id}" aria-label="${esc(e.name)} HP amount">
         <button class="danger" data-act="foeHp" data-dir="dmg" data-id="${e.id}">Damage</button><button data-act="foeHp" data-dir="heal" data-id="${e.id}">Heal</button><button class="ghost" data-act="foeHp" data-dir="temp" data-id="${e.id}">Temp</button></div>
@@ -1400,7 +1402,6 @@
       const f = foeShare(i); if (!f) return;
       const c = chOf(i), was = +c.hp, mine = parts.map(x => Object.assign({}, x, { amount: Math.floor(x.amount * f) }));
       const d = HS.takeDamage(c, P(c), env(), mine, { attack: a.toHit != null, melee: a.kind === 'melee', source: HS.targetOf(e, MONSTERS), crit: FA.outcome === 'crit' });
-      if (was === 0 && d.total) { c.deathSaves = c.deathSaves || { successes: 0, failures: 0 }; c.deathSaves.failures = Math.min(3, (+c.deathSaves.failures || 0) + (FA.outcome === 'crit' ? 2 : 1)); }
       out.push(`${esc(c.name || 'Hero')} takes <b>${d.total}</b>${f < 1 ? ' (half)' : ''} → ${c.hp}/${c.maxHp}${+c.hp === 0 ? ' <b>Down!</b>' : ''}${noteHtml(d.notes)}`);
       if (d.total) concentrationSave(c, d.total);
     });
@@ -1447,10 +1448,22 @@
         else c.tempHp = Math.max(+c.tempHp || 0, n);
         break;
       }
+      case 'stabilize': {   // another hero's action: a DC 10 Wisdom (Medicine) check, or a Healer's Kit with no check
+        const down = c, i = +b.dataset.i, x = S.roster[i].char, done = how => { down.deathSaves = { successes: 0, failures: 0, stable: true }; log(`${esc(x.name || 'Hero')} stabilizes ${esc(down.name || 'Hero')} (${how}): Stable at 0 HP, and back at 1 HP after 1d4 hours.`); };
+        if (!payTurn(x, 'action', 'stabilize')) return;
+        if (b.dataset.kit) { done('Healer\'s Kit, one use'); break; }
+        S.active = i; const p = P(x); d20Test(`Medicine: stabilize ${down.name || 'Hero'}`, skillBonus(x, p, 'medicine'), adv(p, 'skill_medicine', 'check_wis'), 'check', { ability: 'wis', skill: 'medicine', proficient: !!x.skills.medicine });
+        R.dc = '10'; R.then = total => { if (total >= 10) done(`Medicine ${total}`); }; renderRoll(); return render();
+      }
+      case 'defeat': { const out = T.DEFEAT[Math.floor(Math.random() * T.DEFEAT.length)]; c.deathSaves = { successes: 0, failures: 0, stable: true };
+        const m = `<b>Defeat (house rule)</b>: ${esc(c.name || 'Hero')} does not die. ${esc(out)}`; log(m); toast(m); break; }
+      case 'foeKO': { const e = S.enemies.find(x => x.id == id); e.hp = 1; (e.conditions = e.conditions || {}).unconscious = true;
+        log(`<b>${esc(e.name)}</b> is knocked out instead of killed (a melee attack only): 1 HP and Unconscious until it regains HP or someone wakes it; it starts a Short Rest.`); break; }
       case 'ds': { const k = b.dataset.kind, i = +b.dataset.i; c.deathSaves[k] = c.deathSaves[k] > i ? i : i + 1; break; }
       case 'deathRoll':
         if (!auto()) return toast(`Roll a <b>d20${exh(c) ? ` − ${exh(c)} (Exhaustion)` : ''}</b>: 10+ is a success, 1 counts as two failures, 20 brings you back with 1 HP.`);
         { const p = P(c), why = adv(p, 'death'), r0 = T.rollD20(-exh(c), why.length ? 'adv' : 'normal'), r = HS.onD20(c, p, env(), 'death', r0, { dc: 10 }), n = r.nat, ds = c.deathSaves;
+          if (ds.stable || ds.failures >= 3) return;
           if (n === 20) { c.hp = 1; c.deathSaves = { successes: 0, failures: 0 }; } else if (n === 1) ds.failures = Math.min(3, ds.failures + 2); else if (r.total >= 10) ds.successes = Math.min(3, ds.successes + 1); else ds.failures = Math.min(3, ds.failures + 1);
           const m = `Death save: <b>${n}</b>${r.total !== n ? ` (total ${r.total})` : ''}${why.length ? ` <span class="muted">(Advantage: ${esc(why.join(', '))})</span>` : ''}${n === 20 ? ' — back up with 1 HP!' : ''}${noteHtml([r.note])}`; log(m); toast(m); }
         break;

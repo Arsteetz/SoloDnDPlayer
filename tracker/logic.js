@@ -393,6 +393,11 @@
     return notes;
   }
 
+  // House rule (the app's own table, not from a rulebook): what a defeat costs when you choose not to die.
+  const DEFEAT = ['You wake hours later where you fell, with 1 level of Exhaustion and your coin gone.', 'You are taken prisoner. You wake bound, without your weapons.',
+    'A stranger drags you to safety. You owe them a favour, and they know it.', 'You are left for dead. You wake at dawn with a scar and 1 level of Exhaustion.',
+    'Your enemies take one item you value and leave you alive as a warning.', 'You wake somewhere you do not know. A day has passed, and whatever you were chasing is a day ahead.'];
+
   // A save file: a whole campaign ({ campaign: 1, tracker, solo }), one hero ({ char, riders }), or an old dashboard sheet.
   const campaignFile = (tracker, solo) => ({ campaign: 1, saved: new Date().toISOString(), tracker, solo: solo || null });
   function readSave(d) {
@@ -405,6 +410,6 @@
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
-    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, diceRoll, reroll, condAdd, condDrop, condTick,
+    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, diceRoll, reroll, condAdd, condDrop, condTick, DEFEAT,
     freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -105,9 +105,13 @@
     // Resistance, Immunity and Vulnerability first (the profile's and the sheet's own, e.g. a sidekick's stat block), then reactions
     const adj = T.adjustDamage({ resist: [].concat(p.resist || [], c.resist || []), immune: [].concat(p.immune || [], c.immune || []), vuln: c.vuln || [] }, parts);
     const h = host(c, p, env), r = F.rules.onDamaged(h, adj.parts, ctx);
-    const total = r.parts.reduce((s, x) => s + x.amount, 0), was = +c.hp;
+    const total = r.parts.reduce((s, x) => s + x.amount, 0), was = +c.hp, buffer = was + (+c.tempHp || 0);
     T.applyDamage(c, total);
     if (was > 0 && +c.hp === 0) { const keep = F.rules.onDropToZero(h, { killed: ctx.killed }); if (keep > 0) { c.hp = keep; h.notes.push(`Still up with ${keep} HP.`); } }
+    // At 0 HP: damage left over that equals the Hit Point maximum kills outright; other damage while down is a failed death save (two on a crit).
+    if (+c.hp === 0 && total) { const ds = c.deathSaves = c.deathSaves || { successes: 0, failures: 0 };
+      if (total - buffer >= maxHp(c, p)) { ds.failures = 3; h.notes.push('Massive damage: dies outright.'); }
+      else if (was === 0) { ds.failures = Math.min(3, (+ds.failures || 0) + (ctx.crit ? 2 : 1)); ds.successes = ds.stable ? 0 : ds.successes; delete ds.stable; h.notes.push(`Damage at 0 HP: ${ctx.crit ? 'two failed death saves' : 'a failed death save'}.`); } }
     return { total, notes: adj.notes.map(n => `${c.name || 'Hero'} ${n}`).concat(r.notes, h.notes) };
   }
   const run = (fn, c, p, env, ...a) => { const h = host(c, p, env), out = fn(h, ...a) || []; return h.notes.concat(out); };
