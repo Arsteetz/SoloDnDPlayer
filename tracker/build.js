@@ -395,7 +395,7 @@
   // combat code (T.HOOK_RIDERS), and every feature or learned option with a rider in its data (maneuvers, Divine Fury).
   function ridersFor(b, sheet) {
     const L = clampL(b.level), p = F.derive(sheet || derive(b)), out = [];
-    [RIDERS[b.cls]].filter(Boolean).filter(n => n !== 'Divine Smite' || L >= 2).forEach(n => out.push(T.RIDER_PRESETS.find(x => x.name === n)));
+    [RIDERS[b.cls]].filter(Boolean).filter(n => n !== 'Divine Smite' || L >= 2).map(n => T.RIDER_PRESETS.find(x => x.name === n)).filter(Boolean).forEach(r => out.push(r));   // Hunter's Mark has no preset any more: casting it adds its rider
     Object.keys(T.HOOK_RIDERS).filter(h => p.hooks[h]).forEach(h => { const r = T.HOOK_RIDERS[h]; const e = p.hooks[h], dice = o => String(F.dice(o.dice, e.ctx || p.ctx));
       out.push(Object.assign({ limit: 'turn', appliesTo: 'any' }, r, { name: e.choice ? e.choice.name : e.name, ask: String((e.choice || e.def).text || '').replace(/ ?(Applied|Used) automatically[^.]*\./, ''),
         options: r.options.map(o => Object.assign({}, o, o.dice ? { label: `${o.label} +${dice(o)}`.trim(), dice: dice(o) } : {})) })); });

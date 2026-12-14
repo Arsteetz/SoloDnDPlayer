@@ -347,3 +347,13 @@ console.log('interaction fix tests passed');
   C.unregister('own-rules');
   console.log('pack-owned rules tests passed');
 }
+
+// A pack's Ranger subclass with a rider: the Ranger's old Hunter's Mark preset is gone (casting the spell adds its rider), and the build must not trip on it.
+{
+  const C = globalThis.SRDEngine.content;
+  C.register({ id: 'ranger-rider', name: 'Ranger rider', version: 1, subclasses: { 'Frost Stalker': { cls: 'Ranger', text: 'Test.', features: [{ name: 'Frost Strike', level: 3, text: 'Once per turn a hit deals 1d4 extra Cold damage.', rider: { dice: '1d4', type: 'cold', once: 'turn' } }] } } });
+  const rs = B.ridersFor({ species: 'Human', cls: 'Ranger', level: 3, sub: 'Frost Stalker', bg: 'Soldier', base: B.suggestScores('Ranger'), picks: {}, kit: 0 });
+  assert.deepEqual(rs.map(r => r.name), ['Frost Strike']); assert.equal(rs[0].limit, 'turn');
+  C.unregister('ranger-rider');
+  console.log('ranger rider test passed');
+}
