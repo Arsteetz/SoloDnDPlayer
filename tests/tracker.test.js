@@ -201,6 +201,10 @@ assert.deepEqual([T.craft('Spell Scroll (Cantrip)').gp, T.craft('Spell Scroll (L
   assert.deepEqual(T.tableSearch(tb, 'door'), [{ id: 'a', name: 'Door', hit: '' }, { id: 'b', name: 'Room', hit: 'A door of iron' }]);
   assert.deepEqual(T.tableSearch(tb, 'QUIET').map(x => x.id), ['c']); assert.deepEqual(T.tableSearch(tb, 'd20'), []); assert.deepEqual(T.tableSearch(tb, ' '), []); }
 
+// a table written by hand: blank lines dropped, and it needs a name and a line
+assert.deepEqual(T.tableFromText(' Omens ', 'A crow\n\n  A red moon \nA crow'), { name: 'Omens', list: ['A crow', 'A red moon', 'A crow'] });
+assert.equal(T.tableFromText('', 'x'), null); assert.equal(T.tableFromText('Omens', ' \n '), null);
+
 console.log('hit dice ok');
 
 // Save files: a campaign backup round-trips; a hero export and an old dashboard sheet still read as heroes.

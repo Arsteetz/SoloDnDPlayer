@@ -24,6 +24,18 @@
   let trapN = '';   // the trap picked on the Trap card
   let held = null, lootSet = { tier: '', n: 1 };   // held: treasure rolled and not yet taken ({ gp, items }); lootSet: the Treasure card's two boxes
   let findQ = '';   // the table search box
+  // Your own tables: kept with the campaign (so backups and Undo have them) and offered to the engine as one more pack.
+  const myEd = { id: '', open: false };   // the table in the editor ('' is a new one), and whether the editor is unfolded
+  function mine() { const S = App().state(), m = S.myTables = S.myTables || {}; if (Object.keys(m).length) reg().mine = { name: 'Your tables', tables: m }; else delete reg().mine; return m; }
+  function myCard() {
+    const m = mine(), t = m[myEd.id];
+    return `<details${myEd.open ? ' open' : ''} id="myTables"><summary>Your tables${Object.keys(m).length ? ` (${Object.keys(m).length})` : ''}</summary>
+      <select id="myPick" aria-label="Table to edit"><option value="">New table…</option>${Object.entries(m).map(([id, x]) => `<option value="${esc(id)}"${id === myEd.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+      <input id="myName" placeholder="Table name" aria-label="Table name" value="${esc(t ? t.name : '')}">
+      <textarea id="myLines" rows="5" placeholder="One result per line. Repeat a line to make it more likely." aria-label="Results, one per line">${esc(t ? t.list.join('\n') : '')}</textarea>
+      <div class="row gap wrap">${btn('mySave', 'Save')}${t ? btn('table', '🎲 Roll it', `data-v="${esc(myEd.id)}"`) + btn('myDel', 'Delete') : ''}</div>
+      <p class="small muted">Your tables are saved with the campaign and show up in the search and the "Any table" list.</p></details>`;
+  }
   let camped = '';   // how the last night's camp went ('quiet' | 'disturbed'), until the Long Rest is taken or play moves on
   let s, last = null, enc = null, follow = {};   // follow: what the last Explore found that has a next step ({ npc, clue })
   function solo() {
@@ -105,6 +117,7 @@
   // the tier picked on the Treasure card, or the one that fits the hero's level
   const lootTier = () => lootSet.tier !== '' ? +lootSet.tier : E.solo.tierOf(window.Tracker.level(App().hero())) - 1;
   function render() {
+    mine();
     const so = solo(), st = so.state, w = st.world, has = id => !!so.table(id);
     const orcs = oracleList(), cur = curOracle();
     const books = Object.values(reg()).map(p => p.name);
@@ -168,6 +181,7 @@
           ${btn('cave', 'Tunnel', 'data-v="tunnel"')}${btn('cave', 'Cavern', 'data-v="cavern"')}${btn('city', '🏙️ City street')}${btn('wild', '🌲 The land')}</div>
         <div class="row gap"><input id="soloFind" type="search" placeholder="Search the tables" aria-label="Search the tables" value="${esc(findQ)}"></div>
         ${findQ.trim() ? (found => `<div class="row gap wrap">${found.slice(0, 12).map(x => btn('table', esc(x.name), `data-v="${esc(x.id)}" title="${esc(x.hit)}"`)).join('') || '<span class="small muted">No table has that.</span>'}</div>${found.length > 12 ? `<p class="small muted">${found.length - 12} more. Type more to narrow it down.</p>` : ''}`)(window.Tracker.tableSearch(so.tables(), findQ)) : ''}
+        ${myCard()}
         <label>Any table <select id="soloTable"><option value="">Pick a table…</option>${tables.map(([id, t]) => `<option value="${esc(id)}">${esc(t.name || id)}</option>`).join('')}</select></label>
       </section>
       <section class="card"><h2>Threads</h2>
@@ -247,6 +261,10 @@
       case 'addThread': { const n = $('soloThread').value.trim(); if (!n) return $('soloThread').focus(); so.thread('quest', n, ''); break; }
       case 'selThread': selT = selT === v ? '' : v; return App().render();
       case 'story': so.story(v); break;
+      case 'mySave': { const t = window.Tracker.tableFromText($('myName').value, $('myLines').value), m = mine(); if (!t) { App().toast('A table needs a name and at least one line.'); return $('myName').focus(); }
+        let id = myEd.id; if (!id) { const base = 'my.' + (t.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'table'); id = base; for (let i = 2; m[id]; i++) id = `${base}-${i}`; }
+        m[id] = t; myEd.id = id; myEd.open = true; App().toast(`Saved <b>${esc(t.name)}</b>: ${t.list.length} line${t.list.length > 1 ? 's' : ''}.`); return App().render(); }
+      case 'myDel': delete mine()[myEd.id]; myEd.id = ''; return App().render();
       case 'table': so.logRoll(v, { kind: 'table', title: (so.table(v) || {}).name }); break;
       case 'loot': { const r = window.Tracker.loot(lootTier(), v, Object.values(E.ITEMS || {}), lootSet.n); held = { gp: r.gp, items: r.items.filter(n => !/of your choice$/.test(n)) };
         so.add('event', v === 'hoard' ? 'Treasure hoard' : `Treasure carried${lootSet.n > 1 ? ` by ${lootSet.n}` : ''}`, r.text); break; }
@@ -257,11 +275,13 @@
     keep(); App().render();
   }
 
+  document.addEventListener('toggle', ev => { if (ev.target.id === 'myTables') myEd.open = ev.target.open; }, true);
   document.addEventListener('click', ev => { const b = ev.target.closest('[data-solo]'); if (b) act(b.dataset.solo, b.dataset.v); });
   document.addEventListener('change', ev => {
     const t = ev.target, so = s; if (!so) return;
     if (t.id === 'soloOracle') so.settings.oracle = t.value;
     else if (t.id === 'soloKw') so.settings.kwList = t.value;
+    else if (t.id === 'myPick') { myEd.id = t.value; myEd.open = true; return App().render(); }
     else if (t.id === 'soloFind') { findQ = t.value; return App().render(); }
     else if (t.id === 'lootTier') { lootSet.tier = t.value; return; }
     else if (t.id === 'lootN') { lootSet.n = Math.max(1, parseInt(t.value, 10) || 1); return; }
