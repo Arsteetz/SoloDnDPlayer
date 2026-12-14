@@ -481,6 +481,14 @@
   const dayPart = h => (h < 6 || h >= 22 ? 'night' : h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening');
   const clockText = c => `Day ${c.day}, ${String(c.hour ?? 8).padStart(2, '0')}:00 (${dayPart(c.hour ?? 8)})`;
 
+  // Travel pace (2024 PHB, chapter 1): miles an hour and a day, and what the pace does to checks.
+  const PACES = { fast: { hour: 4, day: 30, note: 'Disadvantage on Perception, Survival and Stealth checks' }, normal: { hour: 3, day: 24, note: 'Disadvantage on Stealth checks' }, slow: { hour: 2, day: 18, note: 'Advantage on Perception and Survival checks' } };
+  // How long a trip takes at a pace: whole days of travel, then the hours of the last day (rounded up).
+  function travelTime(miles, pace) {
+    const p = PACES[pace] || PACES.normal, m = Math.max(0, +miles || 0), days = Math.floor(m / p.day);
+    return { days, hours: Math.ceil((m - days * p.day) / p.hour) };
+  }
+
   // A save file: a whole campaign ({ campaign: 1, tracker, solo }), one hero ({ char, riders }), or an old dashboard sheet.
   const campaignFile = (tracker, solo) => ({ campaign: 1, saved: new Date().toISOString(), tracker, solo: solo || null });
   function readSave(d) {
@@ -489,7 +497,7 @@
     return ch && ch.stats ? { kind: 'hero', char: ch, riders: d.riders || null } : null;
   }
 
-  root.Tracker = { clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
+  root.Tracker = { PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,

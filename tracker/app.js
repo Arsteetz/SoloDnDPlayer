@@ -1102,6 +1102,11 @@
     Object.assign(J, hours === 'morning' ? T.clockMorning(J) : T.clockAdd(J, hours));
     if (J.day !== was) { jShown = J.day; log(`📅 <b>Day ${J.day} begins.</b>`); }
   }
+  // The whole party rests at once (a night's camp on the Solo page). The night's hours are already on the clock.
+  function restParty(kind) {
+    const J = S.journal, a = S.active; J.restEnd = `${kind}:${J.day}:${J.hour}`;
+    S.roster.forEach((h, i) => { S.active = i; rest(kind); }); S.active = a; save(); render();
+  }
   function rest(kind) {
     const c = C();
     if (+c.hp < 1) return toast(`You need at least 1 HP to take a ${kind === 'long' ? 'Long' : 'Short'} Rest.`);
@@ -1899,6 +1904,6 @@
     if (FA && FA.ec && !FA.paid) FA.ec.x.econ = FA.ec.was;
     A = null; FA = null; R = null; Q = null; $('dlgBody').innerHTML = ''; render(); });
 
-  window.TrackerApp = { state: () => S, render, toast, log, pass, skillCheck, trapSpring, hazard, HAZARDS, hero: () => C() };   // log(html): the Play page's rolls and the journal
+  window.TrackerApp = { state: () => S, render, toast, log, pass, restParty, skillCheck, trapSpring, hazard, HAZARDS, hero: () => C() };   // log(html): the Play page's rolls and the journal
   render();
 })();

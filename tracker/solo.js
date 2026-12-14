@@ -22,6 +22,7 @@
   });
 
   let trapN = '';   // the trap picked on the Trap card
+  let camped = '';   // how the last night's camp went ('quiet' | 'disturbed'), until the Long Rest is taken or play moves on
   let s, last = null, enc = null, follow = {};   // follow: what the last Explore found that has a next step ({ npc, clue })
   function solo() {
     if (s) return s;
@@ -141,7 +142,12 @@
       </section>
       <section class="card"><h2>Generators</h2>
         <div class="row gap wrap">${btn('npc', '🧑 NPC')}${btn('quest', '📜 Quest')}${btn('villain', '😈 Villain')}${btn('tavern', '🍺 Tavern')}${btn('rumour', '👂 Rumour')}${btn('challenge', '🧗 Skill challenge')}
-          ${btn('weather', '🌦️ Weather')}${btn('travel', '🧭 Travel day')}${btn('camp', '🏕️ Night camp')}${btn('fate', '🌅 Fate')}</div>
+          ${btn('weather', '🌦️ Weather')}${btn('camp', '🏕️ Night camp')}${btn('fate', '🌅 Fate')}</div>
+        ${camped ? `<button class="wide" data-solo="campRest">${camped === 'quiet' ? '🛌 Long Rest for the party' : '🛌 Finish the Long Rest after that (1 hour longer)'}</button>` : ''}
+        <h3>Travel</h3>
+        <div class="row gap"><select id="soloPace" aria-label="Travel pace">${Object.entries(window.Tracker.PACES).map(([k, p]) => `<option value="${k}"${k === (so.settings.pace || 'normal') ? ' selected' : ''}>${cap(k)}: ${p.day} miles a day</option>`).join('')}</select>${btn('travel', '🧭 Travel day')}</div>
+        <div class="row gap"><input id="soloMiles" type="number" inputmode="numeric" min="1" placeholder="Miles" aria-label="Miles to go" class="narrow">${btn('trip', '🧮 How long?')}</div>
+        <p class="small muted">${esc(window.Tracker.PACES[so.settings.pace || 'normal'].note)}. On mounts you can cover twice the distance for 1 hour, then they need a rest.</p>
         ${last && window.Tracker.checksIn(last.text).length ? `<div class="row gap wrap">${window.Tracker.checksIn(last.text).map((x, i) => btn('lastCheck', `🎲 ${esc(x.label)}`, `data-v="${i}"`)).join('')}</div>` : ''}
         ${challengeCard()}
         ${influenceCard()}
@@ -181,6 +187,7 @@
 
   function act(a, v) {
     const so = solo(); sync();
+    if (a !== 'campRest') camped = '';
     switch (a) {
       case 'ask': so.ask(($('soloQ').value || '').trim() || 'Oracle', v, { oracle: $('soloOracle').value, raw: +$('soloRaw').value }); break;
       case 'pct': so.chance(($('soloQ').value || '').trim() || 'Oracle', +$('soloPct').value || 50, { raw: +$('soloRaw').value }); break;
@@ -213,8 +220,12 @@
       case 'rumour': so.rumour(); break;
       case 'challenge': so.skillChallenge(); break;
       case 'weather': so.add('travel', 'Weather', so.weather()); break;
-      case 'travel': so.travelDay(); App().pass('morning'); break;   // a day on the road and a night's camp
-      case 'camp': so.campNight(); App().pass('morning'); break;
+      case 'travel': { const k = so.settings.pace || 'normal', p = window.Tracker.PACES[k];   // a day on the road and a night's camp
+        camped = so.travelDay({ pace: { name: cap(k), day: p.day, note: p.note } }).quiet ? 'quiet' : 'disturbed'; App().pass('morning'); break; }
+      case 'camp': camped = so.campNight().quiet ? 'quiet' : 'disturbed'; App().pass('morning'); break;
+      case 'campRest': if (camped === 'disturbed') App().pass(1); camped = ''; return App().restParty('long');
+      case 'trip': { const k = so.settings.pace || 'normal', m = +$('soloMiles').value, t = window.Tracker.travelTime(m, k), n = (x, w) => `${x} ${w}${x === 1 ? '' : 's'}`; if (!m) return $('soloMiles').focus();
+        so.add('travel', 'How long is the trip?', `${m} miles at a ${cap(k)} pace: ${[t.days && n(t.days, 'day'), t.hours && n(t.hours, 'hour')].filter(Boolean).join(' and ')} of travel, at 8 hours a day. ${window.Tracker.PACES[k].note}.`); break; }
       case 'fate': so.fate(); break;
       case 'dgn': if (v === 'start') so.dungeonStart(); else so.dungeonStep(v); break;
       case 'cave': so.caveStep(v); break;
@@ -234,6 +245,7 @@
     const t = ev.target, so = s; if (!so) return;
     if (t.id === 'soloOracle') so.settings.oracle = t.value;
     else if (t.id === 'soloKw') so.settings.kwList = t.value;
+    else if (t.id === 'soloPace') { so.settings.pace = t.value; keep(); return App().render(); }
     else if (t.dataset.threadStatus) { so.updateThread(t.dataset.threadStatus, { status: t.value }); keep(); return App().render(); }
     else if (t.dataset.threadNotes) { so.updateThread(t.dataset.threadNotes, { notes: t.value }); return keep(); }
     else if (/^inf(Name|Att|Int)$/.test(t.id)) { inf[t.id.slice(3).toLowerCase()] = t.value; return App().render(); }
