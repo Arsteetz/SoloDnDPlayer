@@ -62,6 +62,16 @@
     </section>`;
   }
 
+  // Influence (2024): who, how they feel about you and their INT, kept across the page's redraws
+  const inf = { name: '', att: 'indifferent', int: '' };
+  const ATT = { friendly: 3, indifferent: 0, hostile: -3 };
+  function influenceCard() {
+    return `<h3>Influence</h3>
+      <div class="row gap"><input id="infName" placeholder="Who" aria-label="Who you are asking" value="${esc(inf.name)}"><select id="infAtt" aria-label="Attitude">${Object.keys(ATT).map(k => `<option value="${k}"${k === inf.att ? ' selected' : ''}>${cap(k)}</option>`).join('')}</select>
+        <input id="infInt" type="number" inputmode="numeric" min="1" max="30" placeholder="INT" aria-label="Its Intelligence score" class="narrow" value="${esc(inf.int)}"></div>
+      <div class="row gap wrap">${btn('infWill', '🤔 Willing?')}${['persuasion', 'deception', 'intimidation', 'performance', 'animal'].map(k => btn('inf', esc(window.Tracker.SKILL_NAMES[k]), `data-v="${k}"`)).join('')}</div>
+      <p class="small muted">Willing does it and Unwilling will not: you decide, or roll "Willing?". If Hesitant, make the check: DC ${window.Tracker.influenceDC(inf.int)} (15, or its Intelligence score if higher). Friendly gives Advantage, Hostile Disadvantage. After a failure, wait 24 hours before asking the same way again.</p>`;
+  }
   const H = () => App().HAZARDS;
   // An extended challenge: successes before failures, counted by you. Kept in the campaign state, so Undo and backups have it.
   const chalSet = { need: 3, fail: 3 };   // the two boxes, kept across the page's redraws
@@ -92,7 +102,7 @@
         <div class="row gap"><input id="soloPct" type="number" inputmode="numeric" min="1" max="99" placeholder="%" aria-label="Percent chance of yes" class="narrow">${btn('pct', '🎯 % chance')}
           <input id="soloRaw" type="number" inputmode="numeric" min="1" max="100" placeholder="die" aria-label="The die you rolled yourself" title="Rolled it at the table? Enter the d20 (or the d100 for a % chance) and the answer uses it." class="narrow"></div>
         ${last ? `<p class="solo-last"><b>${esc(last.title)}</b><br>${esc(last.text).replace(/\n/g, '<br>')}${last.data && last.data.dice ? `<br><span class="small muted">${esc(typeof last.data.dice === 'string' ? last.data.dice : Object.entries(last.data.dice).map(([k, v]) => `${k} ${v}`).join(' · '))}</span>` : ''}</p>` : ''}
-        ${enc && enc.monsters.length || follow.npc || follow.clue ? `<div class="row gap wrap">${enc && enc.monsters.length ? btn('intro', '👁️ How it opens') : ''}${follow.npc ? btn('npcReact', `🧑 ${esc(follow.npc.name || 'NPC')}: reaction`) : ''}${follow.clue ? btn('clueKeep', '🔎 Keep the clue') : ''}</div>` : ''}
+        ${enc && enc.monsters.length || follow.npc || follow.clue ? `<div class="row gap wrap">${enc && enc.monsters.length ? btn('intro', '👁️ How it opens') : ''}${follow.npc ? btn('npcReact', `🧑 ${esc(follow.npc.name || 'NPC')}: willing?`) : ''}${follow.clue ? btn('clueKeep', '🔎 Keep the clue') : ''}</div>` : ''}
         ${enc && enc.monsters.length ? `<button class="wide" data-solo="addEnc">Add to enemies: ${esc(enc.monsters.map(m => `${m.count > 1 ? m.count + '× ' : ''}${m.name}`).join(', '))}</button>` : ''}
         <div class="row gap wrap"><select id="soloKw" aria-label="Keywords from"><option value="">Any keywords</option>${tables.filter(([id, t]) => t.list && /kw\.|keyword|verbs/.test(id)).map(([id, t]) => `<option value="${esc(id)}"${id === so.settings.kwList ? ' selected' : ''}>${esc(t.name.replace(/^Keywords: /, ''))}</option>`).join('')}</select>${btn('kw', '🗝️ Keywords')}${btn('notice', '👀 Anything here?')}${btn('scene', '🎬 New scene')}</div>
         <label>Oracle <select id="soloOracle">${orcs.map(([k, o]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label>
@@ -116,6 +126,7 @@
           ${btn('weather', '🌦️ Weather')}${btn('travel', '🧭 Travel day')}${btn('camp', '🏕️ Night camp')}${btn('fate', '🌅 Fate')}</div>
         ${last && window.Tracker.checksIn(last.text).length ? `<div class="row gap wrap">${window.Tracker.checksIn(last.text).map((x, i) => btn('lastCheck', `🎲 ${esc(x.label)}`, `data-v="${i}"`)).join('')}</div>` : ''}
         ${challengeCard()}
+        ${influenceCard()}
         <h3>Describe the place</h3>
         <div class="row gap wrap">${btn('dgn', '🏰 New dungeon', 'data-v="start"')}${btn('dgn', '🚪 Room', 'data-v="room"')}${btn('dgn', '➡️ Passage', 'data-v="passage"')}
           ${['door', 'stairs', 'secret_door', 'trap'].filter(k => has('tsat1.dgn.' + k) || has('generic.dgn.' + k)).map(k => btn('dgn', cap(k.replace('_', ' ')), `data-v="${k}"`)).join('')}
@@ -171,7 +182,10 @@
       case 'trapRandom': { const list = window.Tracker.trapsFor(window.Tracker.level(App().hero())); trapN = pick(list).name; so.add('event', 'Trap', `${trapN}: ${list.find(t => t.name === trapN).trigger}.`); break; }
       case 'trapCheck': { const tr = window.Tracker.TRAPS.find(t => t.name === trapN), [k, dc, what] = tr.detect[+v]; return App().skillCheck(k, dc, `${tr.name}: ${what.split(' (')[0]}`); }
       case 'trapSpring': return App().trapSpring(window.Tracker.TRAPS.find(t => t.name === trapN));
-      case 'npcReact': so.npcReaction({ name: (follow.npc || {}).name }); break;
+      case 'npcReact': { const n = follow.npc || {}; Object.assign(inf, { name: n.name || '', att: n.emotionMod > 0 ? 'friendly' : n.emotionMod < 0 ? 'hostile' : 'indifferent' }); }   // then roll, as "Willing?" does
+      // falls through
+      case 'infWill': so.npcReaction({ question: `Is ${inf.name || 'the NPC'} willing?`, emotionMod: ATT[inf.att], say: window.Tracker.willingness }); break;
+      case 'inf': return App().skillCheck(v, window.Tracker.influenceDC(inf.int), `Influence ${inf.name || 'the NPC'}: ${window.Tracker.SKILL_NAMES[v]}`, inf.att === 'friendly' ? { adv: 'Friendly attitude' } : inf.att === 'hostile' ? { dis: 'Hostile attitude' } : {});
       case 'clueKeep': so.thread('clue', follow.clue.split(/[.:]/)[0].slice(0, 60), follow.clue, {}); delete follow.clue; App().toast('Clue kept under Threads.'); break;
       case 'npc': so.npc(); break;
       case 'quest': so.quest(); break;
@@ -199,6 +213,7 @@
     const t = ev.target, so = s; if (!so) return;
     if (t.id === 'soloOracle') so.settings.oracle = t.value;
     else if (t.id === 'soloKw') so.settings.kwList = t.value;
+    else if (/^inf(Name|Att|Int)$/.test(t.id)) { inf[t.id.slice(3).toLowerCase()] = t.value; return App().render(); }
     else if (t.id === 'soloEnv') so.state.world.env = t.value;
     else if (t.id === 'soloTerrain') so.state.world.terrain = t.value;
     else if (t.id === 'soloArea') so.state.world.area = t.value;

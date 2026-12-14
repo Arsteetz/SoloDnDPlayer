@@ -158,6 +158,10 @@ assert.equal(T.journalMarkdown({ entries: [{ day: 1, kind: 'story', text: 'a' },
 // Hit Point Dice: one per class level, grouped by die size; an unknown class uses the sheet's die
 assert.deepEqual(T.hitDice([{ className: 'Fighter', level: 2 }, { className: 'Wizard', level: 3 }, { className: 'Odd', level: 1 }], n => ({ Fighter: 10, Wizard: 6 })[n], 8),
   [{ die: 10, max: 2 }, { die: 8, max: 1 }, { die: 6, max: 3 }]);
+// Influence (2024): DC 15 or the creature's Intelligence, whichever is higher; an oracle answer read as willingness
+assert.equal(T.influenceDC(''), 15); assert.equal(T.influenceDC(8), 15); assert.equal(T.influenceDC(18), 18);
+assert.ok(/^Willing/.test(T.willingness('Yes'))); assert.ok(/^Hesitant/.test(T.willingness('Maybe'))); assert.ok(/^Unwilling/.test(T.willingness('No')));
+
 console.log('hit dice ok');
 
 // Save files: a campaign backup round-trips; a hero export and an old dashboard sheet still read as heroes.
