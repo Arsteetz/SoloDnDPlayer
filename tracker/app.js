@@ -1082,6 +1082,22 @@
     rd.readAsText(file);
   }
   const exportSave = () => download({ char: HERO().char, riders: HERO().riders }, `${(C().name || 'hero').replace(/\W+/g, '_')}.json`);
+  // Start over: wipe what this device has saved. Behind a dialog with a backup button and a box to tick, since nothing brings it back.
+  function openReset() {
+    $('dlgBody').innerHTML = `<h2>Start over</h2>
+      <p>This deletes everything saved on this device: every hero and sidekick, the enemies, the journal and its clock, and the Solo page's threads and your own tables. <b>It cannot be undone</b>, and Undo will not bring it back.</p>
+      <button class="wide" data-act="backup">Back up the campaign first</button>
+      <label class="small"><input type="checkbox" id="resetPacks"> Also remove the content packs I installed</label>
+      <label class="small"><input type="checkbox" id="resetSure"> I understand this cannot be undone</label>
+      <div class="row gap"><button class="ghost" data-act="close">Cancel</button><button class="danger" id="resetGo" data-act="resetAll" disabled>Delete everything</button></div>`;
+    $('dlg').showModal();
+  }
+  function resetAll() {
+    if (!$('resetSure').checked) return;
+    const packs = $('resetPacks').checked, go = () => location.reload();
+    [KEY, SOLO_KEY].concat(packs ? ['srd.contentPacks', 'soloDndPacksOn'] : []).forEach(k => localStorage.removeItem(k));
+    if (packs) { const r = indexedDB.deleteDatabase('trackerPacks'); r.onsuccess = r.onerror = r.onblocked = go; } else go();   // the reload starts from nothing
+  }
   function exportCampaign() {
     let solo = null; try { solo = JSON.parse(localStorage.getItem(SOLO_KEY)); } catch (e) { /* none yet */ }
     download(T.campaignFile(S, solo), `Campaign ${new Date().toISOString().slice(0, 10)}.json`);
@@ -1562,6 +1578,8 @@
     if (/^act(Do|Help|Hide|Skill)$/.test(act0 || '')) return actDo(act0, b);
     if (act0 === 'fxEnd') { const c = C(); c.effects = (c.effects || []).filter(e => e.id != b.dataset.id); return render(); }
     if (act0 === 'quick') return openQuick(b.dataset.v);
+    if (act0 === 'reset') return openReset();
+    if (act0 === 'resetAll') return resetAll();   // before anything below can save the old state again
     if (/^q(Die|Roll|Re|Ask)$/.test(act0 || '')) return quickAct(act0, b);
     if (b.dataset.tab) { S.tab = b.dataset.tab; window.scrollTo(0, 0); return render(); }
     const c = C(), act = b.dataset.act, id = b.dataset.id;
@@ -1919,6 +1937,7 @@
     const t = ev.target;
     if (t.id === 'notes') { C().notes = t.value; save(); }
     else if (t.id === 'jDay') { jShown = +t.value; render(); }
+    else if (t.id === 'resetSure') $('resetGo').disabled = !t.checked;
     else if (t.id === 'dtLife') C().lifestyle = t.value;
     else if (t.id === 'jQ') { jF.q = t.value; render(); }
     else if (t.id === 'supFood' || t.id === 'supWater') { (S.supplies = S.supplies || {})[t.id === 'supFood' ? 'food' : 'water'] = t.value === '' ? '' : Math.max(0, parseInt(t.value, 10) || 0); render(); }
