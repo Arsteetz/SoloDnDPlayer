@@ -503,7 +503,8 @@
       ${fold ? `<summary class="foeline"><b>${esc(e.name)}</b><span class="pill">AC ${esc(e.ac)}</span>${hpMini(e.hp, e.maxHp, true)}${conds.map(k => `<span class="pill">${esc(k)}</span>`).join('')}</summary>` : ''}
       <div class="row"><div><h3>${esc(e.name)}</h3><small class="muted">${m ? `${esc(m.size)} ${esc(m.type)} · CR ${esc(m.cr)}` : 'Custom'}</small></div>
         <div class="row gap"><label class="small muted">Init <input type="number" class="narrow" value="${e.init != null ? esc(e.init) : ''}" data-act="foeInitIn" data-id="${e.id}" aria-label="${esc(e.name)} initiative"></label><span class="pill">AC ${esc(e.ac)}</span><button class="small ghost" data-act="foeDel" data-id="${e.id}" aria-label="Remove ${esc(e.name)}">✕</button></div></div>
-      <div class="row"><span class="big">${e.hp}<span class="muted">/${e.maxHp}</span>${+e.tempHp ? ` <span class="small">+${esc(e.tempHp)} temp</span>` : ''}</span>${e.hp <= 0 ? `<span class="pill danger">Down</span><button class="small ghost" data-act="foeKO" data-id="${e.id}" title="A melee attack that drops a creature to 0 HP can knock it out instead">Knock out</button>` : ''}${conds.map(k => `<span class="pill">${esc(k)}</span>`).join('')}${(e.spellFx || []).map(f => `<span class="pill">✨ ${esc(f.name)}</span>`).join('')}</div>
+        ${e.hp > 0 ? `<div class="row gap small" style="margin:0">${['fled', 'surrendered'].map(k => `<button class="small ghost" data-act="foeOut" data-id="${e.id}" data-v="${k}" aria-pressed="${e.out === k}" title="Out of the fight without being killed: it takes no more turns">${k === 'fled' ? 'Fled' : 'Surrendered'}</button>`).join('')}</div>` : ''}
+      <div class="row"><span class="big">${e.hp}<span class="muted">/${e.maxHp}</span>${+e.tempHp ? ` <span class="small">+${esc(e.tempHp)} temp</span>` : ''}</span>${e.out ? `<span class="pill">${esc(e.out)}</span>` : ''}${e.hp <= 0 ? `<span class="pill danger">Down</span><button class="small ghost" data-act="foeKO" data-id="${e.id}" title="A melee attack that drops a creature to 0 HP can knock it out instead">Knock out</button>` : ''}${conds.map(k => `<span class="pill">${esc(k)}</span>`).join('')}${(e.spellFx || []).map(f => `<span class="pill">✨ ${esc(f.name)}</span>`).join('')}</div>
       <div class="bar foe"><span style="width:${pct}%"></span></div>
       <div class="row gap"><input type="number" inputmode="numeric" min="0" placeholder="Amount" id="amt-${e.id}" aria-label="${esc(e.name)} HP amount">
         <button class="danger" data-act="foeHp" data-dir="dmg" data-id="${e.id}">Damage</button><button data-act="foeHp" data-dir="heal" data-id="${e.id}">Heal</button><button class="ghost" data-act="foeHp" data-dir="temp" data-id="${e.id}">Temp</button></div>
@@ -651,7 +652,7 @@
         <p class="muted small">Custom enemy? Type a name, then set HP and AC: <input id="foeHP" type="number" placeholder="HP" class="narrow" aria-label="Custom HP"> <input id="foeAC" type="number" placeholder="AC" class="narrow" aria-label="Custom AC"></p>
       </section>
       ${S.enemies.filter(e => e !== foeTurn).map(e => enemyCard(e, !!S.combat)).join('')}
-      ${S.enemies.some(e => e.hp <= 0) ? '<button class="ghost wide" data-act="clearDown">Clear defeated</button>' : ''}
+      ${S.enemies.some(e => e.hp <= 0 || e.out) ? '<button class="ghost wide" data-act="clearDown">Clear defeated, fled and surrendered</button>' : ''}
       <section class="card"><button class="wide" data-act="actions">Actions: Dodge, Hide, Help, Search…</button>${fxPills(c)}</section>
       <section class="card"><h2>Abilities <span class="muted small">tap: check · Save · ▲ Advantage</span></h2>
         <label class="small">Save against <select id="saveVs"><option value="">anything</option>${['charmed', 'frightened', 'poisoned', 'prone', 'spell', 'escape'].map(k => `<option value="${k}">${k}</option>`).join('')}</select></label><div class="abils">
@@ -1272,7 +1273,7 @@
   function passTurn() {
     const order = fighters(), cur = order.find(f => f.k === S.combat.cur), notes = [];
     if (cur && cur.hero) notes.push(...HS.onTurnEnd(cur.o, P(cur.o), env()), ...condEndOfTurn(cur.o)); else if (cur) notes.push(...holdSaves(cur.o));
-    const { next, wrapped } = T.nextTurn(order, S.combat.cur, f => f.init == null || (!f.hero && +f.o.hp <= 0));
+    const { next, wrapped } = T.nextTurn(order, S.combat.cur, f => f.init == null || (!f.hero && (+f.o.hp <= 0 || f.o.out)));
     if (!next) return toast('No one is in the turn order yet: type each initiative in the list.');
     if (wrapped) { S.round++; notes.push(...fxExpire()); }
     if (cur && notes.length) log(`End of ${esc(cur.name)}'s turn.${noteHtml(notes)}`);
@@ -1299,7 +1300,7 @@
     const order = fighters(), sur = combatRound() === 1 && S.combat.surprise;
     return `<section class="card combat"><div class="row"><h2>Combat · Round ${combatRound()}</h2><span class="row gap" style="margin:0"><button class="primary" data-act="turnNext">Next turn</button><button class="ghost small" data-act="combatEnd">End combat</button></span></div>
       <ol class="order">${order.map(f => { const x = f.o, conds = Object.keys(x.conditions || {}).filter(k => x.conditions[k]), cur = f.k === S.combat.cur;
-        return `<li class="${cur ? 'on' : ''} ${!f.hero && +x.hp <= 0 ? 'down' : ''}"${cur ? ' aria-current="step"' : ''}><input type="number" inputmode="numeric" class="narrow" value="${f.init != null ? esc(f.init) : ''}" placeholder="?" data-act="initIn" data-k="${f.k}" aria-label="${esc(f.name)} initiative">
+        return `<li class="${cur ? 'on' : ''} ${!f.hero && (+x.hp <= 0 || x.out) ? 'down' : ''}"${cur ? ' aria-current="step"' : ''}><input type="number" inputmode="numeric" class="narrow" value="${f.init != null ? esc(f.init) : ''}" placeholder="?" data-act="initIn" data-k="${f.k}" aria-label="${esc(f.name)} initiative">
           <button class="who ghost" data-act="goto" data-k="${f.k}" aria-label="Show ${esc(f.name)}${cur ? ', its turn' : ''}">${esc(f.name)}${cur ? ' <span class="pill">its turn</span>' : ''}${sur && (sur === 'party') === !!f.hero ? ' <span class="pill" title="Surprised: Disadvantage on its Initiative roll">Surprised</span>' : ''}</button>
           ${hpMini(+x.hp || 0, f.hero ? HS.maxHp(x, P(x)) : x.maxHp, !f.hero)}<span class="pill">AC ${esc(f.hero ? P(x).ac : x.ac)}</span>
           ${conds.length ? `<span class="conds">${conds.map(k => `<span class="pill">${esc(k)}</span>`).join('')}</span>` : ''}</li>`; }).join('')}</ol></section>`;
@@ -1651,7 +1652,10 @@
         break;
       }
       case 'foeDel': S.enemies = S.enemies.filter(e => e.id != id); break;
-      case 'clearDown': S.enemies = S.enemies.filter(e => e.hp > 0); break;
+      case 'clearDown': S.enemies = S.enemies.filter(e => e.hp > 0 && !e.out); break;
+      case 'foeOut': { const e = S.enemies.find(x => x.id == id), v = b.dataset.v; if (e.out === v) { delete e.out; break; }
+        e.out = v; log(`<b>${esc(e.name)}</b> ${v === 'fled' ? 'flees' : 'surrenders'}: it is out of the fight.`);
+        if (S.combat && S.combat.cur === keyOf(e)) passTurn(); break; }
       case 'foeHp': {
         const e = S.enemies.find(x => x.id == id), n = Math.max(0, parseInt($('amt-' + id).value, 10) || 0); if (!n) return;
         if (b.dataset.dir === 'dmg') { const d = damageFoe(e, [{ amount: n, type: ($('ft-' + id) || {}).value || '' }]); log(`<b>${esc(e.name)}</b> takes ${d.total}${d.total !== n ? ` (of ${n})` : ''} → ${e.hp}/${e.maxHp}${noteHtml(d.notes)}`); if (d.notes.length) toast(d.notes.map(esc).join('<br>')); }
