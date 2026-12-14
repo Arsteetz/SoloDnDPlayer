@@ -512,6 +512,13 @@
     return out;
   }
 
+  // The journal lines to show, as [entry, index]: one day's lines, or every day's when searching. kind: '' (all),
+  // 'story' (what you wrote), 'solo' (the Solo page's results, logged with 🔮) or 'rolls' (the rest of the mechanics).
+  function journalFilter(entries, { day, kind = '', q = '' } = {}) {
+    const want = String(q).trim().toLowerCase(), is = e => (e.kind === 'story' ? 'story' : /^🔮/.test(e.text) ? 'solo' : 'rolls');
+    return entries.map((e, i) => [e, i]).filter(([e]) => (want ? String(e.text).replace(/<[^>]+>/g, '').toLowerCase().includes(want) : e.day === day) && (!kind || is(e) === kind));
+  }
+
   // A save file: a whole campaign ({ campaign: 1, tracker, solo }), one hero ({ char, riders }), or an old dashboard sheet.
   const campaignFile = (tracker, solo) => ({ campaign: 1, saved: new Date().toISOString(), tracker, solo: solo || null });
   function readSave(d) {
@@ -520,7 +527,7 @@
     return ch && ch.stats ? { kind: 'hero', char: ch, riders: d.riders || null } : null;
   }
 
-  root.Tracker = { eatDay, LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
+  root.Tracker = { journalFilter, eatDay, LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
