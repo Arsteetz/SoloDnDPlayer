@@ -293,3 +293,10 @@ console.log('hit dice ok');
   assert.deepEqual(T.checksIn('DC 15 Wisdom (Perception) check, then DC 14 Sleight of Hand.').map(x => x.k), ['perception', 'sleight']);
   assert.deepEqual(T.checksIn('DC 13 Dexterity saving throw or fall.'), []); assert.deepEqual(T.checksIn('Nothing here.'), []);
 }
+
+// Heroic Inspiration on any die: the lowest die of a roll is rolled again, and the new one stands
+{
+  const r = { total: 9, text: '2d6[1,5] +3' }, x = T.rerollWorst(r, () => 0.99);
+  assert.deepEqual([x.was, x.now, x.d, x.total, x.text], [1, 6, 6, 14, '2d6[6,5] +3']);
+  assert.deepEqual(T.worstDie({ total: 12, text: '1d8[7] +1d4[1]' }), { v: 1, d: 4 }); assert.equal(T.rerollWorst({ total: 3, text: '+3' }), null);
+}

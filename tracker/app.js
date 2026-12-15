@@ -9,7 +9,8 @@
   const uid = () => Date.now() + Math.floor(Math.random() * 1e6);
   const E = window.SRDEngine, F = E.features, MONSTERS = E.MONSTERS || {}, HS = window.TrackerHost;
   // what the engine's programmed effects (tracker/host.js) can see: the enemies, the party, the round
-  const env = () => ({ enemies: S.enemies, roster: S.roster.map(x => x.char), round: S.round, combat: !!S.combat, monsters: MONSTERS, saveOf: (ch, a) => saveOf(ch, P(ch), a), damageFoe: (e, parts) => damageFoe(e, parts) });
+  const env = () => ({ enemies: S.enemies, roster: S.roster.map(x => x.char), round: S.round, combat: !!S.combat, monsters: MONSTERS, saveOf: (ch, a) => saveOf(ch, P(ch), a), damageFoe: (e, parts) => damageFoe(e, parts),
+    askHeroic: x => confirm(`${x.name} failed: a ${x.d20} on the d20, total ${x.total} against ${x.dc}.\n\nSpend Heroic Inspiration to roll the d20 again? The new roll stands.`) });
   const noteHtml = xs => (xs || []).filter(Boolean).length ? `<br><span class="small">✨ ${xs.filter(Boolean).map(esc).join('<br>✨ ')}</span>` : '';
   const DTYPES = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
   const ABN = { str: 'STR', dex: 'DEX', con: 'CON', int: 'INT', wis: 'WIS', cha: 'CHA' };
@@ -222,6 +223,14 @@
   const isOn = (c, name) => (c.fxOn || []).includes(name);
 
   const left = t => +t.max - (+t.used || 0);
+  // Heroic Inspiration on a die that is not a d20 (damage, healing, a Hit Die): offered when the lowest die is in its bottom third.
+  // r: a T.roll result; returns it, or the roll with that die rolled again (and the Inspiration spent).
+  function heroicDie(c, r, what) {
+    const tr = tracked(c, 'Heroic Inspiration'), has = (c.hook || {}).heroic || (tr && left(tr) > 0), w = has && T.worstDie(r);
+    if (!w || w.v * 3 > w.d || !confirm(`${what}: ${r.text} = ${r.total}.\n\nSpend Heroic Inspiration to roll the ${w.v} (a d${w.d}) again? The new roll stands.`)) return r;
+    if ((c.hook || {}).heroic) c.hook.heroic = false; else tr.used = (+tr.used || 0) + 1;
+    const x = T.rerollWorst(r); log(`${esc(c.name || 'Hero')} spends Heroic Inspiration: the ${x.was} on a d${x.d} becomes ${x.now}.`); return Object.assign({}, r, { total: x.total, text: x.text });
+  }
   // A rider option that costs a spell slot (Divine Smite): its level, also read from older saves' labels ("Level 2 slot").
   const slotOf = o => +o.slot || +((/^Level (\d) slot/.exec(o.label || '') || [])[1]) || 0;
   const freeSmite = c => { const t = tracked(c, "Paladin's Smite"); return t && left(t) > 0 ? t : null; };
@@ -696,7 +705,7 @@
         <input id="cfDc" type="number" min="1" inputmode="numeric" class="narrow" placeholder="DC" aria-label="Save DC"><button class="small" data-act="condAdd">Add</button></div>
         <p class="muted">A save is rolled at the end of your turn; rounds count down then too.</p></details><div class="row gap wrap"><span>Exhaustion</span><button class="small ghost" data-act="exh" data-d="-1" aria-label="Exhaustion down">−</button><b aria-live="polite">${+c.exhaustion || 0}</b><button class="small ghost" data-act="exh" data-d="1" aria-label="Exhaustion up">+</button>
         <span class="muted small">${+c.exhaustion ? `−${exh(c)} to d20 Tests, −${5 * c.exhaustion} ft Speed${+c.exhaustion >= 6 ? ', dead' : ''}` : '6 is death'}</span>
-        <button class="chip ${(c.hook || {}).heroic ? 'on' : ''}" data-act="heroic" aria-pressed="${!!(c.hook || {}).heroic}" title="Reroll a d20 you just rolled; you must use the new roll. Spent automatically on a failed roll whose DC or AC is known.">Heroic Inspiration</button></div></section>
+        <button class="chip ${(c.hook || {}).heroic ? 'on' : ''}" data-act="heroic" aria-pressed="${!!(c.hook || {}).heroic}" title="Reroll any die you just rolled; the new roll stands. The app asks when a d20 fails against a known DC or AC, and when a damage, healing or Hit Die comes up low. It is never spent without asking.">Heroic Inspiration</button></div></section>
       <section class="card"><div class="row gap wrap"><button data-act="rest" data-kind="short">Short rest</button><button data-act="rest" data-kind="long">Long rest</button><button class="ghost" data-act="dawn" title="Items that recharge at dawn get their charges back">Dawn</button></div>
         <div class="row gap wrap small" style="margin:0"><span>Hit Dice</span>${hdPool(c).map(x => `<button class="small" data-act="hitDie" data-die="${x.die}" ${x.left && +c.hp >= 1 && +c.hp < HS.maxHp(c, p) ? '' : 'disabled'}>Spend d${x.die} <span class="muted">${x.left}/${x.max}</span></button>`).join('')}</div></section>
       <section class="card"><h2>Story</h2><textarea id="notes" rows="5" placeholder="Write what happens. The rolls are kept below." aria-label="Story notes">${esc(c.notes)}</textarea>
@@ -1141,7 +1150,7 @@
     if (+c.hp < 1) return toast('You need at least 1 HP to spend Hit Dice.');
     c.hdUsed = Object.assign({}, c.hdUsed, { [die]: x.max - x.left + 1 });
     if (!auto()) return toast(`Roll <b>1d${die}${con ? T.sign(con) : ''}</b> (at least 1) and add it with the Heal button.`);
-    const r = T.roll(`1d${die}${con ? T.sign(con) : ''}`), n = Math.max(1, r.total);
+    const r = heroicDie(c, T.roll(`1d${die}${con ? T.sign(con) : ''}`), 'Hit Die'), n = Math.max(1, r.total);
     HS.heal(c, P(c), n); log(`Hit Die: heal <b>${n}</b> <span class="muted">(${esc(r.text)})</span> → ${c.hp}/${HS.maxHp(c, P(c))} HP`);
   }
   // Items that regain charges "at dawn" (recharge 'dawn', none given, or dice): the Dawn button, not every Long Rest.
@@ -1843,6 +1852,7 @@
       }
       case 'dmgRoll': {
         const rolls = atkNow().parts.map(x => ({ ...T.roll(x.dice, { crit: A.outcome === 'crit' }), label: x.label }));
+        { const i = rolls.reduce((b, r, j) => { const w = T.worstDie(r), bw = b < 0 ? null : T.worstDie(rolls[b]); return w && (!bw || w.v / w.d < bw.v / bw.d) ? j : b; }, -1); if (i >= 0) rolls[i] = heroicDie(c, rolls[i], rolls[i].label); }
         return finishDamage(rolls.reduce((s, r) => s + r.total, 0), rolls.map(r => `${esc(r.label)} ${r.text}`).join('; '), rolls[0], rolls.map((r, i) => ({ amount: r.total, type: atkNow().parts[i].type })));
       }
       case 'dmgEnter': {
