@@ -208,11 +208,11 @@
     if (!c.concentrating) return;
     if (+c.hp === 0) return endConcentration(c, '0 HP');
     const keep = P(c).of('keepConcentration')[0]; if (keep) return log(`${esc(c.name || 'Hero')} keeps Concentration (${esc(keep.src || 'a feature')}).`);
-    const p = P(c), dc = E.rules.concentrationDC(damage), bonus = saveOf(c, p, 'con') - exh(c), why = adv(p, 'save_vs_concentration', 'save_con');
-    if (!auto()) return toast(`<b>Concentration (${esc(c.concentrating)})</b>: roll a CON save, <b>${why.length ? '2d20, keep higher,' : 'd20'} ${T.sign(bonus)}</b> against DC ${dc}. If it fails, tap ✕ next to the spell.`);
-    const r0 = T.rollD20(bonus, why.length ? 'adv' : 'normal'), r = HS.onD20(c, p, env(), 'save', r0, { ability: 'con', dc, against: 'concentration' }), fx = fxDice(p.d20Dice('save')); r.total += fx.total; const ok = r.total >= dc;
-    const msg = `<b>Concentration save</b> (${esc(c.concentrating)}): ${r.total} <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(bonus)}${why.length ? ', Advantage: ' + esc(why.join(', ')) : ''})</span> vs DC ${dc}: <b>${ok ? 'kept' : 'lost'}</b>${noteHtml([r.note])}`;
-    log(msg); toast(msg); if (!ok) endConcentration(c);
+    const dc = E.rules.concentrationDC(damage), o = { vs: ['concentration'], against: 'concentration' };
+    if (!auto()) { const d = HS.save(c, P(c), env(), 'con', dc, Object.assign({ dry: true }, o)); return toast(`<b>Concentration (${esc(c.concentrating)})</b>: roll a CON save, <b>${d.mode === 'normal' ? 'd20' : `2d20, keep ${d.mode === 'adv' ? 'higher' : 'lower'},`} ${T.sign(d.bonus)}</b>${fxHint(P(c).d20Dice('save'))} against DC ${dc}. If it fails, tap ✕ next to the spell.`); }
+    const r = HS.save(c, P(c), env(), 'con', dc, o);
+    const msg = `<b>Concentration save</b> (${esc(c.concentrating)}): ${r.total} <span class="muted">(${esc(r.text)})</span> vs DC ${dc}: <b>${r.ok ? 'kept' : 'lost'}</b>${noteHtml([r.note])}`;
+    log(msg); toast(msg); if (!r.ok) endConcentration(c);
   }
   const spellAbil = (c, p) => c.spellAbility || ['int', 'wis', 'cha'].sort((x, y) => p.mods[y] - p.mods[x])[0];
   const abOf = (c, p, sp) => (sp && sp.ability) || spellAbil(c, p);   // a granted spell's own ability (a feat's, a species', a non-caster's feature)
@@ -551,9 +551,7 @@
       (e.holds || []).filter(test).forEach(hd => { hd.cond.forEach(k => { if (e.conditions) delete e.conditions[k]; }); out.push(e.name); }); e.holds = (e.holds || []).filter(hd => !test(hd)); });
     return [...new Set(out)];
   }
-  // A d20 test's extra dice from effects (Bless +1d4, Bane -1d4), rolled: { total, text }
-  const fxDice = list => { const rs = list.map(x => { const neg = /^-/.test(x.dice), r = T.roll(String(x.dice).replace(/^[+-]/, '')); return { n: neg ? -r.total : r.total, src: x.src }; });
-    return { total: rs.reduce((s, r) => s + r.n, 0), text: rs.map(r => `${T.sign(r.n)} ${r.src}`).join(', ') }; };
+  const fxDice = HS.fxDice;   // a d20 test's extra dice from effects (Bless +1d4, Bane -1d4), rolled: { total, text }
   const fxHint = list => list.length ? ` <span class="muted">${esc(list.map(x => `${/^-/.test(x.dice) ? '' : '+'}${x.dice} ${x.src}`).join(', '))}</span>` : '';
   const foeFx = (e, k) => [].concat(...((e && e.spellFx) || []).map(f => (f.mods || {})[k] ? [{ dice: f.mods[k], src: f.name }] : []));
   const foeFxOn = (e, k) => ((e && e.spellFx) || []).filter(f => (f.mods || {})[k]).map(f => f.name);
@@ -1342,12 +1340,7 @@
   const condPills = c => (c.condFx || []).length ? `<div class="chips cond-fx">${c.condFx.map(x => `<span class="pill">${esc(x.k)}${x.src ? ` · ${esc(x.src)}` : ''}${x.rounds ? ` · ${x.rounds} rnd` : ''}${x.dc ? ` · ${ABN[x.abil] || ''} DC ${x.dc}` : ''}<button class="ghost small" data-act="condEnd" data-id="${x.id}" aria-label="End ${esc(x.k)}${x.src ? ' from ' + esc(x.src) : ''}">✕</button></span>`).join('')}</div>` : '';
   // End of a hero's turn: their save-ends conditions roll, timed ones count down.
   // A save the app rolls for a hero: their bonus, their features' Advantage, their conditions and Exhaustion. Returns the total.
-  function autoSave(ch, ab, dc, vs) {
-    const p = P(ch), why = adv(p, 'save_' + ab, ...(vs ? ['save_vs_' + vs] : [])), cm = E.rules.d20Modifiers('save', heroLooks(ch), { ability: ab });
-    if (cm.autoFail) return -Infinity;
-    const mode = (why.length || cm.adv.length) && !cm.dis.length ? 'adv' : cm.dis.length && !(why.length || cm.adv.length) ? 'dis' : 'normal';
-    return HS.onD20(ch, p, env(), 'save', T.rollD20(saveOf(ch, p, ab) - cm.penalty, mode), { ability: ab, dc }).total;
-  }
+  const autoSave = (ch, ab, dc, vs) => HS.save(ch, P(ch), env(), ab, dc, { vs: vs ? [vs] : [] }).total;   // -Infinity: a condition fails it outright
   function condEndOfTurn(ch) {
     return T.condTick(ch, (ab, dc, x) => auto() ? autoSave(ch, ab, dc, x.k) >= dc : null).map(n => `${esc(ch.name || 'Hero')}: ${esc(n)}`);
   }
@@ -1615,8 +1608,9 @@
       case 'ds': { const k = b.dataset.kind, i = +b.dataset.i; c.deathSaves[k] = c.deathSaves[k] > i ? i : i + 1; break; }
       case 'deathRoll':
         if (!auto()) return toast(`Roll a <b>d20${exh(c) ? ` − ${exh(c)} (Exhaustion)` : ''}</b>: 10+ is a success, 1 counts as two failures, 20 brings you back with 1 HP.`);
-        { const p = P(c), why = adv(p, 'death'), r0 = T.rollD20(-exh(c), why.length ? 'adv' : 'normal'), r = HS.onD20(c, p, env(), 'death', r0, { dc: 10 }), n = r.nat, ds = c.deathSaves;
-          if (ds.stable || ds.failures >= 3) return;
+        { const p = P(c), why = adv(p, 'death'), ds = c.deathSaves; if (ds.stable || ds.failures >= 3) return;
+          const r0 = T.rollD20(-exh(c), why.length ? 'adv' : 'normal'); r0.total += fxDice(p.d20Dice('save')).total;   // a death save is a saving throw: Bless counts
+          const r = HS.onD20(c, p, env(), 'death', r0, { dc: 10 }), n = r.nat;
           if (n === 20) { c.hp = 1; c.deathSaves = { successes: 0, failures: 0 }; } else if (n === 1) ds.failures = Math.min(3, ds.failures + 2); else if (r.total >= 10) ds.successes = Math.min(3, ds.successes + 1); else ds.failures = Math.min(3, ds.failures + 1);
           const m = `Death save: <b>${n}</b>${r.total !== n ? ` (total ${r.total})` : ''}${why.length ? ` <span class="muted">(Advantage: ${esc(why.join(', '))})</span>` : ''}${n === 20 ? ' — back up with 1 HP!' : ''}${noteHtml([r.note])}`; log(m); toast(m); }
         break;
@@ -1781,8 +1775,8 @@
       case 'rollGo': return rollGo();
       case 'atkRoll': {
         pay(); const n = atkNow(), bonus = n.bonus - ((A.cond || {}).penalty || 0), r0 = T.rollD20(bonus, A.adv), t = targetNow();   // penalty: Exhaustion and cover
+        const fx = fxDice(P(c).d20Dice('attack').concat(extraFx(A.extra))); r0.total += fx.total;   // Bless and the extra modifier go in before the features see the total, as in every roll
         const r = t ? HS.onD20(c, P(c), env(), 'attack', r0, { dc: +t.ac, spell: !!A.sp }) : Object.assign({ note: '' }, r0);   // Peerless Aim, Lucky...
-        const fx = fxDice(P(c).d20Dice('attack').concat(extraFx(A.extra))); r.total += fx.total;   // Bless, the extra modifier
         A.nat = r.nat; A.outcome = r.forceHit && r.nat < n.crit ? 'hit' : T.attackOutcome(r.nat, r.total, t ? t.ac : null, n.crit);
         A.rollText = `Attack <b>${r.total}</b> <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(bonus)}${fx.text ? ', ' + esc(fx.text) : ''})</span>${noteHtml([r.note])}`;
         // its Parry or Shield reaction, once a round, when that turns this hit into a miss; then a hit within 5 ft of a Paralyzed foe is a crit
@@ -1890,10 +1884,9 @@
       case 'foeSv': FA.saves[+b.dataset.t] = b.dataset.v; return renderFoe();
       case 'foeSaves': {   // each target's save: its bonus, aura, Advantage (Magic Resistance-like features, "save against" Advantage) and rerolls
         foeCommit(); const a = FA.a, ab = a.save.abil, dc = a.save.dc, lines = [];
-        FA.to.forEach(i => { const ch = chOf(i), p = P(ch), bonus = saveOf(ch, p, ab) - exh(ch), why = adv(p, 'save_' + ab, ...(a.conditions || []).map(k => 'save_vs_' + k));
-          const r0 = T.rollD20(bonus, why.length ? 'adv' : 'normal'), r = HS.onD20(ch, p, env(), 'save', r0, { ability: ab, dc }), fx = fxDice(p.d20Dice('save')); r.total += fx.total; if (fx.text) r.note = [r.note, fx.text].filter(Boolean).join('; ');
-          FA.saves[i] = r.total >= dc ? 'saved' : 'fail';
-          lines.push(`${esc(ch.name || 'Hero')} ${ABN[ab]} save <b>${r.total}</b> <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(bonus)}${why.length ? ', Advantage: ' + esc(why.join(', ')) : ''})</span> ${FA.saves[i] === 'saved' ? 'saved' : 'failed'}${noteHtml([r.note])}`); });
+        FA.to.forEach(i => { const ch = chOf(i), r = HS.save(ch, P(ch), env(), ab, dc, { vs: a.conditions });
+          FA.saves[i] = r.ok ? 'saved' : 'fail';
+          lines.push(`${esc(ch.name || 'Hero')} ${ABN[ab]} save ${r.auto ? '' : `<b>${r.total}</b> `}<span class="muted">(${esc(r.text)})</span> ${r.ok ? 'saved' : 'failed'}${noteHtml([r.note])}`); });
         FA.outcome = 'saves'; FA.text = `DC ${dc}<br>${lines.join('<br>')}`; log(`<b>${esc(foeNow().name)}</b> ${esc(a.name)}: ${FA.text}`); return renderFoe();
       }
       case 'foeDmg': {
@@ -1907,10 +1900,9 @@
         return foeDamage(parts, `${parts.reduce((n, x) => n + x.amount, 0)} rolled by you`);
       }
       case 'foeOhs': {
-        const i = +b.dataset.t, ch = chOf(i), p = P(ch), oh = FA.a.onHitSave, bonus = saveOf(ch, p, oh.abil) - exh(ch), why = adv(p, 'save_' + oh.abil, ...(FA.a.conditions || []).map(k => 'save_vs_' + k));
-        const r0 = T.rollD20(bonus, why.length ? 'adv' : 'normal'), r = HS.onD20(ch, p, env(), 'save', r0, { ability: oh.abil, dc: oh.dc }), fx = fxDice(p.d20Dice('save')); r.total += fx.total;
-        FA.ohs[i] = r.total >= oh.dc ? 'saved' : 'fail';
-        const msg = `${esc(ch.name || 'Hero')} ${ABN[oh.abil]} save against ${esc(FA.a.name)}: <b>${r.total}</b> vs DC ${oh.dc}, ${FA.ohs[i] === 'saved' ? 'saved' : 'failed'}${noteHtml([r.note])}`;
+        const i = +b.dataset.t, ch = chOf(i), oh = FA.a.onHitSave, r = HS.save(ch, P(ch), env(), oh.abil, oh.dc, { vs: FA.a.conditions });
+        FA.ohs[i] = r.ok ? 'saved' : 'fail';
+        const msg = `${esc(ch.name || 'Hero')} ${ABN[oh.abil]} save against ${esc(FA.a.name)}: ${r.auto ? '' : `<b>${r.total}</b> `}<span class="muted">(${esc(r.text)})</span> vs DC ${oh.dc}, ${r.ok ? 'saved' : 'failed'}${noteHtml([r.note])}`;
         FA.text += `<br>${msg}`; log(msg); return renderFoe();
       }
       case 'foeOhSet': FA.ohs[+b.dataset.t] = b.dataset.v; return renderFoe();

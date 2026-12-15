@@ -245,3 +245,19 @@ console.log('exhaustion and heroic inspiration tests passed');
   H.takeDamage(w, F.derive(w), { round: 1 }, [{ amount: 2, type: '' }], { crit: true }); assert.equal(w.deathSaves.failures, 3);
   w = mk(); const d = H.takeDamage(w, F.derive(w), { round: 1 }, [{ amount: 12, type: '' }], {}); assert.equal(w.deathSaves.failures, 3); assert.ok(d.notes.some(n => /Massive damage/.test(n)));
 }
+
+// One save path (H.save): Bless goes in before the features see the total, conditions fail or hinder it, Exhaustion counts.
+{
+  const rnd = Math.random; Math.random = () => 0.45;   // every d20 is a 10, every d4 a 2
+  try {
+    const c = make({ species: 'Human', cls: 'Wizard', level: 3, sub: 'Evoker' }), sv = (ab, o) => H.save(c, F.derive(c), {}, ab, 12, o);
+    const plain = sv('dex'); assert.equal(plain.total, 10 + F.derive(c).saveBonus('dex'));
+    c.spellFx = [{ name: 'Bless', mods: globalThis.SRDEngine.findSpell('Bless').effect.mods }];
+    assert.equal(sv('dex').total, plain.total + 2, 'Bless adds its d4 to a trap or enemy save'); assert.ok(/Bless/.test(sv('dex').text));
+    c.exhaustion = 2; assert.equal(sv('dex').total, plain.total + 2 - 4, 'Exhaustion: -2 a level'); c.exhaustion = 0;
+    c.conditions = { restrained: true }; assert.equal(sv('dex').mode, 'dis'); assert.equal(sv('wis').mode, 'normal');
+    c.conditions = { paralyzed: true }; let r = sv('dex'); assert.ok(!r.ok && r.auto && r.total === -Infinity, 'Paralyzed fails DEX saves outright'); assert.ok(!sv('wis').auto);
+    c.conditions = {}; c.effects = [{ name: 'Dodging', mods: { name: 'Dodging', advSaves: ['dex'] } }]; assert.equal(sv('dex').mode, 'adv', 'Dodge: Advantage on DEX saves');
+    assert.deepEqual(Object.keys(sv('dex', { dry: true })), ['bonus', 'mode'], 'dry: nothing rolled');
+  } finally { Math.random = rnd; }
+}
