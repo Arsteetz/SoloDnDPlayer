@@ -65,7 +65,8 @@
 
     class: () => {
       const C = CLASSES[b().cls], subs = C ? C.subclasses || [] : [];
-      return `<label>Level <span class="stepper"><button data-c="lvl" data-v="-1" aria-label="Level down">−</button><b id="crLevel">${L()}</b><button data-c="lvl" data-v="1" aria-label="Level up">+</button></span></label>` +
+      // a level-up is one level at a time: the level is shown, not chosen
+      return (st.prev ? `<p>Level <b id="crLevel">${L()}</b></p>` : `<label>Level <span class="stepper"><button data-c="lvl" data-v="-1" aria-label="Level down">−</button><b id="crLevel">${L()}</b><button data-c="lvl" data-v="1" aria-label="Level up">+</button></span></label>`) +
         (st.prev ? '' : Object.keys(CLASSES).filter(n => !CLASSES[n].sidekick).map(n => card('cls', n, b().cls === n, n, CLASS_BLURBS[n] || CLASSES[n].desc)).join('')) +
         (st.prev && hidden() ? `<p class="small muted">Your earlier choices carry over. <button class="small" data-c="all">Change earlier choices</button></p>` : '') +
         (C && L() >= 3 ? `<h3>Subclass</h3>` + subs.map(n => card('sub', n, b().sub === n, n, SUBCLASS_BLURBS[n] || (F.SUBCLASSES[n] || {}).desc)).join('') : C ? `<p class="muted small">You choose a subclass at level 3.</p>` : '');
@@ -170,7 +171,7 @@
   function problem() {
     const s = step(), C = CLASSES[b().cls];
     if (s === 'species' && !b().species) return 'Pick a species.';
-    if (s === 'class') { if (!b().cls) return 'Pick a class.'; if (L() >= 3 && (C.subclasses || []).length && !b().sub) return 'Pick a subclass.'; if (st.prev && L() < +st.prev.level) return 'The new level can\'t be lower.'; }
+    if (s === 'class') { if (!b().cls) return 'Pick a class.'; if (L() >= 3 && (C.subclasses || []).length && !b().sub) return 'Pick a subclass.'; }
     if (s === 'background' && !b().bg) return 'Pick a background.';
     if (s === 'abilities') {
       if (st.method === 'buy' && B.pointBuyCost(b().base) > B.PB_BUDGET) return 'You have spent more than 27 points.';
@@ -221,7 +222,7 @@
       case 'species': if (b().species === v) break; b().species = v; b().skillsSpecies = []; b().originFeat = ''; break;
       case 'cls': if (b().cls === v) break; b().cls = v; b().sub = ''; b().skillsClass = []; b().cantrips = []; b().spells = []; b().kit = 0; if (st.method !== 'manual' && st.method !== 'buy') setPool(st.pool); setBonus(); break;
       case 'sub': b().sub = v; break;
-      case 'lvl': b().level = Math.max(st.prev ? +st.prev.level : 1, Math.min(20, L() + +v)); break;
+      case 'lvl': if (!st.prev) b().level = Math.max(1, Math.min(20, L() + +v)); break;
       case 'bg': if (b().bg === v) break; b().bg = v; b().bgFeat = ''; setBonus(); break;
       case 'method': st.method = v; if (v !== 'manual' && (st.free || st.bonusMode === 'none')) { st.free = false; st.bonusMode = '21'; setBonus(); } if (v === 'array') setPool(B.ARRAY.slice()); if (v === 'roll') setPool(st.rolled || B.ARRAY.slice()); if (v === 'buy') T.ABILS.forEach(k => { b().base[k] = Math.max(8, Math.min(15, b().base[k])); }); break;
       case 'rollScores': st.rolled = T.ABILS.map(() => { const r = [0, 0, 0, 0].map(() => 1 + Math.floor(Math.random() * 6)).sort((x, y) => y - x); return r[0] + r[1] + r[2]; }); setPool(st.rolled); break;
