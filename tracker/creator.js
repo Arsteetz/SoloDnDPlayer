@@ -44,18 +44,24 @@
     return `<button class="pickcard rich" data-c="species" data-v="${esc(n)}" aria-pressed="${on}" aria-expanded="${on}"><b>${esc(icon(n))} ${esc(n)}</b><span class="facts">${i.facts.map(pill).join('')}</span>` +
       (on ? (i.intro ? `<span>${esc(i.intro)}</span>` : '') + i.traits.map(t => `<span class="trait">${t.name ? `<b>${esc(t.name)}</b> ` : ''}${t.level > 1 ? pill('Level ' + t.level) + ' ' : ''}${esc(t.text)}${t.options.length ? `<em>Options: ${esc(t.options.join(', '))}</em>` : ''}</span>`).join('')
         : `<span>${esc(i.traits.map(t => t.name).filter(Boolean).join(' · '))}</span>`) + `</button>`; };
+  // A background: skills and tool as labels and its feat's name; the one picked opens to the ability scores, what the feat does and the equipment.
+  const bgCard = n => { const g = BACKGROUNDS[n], on = b().bg === n, ft = F.FEATS[g.feat] || F.FEATS[String(g.feat).replace(/ \(.*\)$/, '')] || {};   // "Magic Initiate (Cleric)" is Magic Initiate
+    return `<button class="pickcard rich" data-c="bg" data-v="${esc(n)}" aria-pressed="${on}" aria-expanded="${on}"><b>${icon(n) ? esc(icon(n)) + ' ' : ''}${esc(n)}</b><span class="facts">${g.skills.map(k => T.SKILL_NAMES[k]).concat(g.tool || []).map(f => `<i class="pill">${esc(f)}</i>`).join('')}</span>` +
+      (!on ? `<span>${esc(g.feat || '')}</span>` : `<span>Ability scores: ${esc(g.abilities.map(a => ABN[a]).join(', '))}</span>` +
+        (g.feat ? `<span class="trait"><b>${esc(g.feat)}</b> <i class="pill">Origin feat</i> ${esc(String(ft.text || '').replace(/\s*\(pp?\. [^)]*\)/g, ''))}</span>` : '') +
+        (g.kit ? `<span class="trait"><b>Equipment</b> ${esc(g.kit.items.map(([k, x]) => (k > 1 ? k + ' ' : '') + x).concat(g.kit.gp + ' GP').join(', '))}, or 50 GP</span>` : '')) + `</button>`; };
+  // A picker's cards under a heading per book, with a search box (name and text(n)) once the list is long.
+  const grouped = (TABLE, text, cardOf, noun) => { const all = Object.keys(TABLE), q = (st.q || '').toLowerCase(), groups = {};
+    all.filter(n => !q || `${n} ${text(n)}`.toLowerCase().includes(q)).forEach(n => { (groups[TABLE[n].pack || ''] = groups[TABLE[n].pack || ''] || []).push(n); });
+    const gs = Object.keys(groups);
+    return (all.length > 12 ? `<input id="crQ" placeholder="Search ${noun}" value="${esc(st.q || '')}" data-in="q" aria-label="Search ${noun}">` : '') +
+      (gs.map(g => (g || gs.length > 1 ? `<h3>${esc(g || 'Basic rules (SRD)')}</h3>` : '') + groups[g].map(cardOf).join('')).join('') || `<p class="muted">No ${noun} match.</p>`); };
   const chip = (act, val, on, label, extra = '') => `<button class="chip ${on ? 'on' : ''}" data-c="${act}" data-v="${esc(val)}" aria-pressed="${!!on}" ${extra}>${esc(label || val)}</button>`;
 
   // ---------- the screens ----------
   const screens = {
-    species: () => {
-      const all = Object.keys(SPECIES), q = (st.q || '').toLowerCase(), groups = {};
-      all.filter(n => !q || `${n} ${SPECIES[n].traits} ${SPECIES[n].senses}`.toLowerCase().includes(q)).forEach(n => { (groups[SPECIES[n].pack || ''] = groups[SPECIES[n].pack || ''] || []).push(n); });
-      const gs = Object.keys(groups);
-      return `<p class="muted small">Your species sets Speed, senses and a few traits. Tap one to read its traits.</p>` +
-        (all.length > 12 ? `<input id="crQ" placeholder="Search species or traits" value="${esc(st.q || '')}" data-in="q" aria-label="Search species or traits">` : '') +
-        (gs.map(g => (g || gs.length > 1 ? `<h3>${esc(g || 'Basic rules (SRD)')}</h3>` : '') + groups[g].map(speciesCard).join('')).join('') || `<p class="muted">No species match.</p>`);
-    },
+    species: () => `<p class="muted small">Your species sets Speed, senses and a few traits. Tap one to read its traits.</p>` +
+      grouped(SPECIES, n => `${SPECIES[n].traits} ${SPECIES[n].senses}`, speciesCard, 'species'),
 
     class: () => {
       const C = CLASSES[b().cls], subs = C ? C.subclasses || [] : [];
@@ -65,11 +71,8 @@
         (C && L() >= 3 ? `<h3>Subclass</h3>` + subs.map(n => card('sub', n, b().sub === n, n, SUBCLASS_BLURBS[n] || (F.SUBCLASSES[n] || {}).desc)).join('') : C ? `<p class="muted small">You choose a subclass at level 3.</p>` : '');
     },
 
-    background: () => `<p class="muted small">Your background gives two skills, an Origin feat, a tool and ability score increases.</p>` +
-      Object.keys(BACKGROUNDS).map(n => { const g = BACKGROUNDS[n], on = b().bg === n, ft = F.FEATS[g.feat] || F.FEATS[String(g.feat).replace(/ \(.*\)$/, '')] || {};   // "Magic Initiate (Cleric)" is Magic Initiate
-        return `<button class="pickcard rich" data-c="bg" data-v="${esc(n)}" aria-pressed="${on}"><b>${icon(n) ? esc(icon(n)) + ' ' : ''}${esc(n)}</b><span class="facts">${g.skills.map(k => T.SKILL_NAMES[k]).concat(g.tool || []).map(f => `<i class="pill">${esc(f)}</i>`).join('')}</span>` +
-          `<span>Ability scores: ${esc(g.abilities.map(a => ABN[a]).join(', '))}</span>` +
-          (g.feat ? `<span class="trait"><b>${esc(g.feat)}</b> <i class="pill">Origin feat</i> ${esc(String(ft.text || '').replace(/\s*\(pp?\. [^)]*\)/g, ''))}</span>` : '') + `</button>`; }).join(''),
+    background: () => `<p class="muted small">Your background gives two skills, an Origin feat, a tool and ability score increases. Tap one to read its feat and equipment.</p>` +
+      grouped(BACKGROUNDS, n => { const g = BACKGROUNDS[n]; return `${g.skills.map(k => T.SKILL_NAMES[k]).join(' ')} ${g.feat} ${g.tool}`; }, bgCard, 'backgrounds'),
 
     abilities: () => {
       const fin = B.finalScores(b()), bg = BACKGROUNDS[b().bg] || { abilities: [] }, feats = b().feats || [], asiMax = asiPoints();
