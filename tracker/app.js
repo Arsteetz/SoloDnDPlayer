@@ -506,7 +506,7 @@
         : `<span class="pill">${Math.max(0, lft)}/${l.n}${l.per === 'rest' ? ' per rest' : ' a day'}</span>`;
       const btn = a.name === 'Multiattack' ? `<button class="small" data-act="foeMulti" data-id="${e.id}">Multiattack</button>`
         : !out && !/^Legendary Resistance/.test(a.name) && (attackish(a) || cost || l || ref) ? `<button class="small ghost" data-act="foeUse" data-id="${e.id}" data-sec="${sec}" data-i="${i}">${attackish(a) || ref ? 'Roll' : 'Use'}${cost > 1 ? ` (${cost})` : ''}</button>` : '';
-      const casts = /^Spellcasting/.test(a.name) ? T.castGroups(a.text).map((g, gi) => `<div class="chips small"><span>${esc(g.label)}${g.n ? ` (${Math.max(0, g.n - foeUsed(e, `${k}g${gi}`))} left)` : ''}:</span>${g.spells.map(s => `<button class="chip" data-act="foeCast" data-id="${e.id}" data-k="${k}" data-g="${gi}" data-s="${esc(s)}">${esc(s)}</button>`).join('')}</div>`).join('') : '';
+      const casts = /^Spellcasting/.test(a.name) ? T.castGroups(a.text).map((g, gi) => `<div class="chips small"><span>${esc(g.label)}:</span>${g.spells.map(s => { const lft = g.n ? g.n - foeUsed(e, castKey(k, gi, s)) : 1; return `<button class="chip" data-act="foeCast" data-id="${e.id}" data-k="${k}" data-g="${gi}" data-s="${esc(s)}" ${lft > 0 ? '' : 'disabled'}>${esc(s)}${g.n ? ` <span class="muted">${Math.max(0, lft)}/${g.n}</span>` : ''}</button>`; }).join('')}</div>`).join('') : '';
       return `<p class="${out ? 'muted' : ''}"><b>${esc(a.name)}.</b> ${pill} ${esc(a.text)} ${btn}</p>${casts}`;
     };
     const list = sec => m[sec] && m[sec].length ? `<h4>${SECS[sec]}${sec === 'legendaryActions' && m.legendaryUses ? ` <span class="pill">${legendLeft(e)}/${m.legendaryUses}</span>` : ''}</h4>${m[sec].map((a, i) => entry(sec, a, i)).join('')}` : '';
@@ -1211,6 +1211,8 @@
   const SECS = { traits: 'Traits', actions: 'Actions', bonusActions: 'Bonus actions', reactions: 'Reactions', legendaryActions: 'Legendary actions' };
   const hasTrait = (m, n) => !!(m && (m.traits || []).find(t => t.name.toLowerCase().startsWith(n.toLowerCase())));
   const attackish = a => a.toHit != null || !!a.save || !!(a.damage && a.damage.length);
+  const castKey = (k, g, spell) => `${k}g${g}:${spell}`;   // "2/Day Each": each spell of the group has its own uses
+  const foeSpent = (e, a, k) => { const l = T.foeLimit(a); return !!l && foeUsed(e, k) >= l.n; };   // a recharge not back yet, a daily use gone
   const foeUsed = (e, k) => +((e.uses || {})[k]) || 0;
   const foeSpend = (e, k, n = 1) => { e.uses = e.uses || {}; e.uses[k] = foeUsed(e, k) + n; };
   const legendLeft = e => { const m = monOf(e); return m && m.legendaryUses ? +m.legendaryUses - (+e.legendUsed || 0) : 0; };
@@ -1270,7 +1272,7 @@
   // What it does this turn: attack (which, at whom), Dodge, hold, flee or surrender. Fleeing and surrendering take it out of the fight.
   function suggest(e) {
     if (e.script === 'scripted') return;
-    const m = monOf(e) || {}, atks = (m.actions || []).filter(a => a.name !== 'Multiattack' && attackish(a));
+    const m = monOf(e) || {}, atks = (m.actions || []).filter((a, i) => a.name !== 'Multiattack' && attackish(a) && !foeSpent(e, a, 'actions' + i));   // what it can use now
     const heroes = S.roster.map((h, i) => ({ id: i, name: h.char.name || 'Hero', hp: +h.char.hp, maxHp: HS.maxHp(h.char, P(h.char)) }));
     const plan = MI().turn(mindView(e), { hp: +e.hp, maxHp: +e.maxHp, humanoid: /humanoid/i.test(m.type || ''), allies: S.enemies.filter(x => x !== e && x.hp > 0 && !x.out).length, targets: heroes, fearless: e.script === 'fearless',
       attacks: atks.map(a => ({ name: a.name, avg: (a.damage || []).reduce((n, d) => n + (+d.avg || 0), 0), ranged: a.kind === 'ranged', recharge: !!(T.foeLimit(a) || {}).min })) });
@@ -1483,7 +1485,7 @@
   const OPEN = new Set();   // enemy sections left open stay open when the page redraws
   document.addEventListener('toggle', ev => { const k = ev.target.dataset && ev.target.dataset.keep; if (k) { if (ev.target.open) OPEN.add(k); else OPEN.delete(k); } }, true);
   const foeNow = () => S.enemies.find(x => x.id == FA.e);
-  const party = () => S.roster.map((x, i) => [x.char, i]).filter(([ch]) => +ch.hp > 0 || S.roster.length === 1);
+  const party = () => S.roster.map((x, i) => [x.char, i]).filter(([ch]) => !((ch.deathSaves || {}).failures >= 3) || S.roster.length === 1);   // a hero at 0 HP can still be hit (a failed death save); a dead one is left alone
   const chOf = i => S.roster[i].char;
   function openFoe(e, a, o = {}) {
     FA = Object.assign({ e: e.id, a, to: [S.active], adv: 'normal', extra: [], trx: [], alt: false, outcome: null, saves: {}, ohs: {}, dmg: false, text: '' }, o);
@@ -1517,12 +1519,12 @@
     const e = foeNow(), m = monOf(e), a = FA.a, atk = a.toHit != null, sv = !!a.save, crit = FA.outcome === 'crit';
     const dm = foeParts(), ptxt = dm.map(d => `${T.diceLabel(d.dice, crit)} ${d.type}`).join(' + ');
     let h = `<h2>${esc(e.name)}: ${esc(a.name)}</h2>`;
-    if (FA.plan) h += `<p class="small">${FA.plan.length > 1 ? `Multiattack: attack ${FA.k + 1} of ${FA.plan.length}` : 'Which attack'}</p>${FA.outcome ? '' : `<div class="chips">${m.actions.map((x, i) => x.name !== 'Multiattack' && attackish(x) ? `<button class="chip ${x === a ? 'on' : ''}" data-act="foeSwap" data-i="${i}">${esc(x.name)}</button>` : '').join('')}</div>${swapCasts(e, m)}`}`;
+    if (FA.plan) h += `<p class="small">${FA.plan.length > 1 ? `Multiattack: attack ${FA.k + 1} of ${FA.plan.length}` : 'Which attack'}</p>${FA.outcome ? '' : `<div class="chips">${m.actions.map((x, i) => x.name !== 'Multiattack' && attackish(x) && (x === a || !foeSpent(e, x, 'actions' + i)) ? `<button class="chip ${x === a ? 'on' : ''}" data-act="foeSwap" data-i="${i}">${esc(x.name)}</button>` : '').join('')}</div>${swapCasts(e, m)}`}`;
     h += `<details><summary class="small muted">Stat block text</summary><p class="small">${esc(a.text || '')}</p></details>`;
     if (!FA.outcome) {
       const live = party();
       if (sv) h += `<fieldset><legend>Who makes the save</legend>${live.map(([c, i]) => `<label class="small"><input type="checkbox" data-act="foeTo" data-t="${i}" ${FA.to.includes(i) ? 'checked' : ''}> ${esc(c.name || 'Hero')}</label>`).join(' ')}</fieldset>`;
-      else if (dm.length || atk) h += `<label>Target <select id="foeTo">${live.map(([c, i]) => `<option value="${i}" ${FA.to[0] === i ? 'selected' : ''}>${esc(c.name || 'Hero')} (AC ${P(c).ac}, ${c.hp} HP)</option>`).join('')}</select></label>`;
+      else if (dm.length || atk) h += `<label>Target <select id="foeTo">${live.map(([c, i]) => `<option value="${i}" ${FA.to[0] === i ? 'selected' : ''}>${esc(c.name || 'Hero')} (AC ${P(c).ac}, ${+c.hp > 0 ? `${c.hp} HP` : 'down'})</option>`).join('')}</select></label>`;
       (a.damage || []).forEach((d, i) => { if (d.if) h += `<label class="small"><input type="checkbox" data-act="${d.alt ? 'foeAlt' : 'foeExtra'}" data-i="${i}" ${(d.alt ? FA.alt : FA.extra.includes(i)) ? 'checked' : ''}> ${d.alt ? 'Instead' : 'Plus'} ${esc(d.dice)} ${esc(d.type)} if ${esc(d.if)}</label>`; });
       T.foeExtras(m, a).forEach(x => { h += `<label class="small"><input type="checkbox" data-act="foeTrx" data-i="${x.i}" ${FA.trx.includes(x.i) ? 'checked' : ''}> Plus ${esc(x.dice)} ${esc(x.type)} (${esc(x.name)}${x.once ? ', once a turn' : ''})</label>`; });
       if (atk) {
@@ -1869,19 +1871,19 @@
         // "makes one Rend attack", "uses Spellcasting to cast Fear", "makes one weapon attack": that attack or spell, paid by this entry
         const m = monOf(e), ref = !/^Spellcasting/.test(a.name) && T.foeRef(m, a), sa = ref && ref.spell && spellcastingOf(m) && foeSpell(e, spellcastingOf(m), ref.spell);
         if (sa) return openFoe(e, sa, { key: sec + i, legend: cost, ec });
-        if (ref && ref.i != null) { const j = ref.i < 0 ? m.actions.findIndex(x => x.name !== 'Multiattack' && attackish(x)) : ref.i;
+        if (ref && ref.i != null) { const j = ref.i < 0 ? m.actions.findIndex((x, n) => x.name !== 'Multiattack' && attackish(x) && !foeSpent(e, x, 'actions' + n)) : ref.i;
           if (j >= 0) return openFoe(e, m.actions[j], { key: sec + i, legend: cost, plan: [j], k: 0, ec }); }   // the chips swap in another attack ("one Claw or Tail attack")
         if (T.foeLimit(a)) foeSpend(e, sec + i); if (cost) e.legendUsed = (+e.legendUsed || 0) + cost;
         log(`<b>${esc(e.name)}</b> uses ${esc(a.name)}.${cost ? ` <span class="muted">(${legendLeft(e)} legendary actions left)</span>` : ''}`); break;
       }
       case 'foeMulti': {
-        const e = S.enemies.find(x => x.id == id), m = monOf(e), first = m.actions.findIndex(x => x.name !== 'Multiattack' && attackish(x)); if (first < 0) return toast('No attacks to roll.');
+        const e = S.enemies.find(x => x.id == id), m = monOf(e), first = m.actions.findIndex((x, n) => x.name !== 'Multiattack' && attackish(x) && !foeSpent(e, x, 'actions' + n)); if (first < 0) return toast('No attacks to roll.');
         const ec = ecSnap(e); if (!payTurn(e, 'action', 'use Multiattack')) return;
         const plan = T.multiattack(m).map(i => (i < 0 ? first : i)); if (!plan.length) plan.push(first);
         return openFoe(e, m.actions[plan[0]], { plan, k: 0, key: 'actions' + plan[0], ec });
       }
       case 'foeCast': {
-        const e = S.enemies.find(x => x.id == id), k = b.dataset.k, sec = k.replace(/\d+$/, ''), a = monOf(e)[sec][+k.match(/\d+$/)[0]], g = T.castGroups(a.text)[+b.dataset.g], gk = `${k}g${b.dataset.g}`;
+        const e = S.enemies.find(x => x.id == id), k = b.dataset.k, sec = k.replace(/\d+$/, ''), a = monOf(e)[sec][+k.match(/\d+$/)[0]], g = T.castGroups(a.text)[+b.dataset.g], gk = castKey(k, b.dataset.g, b.dataset.s);
         if (g.n && foeUsed(e, gk) >= g.n) return toast('No uses left today.');
         const ec = ecSnap(e), sd = E.findSpell && E.findSpell(b.dataset.s.replace(/\s*\(.*\)$/, ''));
         if (!payTurn(e, sd && sd.castTime !== 'action' ? castKind(sd) : SEC_ACT[sec], `cast ${b.dataset.s}`)) return;
