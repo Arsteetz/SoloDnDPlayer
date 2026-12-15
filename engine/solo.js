@@ -379,7 +379,7 @@
       const target = Math.round({ easy: budget.low * 0.7, medium: budget.low, low: budget.low, hard: budget.moderate, moderate: budget.moderate, deadly: budget.high, high: budget.high }[difficulty] || budget.low);
       difficulty = { easy: 'low', medium: 'low', hard: 'moderate', deadly: 'high' }[difficulty] || difficulty;
       const xpOf = s => rules.XP_BY_CR[String(M[s].cr)] || 0;
-      const pool = pool0.filter(s => E.rules.crValue(M[s].cr) > 0 && xpOf(s) <= target * 1.05);
+      const pool = pool0.filter(s => E.rules.crValue(M[s].cr) > 0 && xpOf(s) <= target);   // never over the budget asked for
       if (!pool.length) return { difficulty, env, monsters: [], text: 'No fitting monster in this environment.' };
       // leader: the strongest that fits, chosen at random from the top half
       const sorted = pool.slice().sort((a, b) => xpOf(b) - xpOf(a));
@@ -390,7 +390,7 @@
       const mate = kin.length && d(3) > 1 ? kin[d(kin.length) - 1] : lead;
       let guard = 0;
       while (xp < target * 0.8 && guard++ < 12 && picks.length < 8) {
-        const cands = [mate, lead, ...kin.slice().sort((a, b) => xpOf(b) - xpOf(a))].filter(s => xp + xpOf(s) <= target * 1.1);
+        const cands = [mate, lead, ...kin.slice().sort((a, b) => xpOf(b) - xpOf(a))].filter(s => xp + xpOf(s) <= target);
         if (!cands.length) break;
         const s = cands[0]; picks.push(s); xp += xpOf(s);
       }

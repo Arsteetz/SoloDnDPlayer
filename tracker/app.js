@@ -1454,11 +1454,14 @@
       ${+t.attacks > 0 ? `<span class="pill">${t.attacks} more attack${t.attacks > 1 ? 's' : ''} in this Attack action</span>` : ''}</div></div>`;
   }
   // Advice on the enemies in front of the party (the 2024 XP budget and what a lone hero should worry about). S.noBalance hides it.
+  // Who the XP budget is for: the heroes. A familiar, a summon, a steed, a sidekick or a Wild Shape form (its druid is already
+  // counted) adds no budget of its own; a party of only such creatures counts them all, so there is always a budget.
+  const budgetParty = () => { const hs = S.roster.filter(h => h.formOf == null && window.Build.kindOf(h.char) === 'hero'); return (hs.length ? hs : S.roster).map(h => ({ name: h.char.name || 'Hero', level: T.level(h.char) })); };
   function balanceCard() {
     const foes = S.enemies.filter(e => e.hp > 0 && !e.out).map(e => monOf(e)).filter(Boolean); if (!foes.length) return '';
     const party = S.roster.map(h => ({ name: h.char.name || 'Hero', level: T.level(h.char), hp: +h.char.hp || 0, maxHp: HS.maxHp(h.char, P(h.char)) }));
-    const diff = E.rules.encounterDifficulty(party.map(h => h.level), foes.map(m => m.cr)), warn = S.noBalance ? [] : T.balanceWarnings(party, foes, diff);
-    return `<p class="small" style="margin:8px 0 0"><b>${diff.rating}</b> <span class="muted">${diff.xp} XP · budget ${diff.budget.low} / ${diff.budget.moderate} / ${diff.budget.high}</span>
+    const bp = budgetParty(), diff = E.rules.encounterDifficulty(bp.map(h => h.level), foes.map(m => m.cr)), warn = S.noBalance ? [] : T.balanceWarnings(party, foes, diff);
+    return `<p class="small" style="margin:8px 0 0"><b>${diff.rating}</b> <span class="muted">${diff.xp} XP · budget ${diff.budget.low} / ${diff.budget.moderate} / ${diff.budget.high}${bp.length < S.roster.length ? `, for ${bp.length} hero${bp.length > 1 ? 'es' : ''} (companions add none)` : ''}</span>
       <button class="ghost small" data-act="balance" aria-pressed="${!S.noBalance}">${S.noBalance ? 'Show warnings' : 'Hide warnings'}</button></p>${warn.length ? `<ul class="small instr" style="margin:4px 0 0;padding-left:18px">${warn.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}`;
   }
   function combatCard() {
@@ -1996,6 +1999,6 @@
     if (FA && FA.ec && !FA.paid) FA.ec.x.econ = FA.ec.was;
     A = null; FA = null; R = null; Q = null; $('dlgBody').innerHTML = ''; render(); });
 
-  window.TrackerApp = { state: () => S, render, toast, log, pass, restParty, give, skillCheck, trapSpring, hazard, HAZARDS, hero: () => C() };   // log(html): the Play page's rolls and the journal
+  window.TrackerApp = { state: () => S, render, toast, log, pass, restParty, give, budgetParty, skillCheck, trapSpring, hazard, HAZARDS, hero: () => C() };   // log(html): the Play page's rolls and the journal
   render();
 })();

@@ -42,8 +42,8 @@
     if (s) return s;
     let state = null; try { state = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* fresh */ }
     s = E.createSolo(state ? { state } : {});
-    // party levels for encounters and tiers: the heroes and sidekicks on the roster
-    s.setHost({ party: () => App().state().roster.map(h => ({ name: h.char.name || 'Hero', level: +h.char.level || 1 })) });
+    // party levels for encounters and tiers: the heroes (TrackerApp.budgetParty), not their companions
+    s.setHost({ party: () => App().budgetParty() });
     s.on(e => {
       last = e;
       const html = `🔮 <b>${esc(e.title)}</b>: ${esc(e.text).replace(/\n/g, '<br>')}`;
