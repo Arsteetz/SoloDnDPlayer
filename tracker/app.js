@@ -196,12 +196,12 @@
   const spellDef = sp => (E.findSpell && E.findSpell(sp.name)) || (sp.custom ? { name: sp.name, level: +sp.level || 0, cantripScale: !+sp.level, castTimeText: 'Your own spell', text: sp.custom.text || '',
     attack: sp.custom.kind === 'attack' ? 'ranged' : undefined, save: T.ABILS.includes(sp.custom.kind) ? sp.custom.kind : undefined, saveHalf: !!sp.custom.half, concentration: !!sp.custom.conc,
     damage: sp.custom.dice ? [{ dice: sp.custom.dice, type: sp.custom.type || '' }] : [] } : null);
-  // Concentration ends: a new Concentration spell, a failed save, 0 HP, a rest, or you drop it.
+  // Concentration ends: a new Concentration spell, a failed save, 0 HP or Incapacitated (render checks), its duration, sleep, or you drop it.
   function endConcentration(c, why) {
     if (!c.concentrating) return; const k = concKey(c), gone = dropFx(f => f.conc === k);
     S.roster.filter(h => h.conc === k).forEach(h => { const i = S.roster.indexOf(h); gone.push(h.char.name);   // its summons leave, its forms end
       if (h.formOf != null) { S.active = i; leaveForm(); } else { S.roster.splice(i, 1); if (S.active > i || S.active >= S.roster.length) S.active = Math.max(0, S.active - 1); } });
-    log(`Concentration on <b>${esc(c.concentrating)}</b> ends${why ? ` (${why})` : ''}.${gone.length ? ` It ends for ${esc(gone.join(', '))}.` : ''}`); c.concentrating = ''; c.concSlot = 0;
+    log(`Concentration on <b>${esc(c.concentrating)}</b> ends${why ? ` (${why})` : ''}.${gone.length ? ` It ends for ${esc(gone.join(', '))}.` : ''}`); c.concentrating = ''; c.concSlot = 0; c.concUntil = 0;
   }
   // Damage while concentrating: a CON save (the engine's DC, Advantage from War Caster and the like), rolled in Auto mode.
   function concentrationSave(c, damage) {
@@ -401,6 +401,8 @@
 
   // ---------- render ----------
   function render() {
+    // Incapacitated (Stunned, Paralyzed, Petrified, Unconscious) ends Concentration, whatever set the condition
+    S.roster.map(h => h.char).forEach(x => { const k = x.concentrating && T.CONDITIONS.find(k => (x.conditions || {})[k] && ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'].includes(k)); if (k) endConcentration(x, k); });
     document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode)));
     document.querySelectorAll('nav.bottom button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === S.tab ? 'page' : 'false'));
     ['sheet', 'fight', 'journal', 'solo'].forEach(t => { $('tab-' + t).hidden = S.tab !== t; });
@@ -539,8 +541,11 @@
   // ---------- active effects: spells and potions working on a creature for a while (Bless, Shield, Mage Armor, Bane, Hex...) ----------
   // A hero's c.spellFx and an enemy's e.spellFx: [{ name, mods, until, turns, conc }]. The engine's profile reads a hero's.
   // conc: "caster|spell", so the effect ends with that Concentration; until: the round it runs out (1 minute = 10 rounds).
+  // A spell's duration in rounds ("1 minute" 10, "1 hour" 600); 0 when its text names none (Until dispelled, Instantaneous).
+  const durRounds = d => { const m = /(\d+)\s*(round|minute|hour|day)/i.exec((d || {}).duration || ''); return m ? +m[1] * { round: 1, minute: 10, hour: 600, day: 14400 }[m[2].toLowerCase()] : 0; };
+  const fxTurns = d => (d.effect || {}).turns || durRounds(d) || 10;
   const concKey = c => `${c.name || 'Hero'}|${c.concentrating || ''}`;
-  const fxOf = d => ({ name: d.name + (d.choose && A && A.choice ? ` (${ABN[A.choice] || A.choice})` : ''), mods: (d.effect || {}).mods || {}, turns: (d.effect || {}).turns || 10, until: S.round + ((d.effect || {}).turns || 10), conc: d.concentration ? concKey(C()) : '' });
+  const fxOf = d => ({ name: d.name + (d.choose && A && A.choice ? ` (${ABN[A.choice] || A.choice})` : ''), mods: (d.effect || {}).mods || {}, turns: fxTurns(d), until: S.round + fxTurns(d), conc: d.concentration ? concKey(C()) : '' });
   function addFx(x, f) { x.spellFx = (x.spellFx || []).filter(g => g.name !== f.name).concat(Object.assign({}, f)); }
   // Ends the effects (and the riders, holds and conditions they made) that pass test; returns who lost one.
   function dropFx(test) {
@@ -564,7 +569,19 @@
   // At the end of a turn: effects that ran out, and enemies held by a spell repeat their save. In combat each part comes at its moment:
   // effects run out as a round ends, Heroism at its hero's turn start, a held enemy saves at the end of its own turn.
   const fxTick = () => fxExpire().concat(...S.roster.map(h => heroTemp(h.char)), ...S.enemies.map(holdSaves));
-  function fxExpire() { const gone = dropFx(f => f.until && f.until <= S.round); return gone.length ? [`Effects ended: ${gone.join(', ')}`] : []; }
+  function fxExpire() {
+    S.roster.map(h => h.char).filter(x => x.concentrating && x.concUntil && x.concUntil <= S.round).forEach(x => endConcentration(x, 'its duration ran out'));
+    const gone = dropFx(f => f.until && f.until <= S.round); return gone.length ? [`Effects ended: ${gone.join(', ')}`] : [];
+  }
+  // Time passes on the campaign clock (a rest, travel, an hour in the Journal): everything timed is that much closer to its end.
+  // Durations are kept in rounds (10 a minute), so the clock's hours come off them here.
+  // shortcut: a fight's own rounds do not move the clock (it counts whole hours), add an hour in the Journal after a long one.
+  function ageFx(rounds) {
+    if (!(rounds > 0)) return; const age = f => { if (f && f.until) f.until -= rounds; };
+    S.roster.forEach(h => { (h.char.spellFx || []).forEach(age); (h.riders || []).forEach(r => age(r.temp)); if (h.char.concUntil) h.char.concUntil -= rounds; });
+    S.enemies.forEach(e => { (e.spellFx || []).forEach(age); (e.holds || []).forEach(age); });
+    const notes = fxExpire(); if (notes.length) log(esc(notes.join('; ')) + '.');
+  }
   // Heroism: Temporary HP each turn
   const heroTemp = x => [].concat(...(x.spellFx || []).map(f => { const v = +(f.mods || {}).tempHpEachTurn || 0; if (v > (+x.tempHp || 0)) { x.tempHp = v; return [`${x.name || 'Hero'} has ${v} Temporary HP (${f.name})`]; } return []; }));
   function holdSaves(e) {
@@ -600,12 +617,12 @@
     if (x.tempHp) { const ch = (S.roster[(A.fxTo || [S.active])[0]] || HERO()).char, dice = x.tempHp + (up && x.up ? `+${up * x.up}` : '');
       if (auto() || !/d/.test(dice)) { const r = T.roll(dice); ch.tempHp = Math.max(+ch.tempHp || 0, r.total); out.push(`${ch.name || 'Hero'} has ${r.total} Temporary HP (${r.text})`); }
       else out.push(`Roll ${dice} and add it with the Temp button`); if (x.note) out.push(x.note); }
-    const temp = { conc: d.concentration ? concKey(c) : '', until: S.round + 10 }, oh = d.onHit;
+    const temp = { conc: d.concentration ? concKey(c) : '', until: S.round + fxTurns(d) }, oh = d.onHit;
     // a rider while the spell lasts (Hex, Hunter's Mark: Foe Slayer's die); it replaces an older one of the same name (the old Hunter's Mark preset)
     if (oh) { const p = P(c), dice = String(F.dice(Object.entries(oh.diceIf || {}).reduce((v, [f, x]) => (p.has(f) ? x : v), oh.dice), p.ctx)), t = String(oh.type || '').toLowerCase();
       HERO().riders = HERO().riders.filter(r => !sameName(r.name, d.name));
       if (dice) { HERO().riders.push({ id: uid(), name: d.name, appliesTo: oh.appliesTo === 'weapon' ? 'any' : oh.appliesTo || 'all', limit: oh.once === 'turn' ? 'turn' : 'none', ask: oh.ask || `While ${d.name} lasts.`,
-        temp: Object.assign({ once: oh.once === 'hit' || undefined }, temp, { until: S.round + (oh.turns || (d.effect || {}).turns || 10) }), options: [{ label: `+${dice} ${oh.type || ''}`.trim(), dice, type: t }] });
+        temp: Object.assign({ once: oh.once === 'hit' || undefined }, temp, { until: S.round + (oh.turns || fxTurns(d)) }), options: [{ label: `+${dice} ${oh.type || ''}`.trim(), dice, type: t }] });
         out.push(`${d.name} is offered on your hits while it lasts (+${dice} ${t})`); } }
     if (smite(d)) { const sd = T.spellDice(d, P(c).level, A.slot || A.lvl), dc = atkNow().dc;
       HERO().riders = HERO().riders.filter(r => r.name !== d.name).concat({ id: uid(), name: d.name, appliesTo: 'melee', limit: 'none', ask: 'Your next melee hit while it lasts.', temp: Object.assign({ once: true }, temp),
@@ -787,7 +804,7 @@
     if (A.slot) { C().spellSlots[A.slot].used++; if (S.combat) C().slotTurn = turnKey(); }
     else if (A.free) { const f = A.sp.free, t = f.res && tracked(C(), f.res.replace(/^Feat: /, '')); if (t) t.used = (+t.used || 0) + (+f.cost || 1); else f.used = 1; }
     if (A.high) { const t = tracked(C(), A.high); if (t) t.used = (+t.used || 0) + 1; }
-    if (A.def && A.def.concentration) { endConcentration(C(), `casting ${A.sp.name}`); C().concentrating = A.sp.name; C().concSlot = A.slot || A.lvl; C().concChoice = A.choice || ''; }
+    if (A.def && A.def.concentration) { endConcentration(C(), `casting ${A.sp.name}`); C().concentrating = A.sp.name; C().concUntil = durRounds(A.def) ? S.round + durRounds(A.def) : 0; C().concSlot = A.slot || A.lvl; C().concChoice = A.choice || ''; }
     log(`Casts <b>${esc(A.sp.name)}</b>${A.choice ? ` (${esc(ABN[A.choice] || A.choice)})` : ''}${A.slot ? ` with a level ${A.slot} slot` : A.ritual ? ' as a ritual (10 minutes longer, no slot)' : A.free ? ' (free cast)' : A.sp.atWill && A.lvl ? ' (at will)' : ''}${A.high ? ` (${esc(A.high)}: one level higher)` : ''}${A.def && A.def.concentration ? ' (Concentration)' : ''}.`);
     // packs' rules that answer a cast ("when you cast a spell with a slot..."); a feature's own roll is not a spell
     if (!A.sp.feature) { const d = A.def || A.raw || {}, xs = HS.onCast(C(), P(C()), env(), { name: A.sp.name, level: +d.level || 0, slot: A.slot ? A.slot + (A.high ? 1 : 0) : 0, school: d.school || '', cls: A.sp.cls || '', classes: d.classes || [] }); if (xs.length) log(esc(xs.join('; '))); }
@@ -1113,9 +1130,6 @@
     const r = T.roll(`1d${die}${con ? T.sign(con) : ''}`), n = Math.max(1, r.total);
     HS.heal(c, P(c), n); log(`Hit Die: heal <b>${n}</b> <span class="muted">(${esc(r.text)})</span> → ${c.hp}/${HS.maxHp(c, P(c))} HP`);
   }
-  // Concentration lasts its spell's duration; a rest (60 or 480 minutes) ends it only if that runs out. Unknown: it goes on.
-  const concMinutes = c => { const d = spellDef({ name: c.concentrating }) || {}, m = /(\d+)\s*(round|minute|hour|day)/i.exec(d.duration || '');
-    return m ? +m[1] * { round: 0.1, minute: 1, hour: 60, day: 1440 }[m[2].toLowerCase()] : Infinity; };
   // Items that regain charges "at dawn" (recharge 'dawn', none given, or dice): the Dawn button, not every Long Rest.
   const atDawn = rc => !rc || rc === 'dawn' || /\d*d\d/.test(rc);
   function dawn() {
@@ -1129,8 +1143,9 @@
 
   // The one campaign clock (the journal's day, plus an hour). hours: a number, or 'morning' for the next 8:00.
   function pass(hours) {
-    const J = S.journal, was = J.day;
+    const J = S.journal, was = J.day, wasH = J.hour ?? 8;
     Object.assign(J, hours === 'morning' ? T.clockMorning(J) : T.clockAdd(J, hours));
+    ageFx(((J.day - was) * 24 + (J.hour ?? 8) - wasH) * 600);
     for (let day = was + 1; day <= J.day; day++) {
       jShown = day; log(`📅 <b>Day ${day} begins.</b>`);
       const sup = S.supplies || {}, r = T.eatDay(sup, S.roster.length), went = [r.short.food && `${r.short.food} without food (Half rations or Starving)`, r.short.water && `${r.short.water} without water (No water today)`].filter(Boolean);
@@ -1169,8 +1184,8 @@
     // the rest takes its time once: when the rest of the party then rests too, the clock has not moved since, so it stays
     // shortcut: two rests of the same kind back to back count as one, add the hour in the Journal if you mean both
     { const J = S.journal, at = () => `${kind}:${J.day}:${J.hour}`; if (J.restEnd !== at()) { pass(mins / 60); J.restEnd = at(); } }
-    c.fxOn = []; if (c.concentrating && concMinutes(c) <= mins) endConcentration(c, 'its duration ran out');
-    dropFx(f => (f.turns || 10) <= mins * 10);   // effects shorter than the rest end
+    c.fxOn = [];   // what ran out during the rest ended as the clock moved (ageFx)
+    if (kind === 'long' && !P(c).has('Trance')) endConcentration(c, 'asleep: an Unconscious creature can\'t concentrate');
     (c.inventory || []).forEach(it => { const rc = (itemDef(it) || {}).recharge;
       if (rc === 'short' || (kind === 'long' && rc === 'long')) it.used = 0;
       if (it.optUsed) { const os = (itemDef(it) || {}).options || []; Object.keys(it.optUsed).forEach(n => { const orc = (os.find(o => o.name === n) || {}).recharge; if (orc === 'short' || (kind === 'long' && orc === 'long')) delete it.optUsed[n]; }); } });   // an option's own uses
@@ -1695,7 +1710,7 @@
         const days = k ? k.days : Math.max(1, Math.floor(+$('dtDays').value) || 1), living = Math.round(T.LIFESTYLES[life] * days * 100) / 100, cost = Math.round((living + (k ? k.gp : 0)) * 100) / 100;
         if ((+cur.gp || 0) < cost) return toast(`${days} day${days > 1 ? 's' : ''}${k ? ` making ${esc(k.name)}` : ''} at a ${life} lifestyle costs ${T.coins(cost)}. ${esc(c.name || 'This hero')} has ${T.coins(+cur.gp || 0)}.`);
         cur.gp = Math.round((+cur.gp - cost) * 100) / 100; if (k) { const own = (c.inventory = c.inventory || []).find(it => it.name === k.name); if (own) own.qty = (+own.qty || 1) + 1; else c.inventory.push({ id: uid(), name: k.name, qty: 1 }); }
-        Object.assign(S.journal, { day: S.journal.day + days, hour: 8 }); jShown = S.journal.day;   // straight to the morning after: the lifestyle feeds you, so supplies are untouched
+        Object.assign(S.journal, { day: S.journal.day + days, hour: 8 }); jShown = S.journal.day; ageFx(days * 14400);   // straight to the morning after: the lifestyle feeds you, so supplies are untouched
         log(`🏠 <b>${esc(c.name || 'Hero')}</b> spends ${days} day${days > 1 ? 's' : ''} ${k ? `making ${esc(k.name)} (${T.coins(k.gp)} of materials; needs ${esc(k.needs)})` : 'of downtime'} at a ${life} lifestyle (${T.coins(living)}). It is now day ${S.journal.day}. ${T.coins(cur.gp)} left.`); break;
       }
       case 'itemSell': {
