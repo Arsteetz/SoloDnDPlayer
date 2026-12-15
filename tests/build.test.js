@@ -81,7 +81,18 @@ assert.equal(B.kindOf(B.sidekick('wolf', { any: true, cls: 'Companion', level: 1
   assert.equal(sp.ac, '17'); assert.equal(sp.maxHp, '50'); assert.equal(sp.sidekick.multi, 2);
   assert.equal(T.attackBonus(sp, sp.weapons[0]), v.ATK, 'the summoner\'s spell attack bonus'); assert.equal(T.damageParts(sp, sp.weapons[0], [])[0].dice, '2d6+8');
   assert.equal(E.MONSTERS['test-spirit'].ac, 11, 'the pack entry is left alone'); assert.ok(!B.sidekickCreatures('Anyone').some(m => m.key === 'test-spirit'), 'not offered as a sidekick');
+  // a feature's summons with its own slot ("LEVEL/2") and the class whose level LEVEL is
+  assert.equal(B.summonVars(wz, 'LEVEL/2', null, 'Wizard').SLOT, 4); assert.equal(B.sidekick('test-spirit', { any: true, cls: 'Companion', level: 1, by: wz, slot: 'LEVEL/2', lvCls: 'Wizard' }).ac, '16');
   C.unregister('test-summon'); assert.ok(!E.SUMMONS['Find Steed']); }
+// domains: 'Cleric': the feature offers every loaded Cleric subclass, each with its domain spells
+{ const C = globalThis.SRDEngine.content;
+  C.register({ id: 'test-dom', name: 'Test domains', version: 1, subclasses: {
+    'Storm Domain': { cls: 'Cleric', features: [{ name: 'Storm Domain Spells', level: 3, text: 'x', spells: { 3: ['Thunderwave'] } }] },
+    'Relic Patron': { cls: 'Warlock', features: [{ name: 'Relic Spells', level: 3, text: 'x', domains: 'Cleric' }] } } });
+  const f = F.subclassFeatures('Relic Patron')[0]; assert.deepEqual(f.choices.map(o => o.name), ['Life', 'Storm']);
+  const r = B.derive({ species: 'Human', cls: 'Warlock', level: 5, sub: 'Relic Patron', bg: 'Sage', base: B.suggestScores('Warlock'), picks: { 'Relic Spells': 'Storm' }, cantrips: [], spells: [], kit: 0 });
+  assert.ok(r.spells.some(s => s.name === 'Thunderwave'), 'the chosen domain\'s spells are prepared');
+  C.unregister('test-dom'); }
 // Packs load in any order: the one that builds on another waits for it (no load-order file).
 { const C = globalThis.SRDEngine.content, feat = { cat: 'origin', text: 'x' };
   const sub = { id: 'order-sub', name: 'Order sub', version: 1, subclasses: { 'Way of Order': { cls: 'Orderly', features: [{ name: 'A', level: 3, text: 'x', hook: 'orderMech' }] } }, backgrounds: { 'Clerk': { abilities: ['str', 'dex', 'con'], skills: ['history', 'insight'], feat: 'Filing' } } };
