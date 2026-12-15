@@ -91,7 +91,7 @@
     if (why.length) h += `<p class="small muted">${esc(why.join('. '))}</p>`;
     if (R.res) h += `<p class="result">${R.res}</p>`;
     h += auto() ? (R.once && R.res ? '' : `<button class="primary wide" data-act="rollGo">${R.res ? 'Roll again' : 'Roll'} (d20 ${T.sign(b)})</button>`)
-      : `<p class="instr">Roll <b>${R.adv === 'normal' ? 'd20' : '2d20, keep ' + (R.adv === 'adv' ? 'higher' : 'lower')} ${T.sign(b)}</b>${fxHint(fx)}${dc ? ` against DC ${dc}` : ''}</p>${R.then ? '<p class="small muted">On 15 or more, tick Invisible: your total is the DC to find you.</p>' : ''}`;
+      : `<p class="instr">Roll <b>${R.adv === 'normal' ? 'd20' : '2d20, keep ' + (R.adv === 'adv' ? 'higher' : 'lower')} ${T.sign(b)}</b>${fxHint(fx)}${dc ? ` against DC ${dc}` : ''}</p>${R.once && R.res ? '' : `<div class="row gap"><label>The d20 you keep <input id="rollNat" type="number" inputmode="numeric" min="1" max="20" class="narrow"></label>${fx.length ? `<label>Extra dice <input id="rollFx" type="number" inputmode="numeric" class="narrow" title="${esc(fx.map(x => `${x.dice} ${x.src}`).join(', '))}: their total, minus for Bane"></label>` : ''}<button class="primary" data-act="rollGo">Enter</button></div><p class="small muted">Type what the dice show: the app adds your bonus and does the rest.</p>`}`;
     $('dlgBody').innerHTML = h;
   }
   // ---------- quick bar: dice roller and Oracle, from any page ----------
@@ -126,10 +126,16 @@
     const c = C(), cm = R.cond, b = R.bonus - cm.penalty, dc = parseInt(R.dc, 10), vs = dc ? ` vs DC ${dc}` : '';
     if (cm.autoFail) R.res = `<b>${esc(R.label)}</b>${vs}: <b class="miss">fails</b> <span class="muted">(${esc(cm.autoFail)})</span>`;
     else {   // Bless and the extra modifier go in before the engine's features see the total (Tactical Mind, Dark One's Own Luck compare it to the DC)
-      const r0 = T.rollD20(b, R.adv), fx = fxDice((R.kind === 'save' || R.kind === 'check' ? P(c).d20Dice(R.kind) : []).concat(extraFx(R.extra))); r0.total += fx.total;
+      const list = (R.kind === 'save' || R.kind === 'check' ? P(c).d20Dice(R.kind) : []).concat(extraFx(R.extra)); let r0, fx;
+      if (auto()) { r0 = T.rollD20(b, R.adv); fx = fxDice(list); }
+      else {   // I roll: the same path, with the dice from the table
+        const nat = parseInt(($('rollNat') || {}).value, 10), x = parseInt(($('rollFx') || {}).value, 10) || 0; if (!(nat >= 1 && nat <= 20)) return $('rollNat').focus();
+        r0 = { nat, total: nat + b, rolls: [nat] }; fx = { total: x, text: x ? `${T.sign(x)} ${list.map(y => y.src).join(', ')}` : '' };
+      }
+      r0.total += fx.total;
       const r = R.kind ? HS.onD20(c, P(c), env(), R.kind, r0, dc ? Object.assign({ dc }, R.o) : R.o) : Object.assign({ note: '' }, r0);
       const ok = dc ? r.total >= dc : null, mode = { adv: ', Advantage', dis: ', Disadvantage', normal: '' }[R.adv];
-      R.total = r.total; R.res = `<b>${esc(R.label)}</b>${vs}: ${r.total}${ok === null ? '' : ok ? ' <b class="hit">success</b>' : ' <b class="miss">failure</b>'} <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(b)}${fx.text ? ', ' + esc(fx.text) : ''}${mode})</span>${noteHtml([r.note])}`;
+      R.total = r.total; R.res = `<b>${esc(R.label)}</b>${vs}: ${r.total}${ok === null ? '' : ok ? ' <b class="hit">success</b>' : ' <b class="miss">failure</b>'} <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(b)}${fx.text ? ', ' + esc(fx.text) : ''}${mode}${auto() ? '' : ', your dice'})</span>${noteHtml([r.note])}`;
     }
     if (R.kind === 'check') helpUsed(c, 'check');
     log(R.res); if (R.then && !cm.autoFail) R.then(R.total); renderRoll(); render();
@@ -240,7 +246,9 @@
     if (+c.hp === 0) return endConcentration(c, '0 HP');
     const keep = P(c).of('keepConcentration')[0]; if (keep) return log(`${esc(c.name || 'Hero')} keeps Concentration (${esc(keep.src || 'a feature')}).`);
     const dc = E.rules.concentrationDC(damage), o = { vs: ['concentration'], against: 'concentration' };
-    if (!auto()) { const d = HS.save(c, P(c), env(), 'con', dc, Object.assign({ dry: true }, o)); return toast(`<b>Concentration (${esc(c.concentrating)})</b>: roll a CON save, <b>${d.mode === 'normal' ? 'd20' : `2d20, keep ${d.mode === 'adv' ? 'higher' : 'lower'},`} ${T.sign(d.bonus)}</b>${fxHint(P(c).d20Dice('save'))} against DC ${dc}. If it fails, tap ✕ next to the spell.`); }
+    if (!auto()) { const d = HS.save(c, P(c), env(), 'con', dc, Object.assign({ dry: true }, o)), fx = P(c).d20Dice('save');   // I roll: asked now, so the spell ends (or not) without a trip to the sheet
+      const ok = d.auto ? false : confirm(`${c.name || 'Hero'}: Concentration on ${c.concentrating}.\n\nRoll a CON save: ${d.mode === 'normal' ? 'd20' : `2d20, keep ${d.mode === 'adv' ? 'higher' : 'lower'},`} ${T.sign(d.bonus)}${fx.length ? `, ${fx.map(x => `${x.dice} ${x.src}`).join(', ')}` : ''}, against DC ${dc}.\n\nOK if it succeeds, Cancel if it fails.`);
+      log(`<b>Concentration save</b> (${esc(c.concentrating)}) vs DC ${dc}: <b>${ok ? 'kept' : 'lost'}</b> <span class="muted">(your dice)</span>`); if (!ok) endConcentration(c); return; }
     const r = HS.save(c, P(c), env(), 'con', dc, o);
     const msg = `<b>Concentration save</b> (${esc(c.concentrating)}): ${r.total} <span class="muted">(${esc(r.text)})</span> vs DC ${dc}: <b>${r.ok ? 'kept' : 'lost'}</b>${noteHtml([r.note])}`;
     log(msg); toast(msg); if (!r.ok) endConcentration(c);
@@ -251,6 +259,7 @@
   const tracked = (c, name) => (c.trackers || []).find(t => +t.max > 0 && (t.name === name || t.name.startsWith(name + ':') || t.name === 'Feat: ' + name));
   const isOn = (c, name) => (c.fxOn || []).includes(name);
 
+  const askDice = what => { const v = prompt(`${what}\n\nType the total you rolled.`); return v == null || isNaN(parseInt(v, 10)) ? null : Math.max(0, parseInt(v, 10)); };
   const left = t => +t.max - (+t.used || 0);
   // Heroic Inspiration on a die that is not a d20 (damage, healing, a Hit Die): offered when the lowest die is in its bottom third.
   // r: a T.roll result; returns it, or the roll with that die rolled again (and the Inspiration spent).
@@ -1179,9 +1188,10 @@
     const c = C(), x = hdPool(c).find(y => y.die === die), con = P(c).mods.con;
     if (!x || !x.left) return toast(`No d${die} Hit Dice left.`);
     if (+c.hp < 1) return toast('You need at least 1 HP to spend Hit Dice.');
+    let r;
+    if (!auto()) { const v = askDice(`Hit Die: roll 1d${die}${con ? T.sign(con) : ''}.`); if (v == null) return; r = { total: v, text: 'your dice' }; }
     c.hdUsed = Object.assign({}, c.hdUsed, { [die]: x.max - x.left + 1 });
-    if (!auto()) return toast(`Roll <b>1d${die}${con ? T.sign(con) : ''}</b> (at least 1) and add it with the Heal button.`);
-    const r = heroicDie(c, T.roll(`1d${die}${con ? T.sign(con) : ''}`), 'Hit Die'), n = Math.max(1, r.total);
+    r = r || heroicDie(c, T.roll(`1d${die}${con ? T.sign(con) : ''}`), 'Hit Die'); const n = Math.max(1, r.total);
     HS.heal(c, P(c), n); log(`Hit Die: heal <b>${n}</b> <span class="muted">(${esc(r.text)})</span> → ${c.hp}/${HS.maxHp(c, P(c))} HP`);
   }
   // Items that regain charges "at dawn" (recharge 'dawn', none given, or dice): the Dawn button, not every Long Rest.
@@ -1439,13 +1449,15 @@
     malnutrition: 'Malnutrition: a Medium creature needs 1 lb of food a day. On half rations, a DC 10 CON save at the end of the day or 1 Exhaustion. After 5 days with no food: 1 Exhaustion, and 1 more each further day.' };
   function hazard(kind, o = {}) {
     const c = C(), p = P(c), who = esc(c.name || 'Hero'), hurt = (dice, type, label, half) => {
-      if (!auto()) { const m = `<b>${label}</b>: ${who} takes ${dice} ${type} damage${half ? ', halved' : ''}. Roll it and use the Damage button.`; log(m); return toast(m); }
-      const r = T.roll(dice), d = HS.takeDamage(c, p, env(), [{ amount: half ? Math.floor(r.total / 2) : r.total, type }], {});
-      if (kind === 'falling' && d.total) (c.conditions = c.conditions || {}).prone = true;
+      let r;
+      if (!auto()) { const v = askDice(`${label}: roll ${dice} ${type} damage${half ? ' (the app halves it)' : ''}.`); if (v == null) return; r = { total: v }; } else r = T.roll(dice);
+      const d = HS.takeDamage(c, p, env(), [{ amount: half ? Math.floor(r.total / 2) : r.total, type }], {});
+      if (kind === 'falling' && d.total && !heroCondImmune(c).includes('prone')) (c.conditions = c.conditions || {}).prone = true;
       const m = `<b>${label}</b>: ${who} takes <b>${d.total}</b> ${type} damage <span class="muted">(${dice}${half ? ', halved' : ''})</span> → ${c.hp}/${HS.maxHp(c, p)} HP${kind === 'falling' && d.total ? ', Prone' : ''}${noteHtml(d.notes)}`; log(m); toast(m); if (d.total) concentrationSave(c, d.total); };
     if (kind === 'burning') hurt('1d4', 'fire', 'Burning');
     else if (kind === 'falling') { const n = Math.min(20, Math.floor((+o.feet || 0) / 10)); if (!n) return toast('A fall of less than 10 ft does no damage.'); hurt(`${n}d6`, 'bludgeoning', `Falls ${+o.feet} ft`, !!o.water); }
-    else if (kind === 'malnutrition' && !o.starving) { if (!auto()) { const m = `<b>Half rations</b>: ${who} rolls a CON save, DC 10. On a failure, add 1 Exhaustion.`; log(m); return toast(m); }
+    else if (kind === 'malnutrition' && !o.starving) {
+      if (!auto()) { d20Test('Half rations: CON save', saveOf(c, p, 'con'), adv(p, 'save_con'), 'save', { ability: 'con' }); R.dc = '10'; R.once = true; R.then = t => { if (t < 10) addExh(c, 1, 'malnutrition'); }; return renderRoll(); }
       const t = autoSave(c, 'con', 10), ok = t >= 10; log(`<b>Half rations</b>: ${who} CON save ${t} vs DC 10, ${ok ? 'fine today' : 'failed'}.`); if (!ok) addExh(c, 1, 'malnutrition'); }
     else addExh(c, 1, kind);
     render();
@@ -1459,14 +1471,28 @@
     R.dc = String(dc); renderRoll();
   }
   function trapSpring(tr) {
-    const c = C(), p = P(c), who = esc(c.name || 'Hero'), x = T.trapAt(tr, T.level(c)), sv = tr.save, dmgText = x.parts.map(q => `${tr.darts ? '1d3 darts, each ' : ''}${q.dice} ${q.type}`).join(' plus ');
-    if (!auto()) { const m = `<b>${esc(tr.name)}</b> springs on ${who}: ${sv ? `roll a ${ABN[sv.abil]} save, DC ${x.dc}. On a failure` : 'no save:'} ${dmgText ? `take ${dmgText} with the Damage button` : ''}${tr.half ? ' (half on a success)' : ''}${tr.cond ? `${dmgText ? ', and' : ''} tick ${tr.cond[0]} ${tr.cond[1]}` : ''}. ${esc(tr.after || '')}`; log(m); return toast(m); }
-    const tot = sv ? autoSave(c, sv.abil, x.dc, tr.cond && tr.cond[0]) : null, ok = sv ? tot >= x.dc : false, out = [];
+    const c = C(), p = P(c), x = T.trapAt(tr, T.level(c)), sv = tr.save;
+    if (!sv) return trapLand(tr, null);
+    if (auto()) return trapLand(tr, autoSave(c, sv.abil, x.dc, tr.cond && tr.cond[0]));
+    // I roll: the save in the roll dialog (the same path as any save), then the trap lands on its result
+    d20Test(`${tr.name}: ${ABN[sv.abil]} save`, saveOf(c, p, sv.abil), adv(p, 'save_' + sv.abil, ...(tr.cond ? ['save_vs_' + tr.cond[0]] : [])), 'save', { ability: sv.abil });
+    R.dc = String(x.dc); R.once = true; R.then = tot => trapLand(tr, tot); renderRoll();
+    if (R.cond.autoFail) { $('dlg').close(); trapLand(tr, -Infinity); }
+  }
+  // tot: the save's total (-Infinity: failed outright; null: the trap allows none)
+  function trapLand(tr, tot) {
+    const c = C(), p = P(c), who = esc(c.name || 'Hero'), x = T.trapAt(tr, T.level(c)), sv = tr.save, ok = sv ? tot >= x.dc : false, out = [];
     if (x.parts.length && (!ok || tr.half)) {
-      const n = tr.darts ? T.roll('1d3').total : 1, parts = x.parts.map(q => { let a = 0; for (let i = 0; i < n; i++) a += T.roll(q.dice).total; return { amount: ok ? Math.floor(a / 2) : a, type: q.type }; });
-      const d = HS.takeDamage(c, p, env(), parts, {}); out.push(`${tr.darts ? `${n} dart${n > 1 ? 's' : ''}: ` : ''}takes <b>${d.total}</b>${ok ? ' (half)' : ''} → ${c.hp}/${HS.maxHp(c, p)} HP${noteHtml(d.notes)}`); if (d.total) concentrationSave(c, d.total);
+      const n = tr.darts && auto() ? T.roll('1d3').total : 1, parts = [];
+      for (const q of x.parts) { let a = 0;
+        if (auto()) for (let i = 0; i < n; i++) a += T.roll(q.dice).total;
+        else { a = askDice(`${tr.name}: roll ${tr.darts ? '1d3 darts, each ' : ''}${q.dice} ${q.type} damage${ok ? ' (the app halves it)' : ''}.`); if (a == null) return toast(`${esc(tr.name)}: no damage entered. Spring it again to finish.`); }
+        parts.push({ amount: ok ? Math.floor(a / 2) : a, type: q.type }); }
+      const d = HS.takeDamage(c, p, env(), parts, {}); out.push(`${tr.darts && auto() ? `${n} dart${n > 1 ? 's' : ''}: ` : ''}takes <b>${d.total}</b>${ok ? ' (half)' : ''} → ${c.hp}/${HS.maxHp(c, p)} HP${noteHtml(d.notes)}`); if (d.total) concentrationSave(c, d.total);
     }
-    if (tr.cond && !ok) { T.condAdd(c, { k: tr.cond[0], src: `${tr.name}${tr.cond[0] === 'restrained' ? `, Athletics DC ${x.dc} to escape` : ''}` }); out.push(`<b>${tr.cond[0]}</b>${tr.cond[1] ? ': ' + esc(tr.cond[1]) : ''}`); }
+    if (tr.cond && !ok) {
+      if (heroCondImmune(c).includes(tr.cond[0])) out.push(`immune to ${tr.cond[0]}`);
+      else { T.condAdd(c, { k: tr.cond[0], src: `${tr.name}${tr.cond[0] === 'restrained' ? `, Athletics DC ${x.dc} to escape` : ''}` }); out.push(`<b>${tr.cond[0]}</b>${tr.cond[1] ? ': ' + esc(tr.cond[1]) : ''}`); } }
     const m = `<b>${esc(tr.name)}</b> springs on ${who}${sv ? `: ${ABN[sv.abil]} save ${tot === -Infinity ? 'fails' : tot} vs DC ${x.dc}, ${ok ? 'saved' : 'failed'}` : ''}${out.length ? '. ' + out.join('; ') : ok ? ': no effect' : ''}. <span class="muted">${esc(tr.after || '')}</span>`;
     log(m); toast(m); render();
   }
@@ -1692,14 +1718,14 @@
       case 'foeKO': { const e = S.enemies.find(x => x.id == id); e.hp = 1; (e.conditions = e.conditions || {}).unconscious = true;
         log(`<b>${esc(e.name)}</b> is knocked out instead of killed (a melee attack only): 1 HP and Unconscious until it regains HP or someone wakes it; it starts a Short Rest.`); break; }
       case 'ds': { const k = b.dataset.kind, i = +b.dataset.i; c.deathSaves[k] = c.deathSaves[k] > i ? i : i + 1; break; }
-      case 'deathRoll':
-        if (!auto()) return toast(`Roll a <b>d20${exh(c) ? ` − ${exh(c)} (Exhaustion)` : ''}</b>: 10+ is a success, 1 counts as two failures, 20 brings you back with 1 HP.`);
-        { const p = P(c), why = adv(p, 'death'), ds = c.deathSaves; if (ds.stable || ds.failures >= 3) return;
-          const r0 = T.rollD20(-exh(c), why.length ? 'adv' : 'normal'); r0.total += fxDice(p.d20Dice('save')).total;   // a death save is a saving throw: Bless counts
-          const r = HS.onD20(c, p, env(), 'death', r0, { dc: 10 }), n = r.nat;
-          if (n === 20) { c.hp = 1; c.deathSaves = { successes: 0, failures: 0 }; } else if (n === 1) ds.failures = Math.min(3, ds.failures + 2); else if (r.total >= 10) ds.successes = Math.min(3, ds.successes + 1); else ds.failures = Math.min(3, ds.failures + 1);
-          const m = `Death save: <b>${n}</b>${r.total !== n ? ` (total ${r.total})` : ''}${why.length ? ` <span class="muted">(Advantage: ${esc(why.join(', '))})</span>` : ''}${n === 20 ? ' — back up with 1 HP!' : ''}${noteHtml([r.note])}`; log(m); toast(m); }
-        break;
+      case 'deathRoll': {
+        const p = P(c), why = adv(p, 'death'), ds = c.deathSaves; if (ds.stable || ds.failures >= 3) return; let r0, mine = '';
+        if (auto()) { r0 = T.rollD20(-exh(c), why.length ? 'adv' : 'normal'); r0.total += fxDice(p.d20Dice('save')).total; }   // a death save is a saving throw: Bless counts
+        else { const v = prompt(`Death save: roll ${why.length ? '2d20 and keep the higher' : 'a d20'}.\n\nType the d20 you keep.`), nat = parseInt(v, 10); if (!(nat >= 1 && nat <= 20)) return; r0 = { nat, total: nat - exh(c), rolls: [nat] }; mine = ', your dice'; }
+        const r = HS.onD20(c, p, env(), 'death', r0, { dc: 10 }), n = r.nat;
+        if (n === 20) { c.hp = 1; c.deathSaves = { successes: 0, failures: 0 }; } else if (n === 1) ds.failures = Math.min(3, ds.failures + 2); else if (r.total >= 10) ds.successes = Math.min(3, ds.successes + 1); else ds.failures = Math.min(3, ds.failures + 1);
+        const m = `Death save: <b>${n}</b>${r.total !== n ? ` (total ${r.total})` : ''}${why.length || mine ? ` <span class="muted">(${esc([why.length && `Advantage: ${why.join(', ')}`].filter(Boolean).join('') + mine).replace(/^, /, '')})</span>` : ''}${n === 20 ? ' — back up with 1 HP!' : n === 1 ? ' — two failures' : r.total >= 10 ? ' — success' : ' — failure'}${noteHtml([r.note])}`; log(m); toast(m);
+        break; }
       case 'init': { const p = P(c), notes = HS.onInitiative(c, p, env()); if (notes.length) log(`<b>Initiative</b>${noteHtml(notes)}`); return d20Test('Initiative', p.initBonus, adv(p, 'initiative'), 'initiative'); }
       case 'check': { const p = P(c); return d20Test(`${ABN[b.dataset.a]} check`, p.mods[b.dataset.a], adv(p, 'check_' + b.dataset.a), 'check', { ability: b.dataset.a }); }
       case 'save': { const p = P(c), a = b.dataset.a, vs = ($('saveVs') || {}).value || ''; return d20Test(`${ABN[a]} save${vs ? ` vs ${vs}` : ''}`, saveOf(c, p, a), adv(p, 'save_' + a, ...(vs ? ['save_vs_' + vs] : [])), 'save', { ability: a, against: vs }); }
@@ -2064,7 +2090,7 @@
   $('dlg').addEventListener('close', () => {
     if (A && A.ec && !(A.paid || A.outcome || A.dmgDone)) A.ec.x.econ = A.ec.was;   // closed before anything was rolled: nothing spent
     if (FA && FA.ec && !FA.paid) FA.ec.x.econ = FA.ec.was;
-    if (R && R.ec && !R.res && auto()) R.ec.x.econ = R.ec.was;   // an action's check, closed before the roll (I roll: the dice are on the table, so it stays spent)
+    if (R && R.ec && !R.res) R.ec.x.econ = R.ec.was;   // an action's check, closed before the roll
     A = null; FA = null; R = null; Q = null; $('dlgBody').innerHTML = ''; render(); });
 
   window.TrackerApp = { state: () => S, render, toast, log, pass, restParty, give, budgetParty, skillCheck, trapSpring, hazard, HAZARDS, hero: () => C() };   // log(html): the Play page's rolls and the journal
