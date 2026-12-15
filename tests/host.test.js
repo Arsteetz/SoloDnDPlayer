@@ -284,3 +284,9 @@ console.log('exhaustion and heroic inspiration tests passed');
   const c = make({ species: 'Human', cls: 'Fighter', level: 3, sub: 'Champion' }), hp = +c.hp; c.conditions = { petrified: true };
   assert.equal(H.takeDamage(c, F.derive(c), {}, [{ amount: 9, type: 'fire' }]).total, 4); assert.equal(+c.hp, hp - 4);
 }
+
+// Underwater: everything has Resistance to Fire damage.
+{
+  const c = make({ species: 'Human', cls: 'Fighter', level: 3, sub: 'Champion' }), hp = +c.hp;
+  assert.equal(H.takeDamage(c, F.derive(c), { underwater: true }, [{ amount: 9, type: 'fire' }]).total, 4); assert.equal(H.takeDamage(c, F.derive(c), {}, [{ amount: 9, type: 'fire' }]).total, 9);
+}

@@ -332,3 +332,12 @@ console.log('hit dice ok');
   T.dress(c, 4, 'Serpent Scale Armor', false, a); assert.deepEqual([c.ac, c.armor, T.wornArmor(c).noisy, T.wornArmor(c).dex], ['18', 'medium', false, 99]);
   assert.equal(T.ammoFor('Longbow', [{ name: 'Walloping Ammunition', qty: 2 }]).item.qty, 2);
 }
+
+// Breaking objects and light sources (SRD 5.2.1).
+{
+  const o = T.makeObject('Door', 'Wood, bone', 'Medium (barrel, chandelier)', true, 7);
+  assert.deepEqual([o.name, o.ac, o.hp, o.immune, o.object], ['Door', 15, 18, ['poison', 'psychic'], true]);
+  assert.deepEqual([T.makeObject('', 'Iron, steel', 'Tiny (bottle, lock)', false, 8).hp, T.makeObject('', 'Stone', 'Large (cart, dining table)', true, 9).hp], [2, 27]);
+  assert.equal(T.adjustDamage({ immune: o.immune }, [{ amount: 9, type: 'poison' }, { amount: 5, type: 'slashing' }]).parts.reduce((n, x) => n + x.amount, 0), 5);
+  assert.deepEqual([T.lightOf('Torch').hours, T.lightOf('Lantern, Bullseye').text.includes('Cone'), T.lightOf('Lantern, Hooded').oil, T.lightOf('Lamp').hours, T.lightOf('Rope')], [1, true, true, 6, null]);
+}
