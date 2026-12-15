@@ -1134,12 +1134,14 @@
   // Items that regain charges "at dawn" (recharge 'dawn', none given, or dice): the Dawn button, not every Long Rest.
   const atDawn = rc => !rc || rc === 'dawn' || /\d*d\d/.test(rc);
   function dawn() {
-    const c = C();
-    (c.inventory || []).forEach(it => { const rc = (itemDef(it) || {}).recharge;   // "regains 1d6+1 charges at dawn" is rolled; the rest come back in full
+    const J = S.journal;
+    if (J.dawnDay === J.day && !confirm(`Dawn was already marked on day ${J.day}. Recharge the items again?`)) return;
+    J.dawnDay = J.day;
+    S.roster.forEach(({ char: c }) => (c.inventory || []).forEach(it => { const rc = (itemDef(it) || {}).recharge;   // "regains 1d6+1 charges at dawn" is rolled; the rest come back in full
       if (rc && /\d*d\d/.test(rc) && +it.used) { const r = T.roll(rc), was = +it.used; it.used = Math.max(0, was - r.total); log(`${esc(it.name)} regains ${was - it.used} charges <span class="muted">(${esc(r.text)})</span>.`); }
       else if (atDawn(rc)) it.used = 0;
-      if (it.optUsed) { const os = (itemDef(it) || {}).options || []; Object.keys(it.optUsed).forEach(n => { if (atDawn((os.find(o => o.name === n) || {}).recharge)) delete it.optUsed[n]; }); } });
-    log('<b>Dawn.</b> Items that recharge at dawn are back.'); toast('Dawn: items recharged.');
+      if (it.optUsed) { const os = (itemDef(it) || {}).options || []; Object.keys(it.optUsed).forEach(n => { if (atDawn((os.find(o => o.name === n) || {}).recharge)) delete it.optUsed[n]; }); } }));
+    log('<b>Dawn.</b> The party\'s items that recharge at dawn are back.'); toast('Dawn: items recharged.');
   }
 
   // The one campaign clock (the journal's day, plus an hour). hours: a number, or 'morning' for the next 8:00.
@@ -1162,13 +1164,19 @@
     log(`💰 <b>${esc(c.name || 'Hero')}</b> takes ${gp.toLocaleString('en-US')} GP${names.length ? ' and ' + names.map(esc).join(', ') : ''}. Now ${c.currency.gp.toLocaleString('en-US')} GP.`); save(); render();
   }
   // The whole party rests at once (a night's camp on the Solo page). The night's hours are already on the clock.
+  // The clock in hours since day 0, and how long a hero must still wait for a Long Rest (16 hours after the last one ended).
+  const clockNow = () => S.journal.day * 24 + (S.journal.hour ?? 8);
+  const lrWait = c => (c.lrEnd == null ? 0 : Math.max(0, 16 - (clockNow() - c.lrEnd)));
+  const lrAsk = cs => { const w = cs.filter(c => lrWait(c) > 0); return !w.length || confirm(`${w.map(c => `${c.name || 'Hero'} finished a Long Rest ${clockNow() - c.lrEnd} hours ago`).join('; ')}. The rules ask for 16 hours before the next one. Rest anyway?`); };
   function restParty(kind) {
-    const J = S.journal, a = S.active; J.restEnd = `${kind}:${J.day}:${J.hour}`;
-    S.roster.forEach((h, i) => { S.active = i; rest(kind); }); S.active = a; save(); render();
+    const a = S.active, up = S.roster.map(h => h.char).filter(c => +c.hp >= 1); if (kind === 'long' && !lrAsk(up)) return;
+    S.roster.forEach((h, i) => { S.active = i; rest(kind, true); }); S.active = a; save(); render();
   }
-  function rest(kind) {
+  // party: the night's hours are already on the clock (a camp), and the 16-hour question has been asked
+  function rest(kind, party) {
     const c = C();
     if (+c.hp < 1) return toast(`You need at least 1 HP to take a ${kind === 'long' ? 'Long' : 'Short'} Rest.`);
+    if (kind === 'long' && !party && !lrAsk([c])) return;
     (c.trackers || []).forEach(t => {
       if (t.recharge === 'empty') { if (kind === 'long') t.used = +t.max || 0; }   // a pool you fill during play: a Long Rest empties it
       else if (kind === 'long' || t.recharge === 'short') t.used = 0;
@@ -1182,9 +1190,10 @@
       Object.values(c.spellSlots || {}).forEach(s => { s.used = 0; if (s.extra) { s.max -= s.extra; s.extra = 0; } });   // slots made with Font of Magic vanish
     }
     const mins = kind === 'long' ? 480 : 60;
-    // the rest takes its time once: when the rest of the party then rests too, the clock has not moved since, so it stays
-    // shortcut: two rests of the same kind back to back count as one, add the hour in the Journal if you mean both
-    { const J = S.journal, at = () => `${kind}:${J.day}:${J.hour}`; if (J.restEnd !== at()) { pass(mins / 60); J.restEnd = at(); } }
+    // The rest takes its time once for the party: a hero who rests right after another joins that rest, and the clock stays.
+    // The same hero resting again is a new rest, so the same benefits never come twice at one hour.
+    { const J = S.journal, at = () => `${kind}:${J.day}:${J.hour}`; if (!party && (J.restEnd !== at() || c.restAt === at())) pass(mins / 60); J.restEnd = c.restAt = at(); }
+    if (kind === 'long') c.lrEnd = clockNow();
     c.fxOn = [];   // what ran out during the rest ended as the clock moved (ageFx)
     if (kind === 'long' && !P(c).has('Trance')) endConcentration(c, 'asleep: an Unconscious creature can\'t concentrate');
     (c.inventory || []).forEach(it => { const rc = (itemDef(it) || {}).recharge;
