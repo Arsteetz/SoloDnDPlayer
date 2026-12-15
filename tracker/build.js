@@ -31,11 +31,7 @@
     Warlock: [{ items: [[1, 'Leather Armor'], [1, 'Sickle'], [2, 'Dagger'], [1, 'Arcane Focus'], [1, 'Book (occult lore)'], [1, "Scholar's Pack"]], gp: 15 }, { items: [], gp: 100 }],
     Wizard: [{ items: [[2, 'Dagger'], [1, 'Quarterstaff'], [1, 'Robe'], [1, 'Spellbook'], [1, "Scholar's Pack"]], gp: 5 }, { items: [], gp: 55 }]
   };
-  const ARMOR = {
-    'Padded Armor': { base: 11, dex: 99 }, 'Leather Armor': { base: 11, dex: 99 }, 'Studded Leather Armor': { base: 12, dex: 99 },
-    'Hide Armor': { base: 12, dex: 2 }, 'Chain Shirt': { base: 13, dex: 2 }, 'Scale Mail': { base: 14, dex: 2 }, 'Breastplate': { base: 14, dex: 2 }, 'Half Plate Armor': { base: 15, dex: 2 },
-    'Ring Mail': { base: 14, dex: 0 }, 'Chain Mail': { base: 16, dex: 0 }, 'Splint Armor': { base: 17, dex: 0 }, 'Plate Armor': { base: 18, dex: 0 }
-  };
+  const ARMOR = T.ARMOR;
   // 2024 cantrips known ([at level 1, +1 at, +1 at]) and prepared spells by level (index 0 = level 1).
   const CANTRIPS = { Bard: [2, 4, 10], Cleric: [3, 4, 10], Druid: [2, 4, 10], Sorcerer: [4, 4, 10], Warlock: [2, 4, 10], Wizard: [3, 4, 10] };
   const PREPARED = {
@@ -337,9 +333,10 @@
     if ((b.cls === 'Monk' || ua) && !weapons.some(w => /^Unarmed Strike/.test(w.name))) weapons.push({ id: uid(), name: 'Unarmed Strike', ability: b.cls === 'Monk' || (ua && ua.dex) ? best : ab(ua && ua.ability),
       dmgDice: ua && ua.dice ? ua.dice : '1', dmgType: (ua && ua.type) || 'Bludgeoning', isProf: true, range: 'melee' });
 
-    const armor = Object.keys(ARMOR).filter(has).map(n => ARMOR[n]).sort((x, y) => y.base - x.base)[0];
+    // Level up keeps the armor the hero has on (prev.armorName; '' is none); a new hero wears the best armor in the kit.
+    const armor = prev && prev.armorName != null ? (has(prev.armorName) ? T.armorOf(prev.armorName) : null) : Object.keys(ARMOR).filter(has).map(n => ARMOR[n]).sort((x, y) => y.base - x.base)[0];
     let ac = armor ? armor.base + Math.min(mods.dex, armor.dex) : 10 + mods.dex + (b.cls === 'Barbarian' ? mods.con : b.cls === 'Monk' ? mods.wis : b.sub === 'Draconic Sorcery' && L >= 3 ? mods.cha : 0);
-    if (has('Shield') && b.cls !== 'Monk') ac += 2;
+    if (prev && prev.armorName != null ? prev.shield : has('Shield') && b.cls !== 'Monk') ac += 2;
 
     const hd = cls.hitDie || 8;
     const maxHp = Math.max(L, hd + mods.con + (L - 1) * (hd / 2 + 1 + mods.con) + (sp.hpPerLevel || 0) * L + hpBonus);
@@ -366,7 +363,7 @@
       stats, saves: Object.fromEntries((cls.saves || []).map(a => [a, true])), skills, expertise,
       ac: String(ac), speed: `${speed}ft`, senses, hitDice: `d${hd}`, maxHp: String(maxHp), hp: String(Math.max(0, maxHp - lost)), tempHp: prev ? prev.tempHp : '0',
       trackers, weapons, inventory, spells, spellSlots, choices, feats,
-      armor: armor ? (armor.dex === 99 ? 'light' : armor.dex ? 'medium' : 'heavy') : 'none', shield: has('Shield') && b.cls !== 'Monk',   // the engine (F.derive) adds Defense, items and toggles on top
+      armor: armor ? armor.kind : 'none', armorName: armor ? (prev && prev.armorName) || armor.name : '', shield: prev && prev.armorName != null ? !!prev.shield : has('Shield') && b.cls !== 'Monk',   // the engine (F.derive) adds Defense, items and toggles on top
       spellAbility: c ? c.ability : '', pactMagic: !!(c && c.type === 'pact'),
       currency: prev ? prev.currency : { cp: 0, sp: 0, ep: 0, gp: kit.gp + bgKit.gp, pp: 0 },
       notes: prev ? prev.notes : [bg.tool && `Tool: ${(b.origin || {}).tool || bg.tool}.`, sp.size && `Size: ${(b.origin || {}).size || sp.size}.`, (b.origin || {}).languages && `Languages: ${b.origin.languages}.`].filter(Boolean).join(' '),

@@ -602,10 +602,33 @@
     return ch && ch.stats ? { kind: 'hero', char: ch, riders: d.riders || null } : null;
   }
 
+  // ---------- armor (SRD 5.2.1, Armor): base AC and the most DEX it takes (99: all of it), the Strength it needs (10 ft slower
+  // without), noisy: Disadvantage on Stealth, don/doff: minutes to put it on and take it off ----------
+  const ARMOR = {
+    'Padded Armor': { base: 11, dex: 99, noisy: true }, 'Leather Armor': { base: 11, dex: 99 }, 'Studded Leather Armor': { base: 12, dex: 99 },
+    'Hide Armor': { base: 12, dex: 2 }, 'Chain Shirt': { base: 13, dex: 2 }, 'Scale Mail': { base: 14, dex: 2, noisy: true }, 'Breastplate': { base: 14, dex: 2 }, 'Half Plate Armor': { base: 15, dex: 2, noisy: true },
+    'Ring Mail': { base: 14, dex: 0, noisy: true }, 'Chain Mail': { base: 16, dex: 0, str: 13, noisy: true }, 'Splint Armor': { base: 17, dex: 0, str: 15, noisy: true }, 'Plate Armor': { base: 18, dex: 0, str: 15, noisy: true }
+  };
+  Object.keys(ARMOR).forEach(k => { const a = ARMOR[k]; a.name = k; a.kind = a.dex === 99 ? 'light' : a.dex ? 'medium' : 'heavy'; [a.don, a.doff] = { light: [1, 1], medium: [5, 1], heavy: [10, 5] }[a.kind]; });
+  // The armor an item is, by the kind named in it ("Chain Mail +1", "Mithral Plate Armor"); the longest name wins (Half Plate over Plate).
+  const armorOf = name => Object.keys(ARMOR).sort((a, b) => b.length - a.length).map(k => ARMOR[k])
+    .find(a => new RegExp('\\b' + a.name.replace(/ Armor$/, '') + '\\b', 'i').test(String(name || ''))) || null;
+  const isShield = name => /\bshield\b/i.test(String(name || ''));
+  // What a hero wears: the item they put on (c.armorName; '' is none). A sheet from before that wore the best armor it carries.
+  const wornArmor = c => (c.armorName != null ? armorOf(c.armorName)
+    : c.armor && c.armor !== 'none' ? (c.inventory || []).map(i => armorOf(i.name)).filter(Boolean).sort((x, y) => y.base - x.base)[0] || null : null);
+  // Put armor on or take it off (item: an inventory name, '' for none) and pick up or put down the Shield: the sheet's AC box follows.
+  // What features and magic add (Unarmored Defense, Defense, +1 armor) is the engine's, on top of the box.
+  function dress(c, dexMod, item, shield) {
+    const a = armorOf(item);
+    Object.assign(c, { armorName: a ? item : '', armor: a ? a.kind : 'none', shield: !!shield, ac: String((a ? a.base + Math.min(dexMod, a.dex) : 10 + dexMod) + (shield ? 2 : 0)) });
+    return a;
+  }
+
   root.Tracker = { rerollWorst, worstDie, lootDice, lootItem, tableFromText, tableSearch, LIFESTYLES, SCROLLS, scrollName, craft, PRICES, priceOf, coins, buy, sellFor, journalFilter, eatDay, LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
     foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, checksIn, leaning, diceRoll, reroll, condAdd, condDrop, condTick, DEFEAT, balanceWarnings, roundDamage, TRAPS, trapAt, trapsFor,
-    freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs };
+    freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs, ARMOR, armorOf, isShield, wornArmor, dress };
 })(typeof window !== 'undefined' ? window : globalThis);
