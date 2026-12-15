@@ -320,3 +320,15 @@ console.log('hit dice ok');
     [['Arrows', 'Arrows +1'], ['Bolts', 'Bolts'], ['Sling Bullets', 'Bullets, Sling'], ['Firearm Bullets', 'Bullets, Firearm'], null, ['Needles', undefined]]);
   assert.equal(T.ammoFor('Shortbow', [{ name: 'Arrows', qty: 0 }]).item.qty, 0, 'an empty line is still the line: out of arrows');
 }
+
+// A pack's magic armor: the kind its entry names, the one picked on the line, or the one in its name; mithral is quiet, Serpent Scale takes all the DEX.
+{
+  const k = (it, def) => { const a = T.armorItem(it, def); return a && [a.name, !!a.noisy, a.str || 0, a.dex]; };
+  assert.deepEqual(k({ name: 'Demon Armor' }, { armor: 'Plate Armor' }), ['Plate Armor', true, 15, 0]);
+  assert.deepEqual(k({ name: 'Mithral Armor', armorBase: 'Plate Armor' }, { armor: { quiet: true } }), ['Plate Armor', false, 0, 0]);
+  assert.deepEqual(k({ name: "Mariner's Chain Mail" }, { type: 'armor' }), ['Chain Mail', true, 13, 0]);
+  assert.equal(k({ name: 'Armor of Resistance (Fire)' }, { type: 'armor' }), null, 'any kind: the line asks');
+  const c = {}, a = T.armorItem({ name: 'Serpent Scale Armor' }, { armor: { base: 'Scale Mail', dex: 99, quiet: true } });
+  T.dress(c, 4, 'Serpent Scale Armor', false, a); assert.deepEqual([c.ac, c.armor, T.wornArmor(c).noisy, T.wornArmor(c).dex], ['18', 'medium', false, 99]);
+  assert.equal(T.ammoFor('Longbow', [{ name: 'Walloping Ammunition', qty: 2 }]).item.qty, 2);
+}

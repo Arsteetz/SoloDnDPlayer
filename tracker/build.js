@@ -365,7 +365,7 @@
       dmgDice: ua && ua.dice ? ua.dice : '1', dmgType: (ua && ua.type) || 'Bludgeoning', isProf: true, range: 'melee' });
 
     // Level up keeps the armor the hero has on (prev.armorName; '' is none); a new hero wears the best armor in the kit.
-    const armor = prev && prev.armorName != null ? (has(prev.armorName) ? T.armorOf(prev.armorName) : null) : Object.keys(ARMOR).filter(has).map(n => ARMOR[n]).sort((x, y) => y.base - x.base)[0];
+    const armor = prev && prev.armorName != null ? (has(prev.armorName) ? T.wornArmor(prev) : null) : Object.keys(ARMOR).filter(has).map(n => ARMOR[n]).sort((x, y) => y.base - x.base)[0];
     // Unarmored Defense: the first class that has it (a second one's is not gained)
     const ud = (parts.find(x => x.cls === 'Barbarian' || x.cls === 'Monk') || {}).cls;
     const shield = prev && prev.armorName != null ? !!prev.shield : has('Shield') && ud !== 'Monk';
@@ -403,7 +403,7 @@
       stats, saves: Object.fromEntries((cls.saves || []).map(a => [a, true])), skills, expertise,
       ac: String(ac), speed: `${speed}ft`, senses, hitDice: `d${hd}`, maxHp: String(maxHp), hp: String(Math.max(0, maxHp - lost)), tempHp: prev ? prev.tempHp : '0',
       trackers, weapons, inventory, spells, spellSlots, choices, feats,
-      armor: armor ? armor.kind : 'none', armorName: armor ? (prev && prev.armorName) || armor.name : '', shield,   // the engine (F.derive) adds Defense, items and toggles on top
+      armor: armor ? armor.kind : 'none', armorName: armor ? (prev && prev.armorName) || armor.name : '', armorIs: (armor && prev && prev.armorIs) || null, shield,   // the engine (F.derive) adds Defense, items and toggles on top
       spellAbility: c ? c.ability : '', pactMagic: casters.length > 0 && casters.every(x => x.c.type === 'pact'),
       currency: prev ? prev.currency : { cp: 0, sp: 0, ep: 0, gp: kit.gp + bgKit.gp, pp: 0 },
       notes: prev ? prev.notes : [bg.tool && `Tool: ${(b.origin || {}).tool || bg.tool}.`, sp.size && `Size: ${(b.origin || {}).size || sp.size}.`, (b.origin || {}).languages && `Languages: ${b.origin.languages}.`].filter(Boolean).join(' '),
