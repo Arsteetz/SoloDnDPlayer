@@ -864,12 +864,14 @@
     const am = usesAmmo(wp) && T.ammoFor(wp.info.name || w.name, c.inventory);
     if (am && am.item && !(+am.item.qty > 0)) return toast(`<b>${esc(c.name || 'Hero')}</b> has no ${esc(am.kind)} left for the ${esc(w.name)}. Add some to the inventory, or remove the empty line to stop counting.`);
     if (t0 && myTurn(c) && +t0.attacks > 0 && propsOf(wp).includes('LD') && (t0.ld || {})[w.name] === (+t0.action || 0)) return toast(`<b>${esc(w.name)}</b> has the Loading property: one shot for each action, Bonus Action or Reaction, however many attacks you have.`);
+    const b0 = t0 && +t0.bonus;
     if (!payTurn(c, 'attack', `attack with ${w.name}`, { light: isLight(w) })) return;
+    const offhand = !!t0 && !b0 && +t0.bonus === 1;   // paid with the Bonus Action: the Light weapon's extra attack
     const targetId = (S.enemies.find(e => e.hp > 0) || {}).id || '';
     // the engine's own Advantage (Vex, Steady Aim, Reckless Attack, Grappler) on top of the profile's
     const m = wp ? HS.attackMods(c, p, env(), { wp, target: S.enemies.find(e => e.id == targetId) }) : { adv: [] };
     const why = wp ? [...new Set(adv(p, 'attack_' + wp.ability, 'attack_any').concat(m.adv, foeFxOn(S.enemies.find(e => e.id == targetId), 'attackersAdv')))] : [];   // Faerie Fire on the target
-    A = { w, targetId, adv: why.length ? 'adv' : 'normal', why, outcome: null, picks: [], dmgDone: false, ec: snap };
+    A = { w, offhand, targetId, adv: why.length ? 'adv' : 'normal', why, outcome: null, picks: [], dmgDone: false, ec: snap };
     heroCond(); renderAttack(); $('dlg').showModal();
   }
   function openCast(sp) {
@@ -936,9 +938,12 @@
     const wp = wpOf(c, p, A.w);
     // extra damage against one kind of creature (Dragon Slayer) only counts against that kind
     const fits = wp && { ...wp, extraDamage: wp.extraDamage.filter(x => !x.vs || (m && x.vs.some(v => String(m.type).toLowerCase().includes(v)))) };
+    // the Light weapon's extra attack adds no positive ability modifier to damage, unless Two-Weapon Fighting (fx twf)
+    const noMod = fits && A.offhand && !p.of('twf').length && p.mods[wp.ability] > 0 ? p.mods[wp.ability] : 0;
+    if (noMod) { fits.dmgBonus -= noMod; fits.dmgWhy = wp.dmgWhy.concat(`extra Light weapon attack: no ${wp.ability.toUpperCase()} modifier`); }
     const mt = (wp || A.w).dmgType || '', parts = T.cunning(T.damageParts(c, A.w, picksNow(), fits), picksNow()).map((x, i) => Object.assign(x, { type: x.type || (i ? typeOf(x, mt) : mt) }));
     if (m && /fiend|undead/i.test(m.type) && picksNow().some(x => slotOf(x))) parts.push({ label: 'Divine Smite (Fiend or Undead)', dice: '1d8', type: 'radiant' });
-    return { name: A.w.name, bonus: toHit(c, A.w, wp, p), parts, type: (wp || A.w).dmgType || '', crit: p.critRange, kind: 'attack', hits: 1, why: wp ? wp.why.concat(wp.dmgWhy) : [], m };
+    return { name: A.w.name, bonus: toHit(c, A.w, wp, p), parts, type: (wp || A.w).dmgType || '', crit: p.critRange, kind: 'attack', hits: 1, why: wp ? wp.why.concat(fits.dmgWhy) : [], m };
   }
   // A rider's damage type: its own, or the one its label names ("+1d6 Force damage"), or the weapon's.
   const typeOf = (x, fb) => { const t = x.type || (x.name === 'Divine Smite' && 'radiant') || DTYPES.filter(d => new RegExp(`\\b${d}\\b`, 'i').test(`${x.label || ''} ${x.name || ''}`)); return typeof t === 'string' ? t : t.length === 1 ? t[0] : fb; };
@@ -952,7 +957,7 @@
     if (A.def && A.def.concentration) { endConcentration(C(), `casting ${A.sp.name}`); C().concentrating = A.sp.name; C().concUntil = durRounds(A.def) ? S.round + durRounds(A.def) : 0; C().concSlot = A.slot || A.lvl; C().concChoice = A.choice || ''; }
     log(`Casts <b>${esc(A.sp.name)}</b>${A.choice ? ` (${esc(ABN[A.choice] || A.choice)})` : ''}${A.slot ? ` with a level ${A.slot} slot` : A.ritual ? ' as a ritual (10 minutes longer, no slot)' : A.free ? ' (free cast)' : A.sp.atWill && A.lvl ? ' (at will)' : ''}${A.high ? ` (${esc(A.high)}: one level higher)` : ''}${A.def && A.def.concentration ? ' (Concentration)' : ''}.`);
     // packs' rules that answer a cast ("when you cast a spell with a slot..."); a feature's own roll is not a spell
-    if (!A.sp.feature) { const d = A.def || A.raw || {}, xs = HS.onCast(C(), P(C()), env(), { name: A.sp.name, level: +d.level || 0, slot: A.slot ? A.slot + (A.high ? 1 : 0) : 0, school: d.school || '', cls: A.sp.cls || '', classes: d.classes || [] }); if (xs.length) log(esc(xs.join('; '))); }
+    if (!A.sp.feature) { const d = A.def || A.raw || {}, xs = HS.onCast(C(), P(C()), env(), { name: A.sp.name, level: +d.level || 0, slot: A.slot ? A.slot + (A.high ? 1 : 0) : 0, spent: A.slot || 0, school: d.school || '', cls: A.sp.cls || '', classes: d.classes || [] }); if (xs.length) log(esc(xs.join('; '))); }
   }
   function renderAttack() {
     if (A.sp) A.def = T.castDef(A.raw = A.raw || A.def,   // a feature's or an item's dialog brings its def without raw

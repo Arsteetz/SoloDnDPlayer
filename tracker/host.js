@@ -33,6 +33,8 @@
     const out = [], x = use.self, r = use.restore, sb = use.slotBack;
     if (x) { const f = { name: x.name || o.label || 'Effect', mods: x.mods || {}, text: x.text || '', turns: x.rounds || 10, until: (o.round || 1) + (x.rounds || 10) };
       c.spellFx = (c.spellFx || []).filter(g => g.name !== f.name).concat(f); out.push(`${f.name} works on you${x.rounds ? ` for ${x.rounds >= 10 ? `${x.rounds / 10} minute${x.rounds === 10 ? '' : 's'}` : `${x.rounds} round${x.rounds === 1 ? '' : 's'}`}` : ''}.`); }
+    // a condition on yourself (Nature's Veil: Invisible); turns: until the end of your Nth next turn (counted down at each turn's end)
+    if (use.condition) { T.condAdd(c, { k: use.condition, src: o.label || 'Feature', rounds: use.turns ? +use.turns + 1 : 0 }); out.push(`You are ${use.condition}${use.turns ? ` until the end of your ${use.turns > 1 ? use.turns + ' turns from now' : 'next turn'}` : ''}.`); }
     if (r) { const t = (c.trackers || []).find(y => +y.max > 0 && (y.name === r.res || y.name.startsWith(r.res + ':') || y.name === 'Feat: ' + r.res));
       if (!t) out.push(`No ${r.res} to restore.`); else { const n = r.dice ? T.roll(String(r.dice)).total : +r.n || 1, was = +t.used || 0; t.used = Math.max(0, was - n); out.push(`${t.name}: ${was - t.used} back.`); } }
     if (sb) { const ss = c.spellSlots || {}, lv = Object.keys(ss).map(Number).filter(l => l <= sb && +ss[l].used > 0).sort((a, b) => b - a)[0];

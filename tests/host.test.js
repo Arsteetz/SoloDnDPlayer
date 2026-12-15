@@ -120,6 +120,13 @@ assert.equal(wz.spellFx[0].until, 604); assert.equal(wz.trackers.find(t => t.nam
 // Magical Cunning: half the Pact slots back (rounded up), all of them with Eldritch Master
 const wl = make({ species: 'Human', cls: 'Warlock', level: 11 }); const pl = Object.values(wl.spellSlots).find(s => +s.max > 0); assert.ok(wl.pactMagic && pl.max === 3); pl.used = 3;
 H.useExtras(wl, { pactRecover: true }); assert.equal(pl.used, 1); pl.used = 3; H.useExtras(wl, { pactRecover: true }, { allPact: true }); assert.equal(pl.used, 0);
+// a condition on yourself (Nature's Veil): held until the end of your next turn
+H.useExtras(wz, { condition: 'invisible', turns: 1 }, { label: "Nature's Veil" }); assert.ok(wz.conditions.invisible);
+globalThis.Tracker.condTick(wz, () => null); assert.ok(wz.conditions.invisible, 'still on after this turn'); globalThis.Tracker.condTick(wz, () => null); assert.ok(!wz.conditions.invisible, 'gone after the next');
+// Boon of Spell Recall: a 1d4 equal to the slot's level keeps the slot
+{ const sr = make({ species: 'Human', cls: 'Wizard', level: 19 }); sr.feats = [{ name: 'Boon of Spell Recall' }]; sr.spellSlots[2].used = 1;
+  let n = H.onCast(sr, F.derive(sr), { roll: () => ({ total: 2, text: '2' }) }, { name: 'Shield', level: 1, slot: 3, spent: 2 }); assert.equal(sr.spellSlots[2].used, 0); assert.ok(/Spell Recall/.test(n.join()));
+  sr.spellSlots[2].used = 1; H.onCast(sr, F.derive(sr), { roll: () => ({ total: 3, text: '3' }) }, { name: 'Shield', level: 1, slot: 2 }); assert.equal(sr.spellSlots[2].used, 1, 'a 3 on a level 2 slot'); }
 // ignoreResist
 F.addFeats({ 'Test Adept2': { text: 'x', fx: [{ type: 'ignoreResist', value: ['Fire'] }] } }, { source: 'test' }); wz.feats = [{ name: 'Test Adept2' }];
 assert.deepEqual(F.derive(wz).ignoreResist, ['fire']);
