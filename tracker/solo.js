@@ -312,5 +312,5 @@
     // the player's ruling: set its intention by hand (tag), or it does not flee or surrender after all (stay)
     set: kept((so, id, tag) => { const m = so.mind(id); if (m) Object.assign(m, { tag, text: 'Set by you.' }); }), stay: kept((so, id) => { const m = so.mind(id); if (m) { m.fled = false; m.surrendered = false; } }) };
 
-  window.SoloUI = { render, solo, quick, minds, reload: () => { s = null; last = null; enc = null; follow = {}; } };   // reload: after Undo, read the stored state again
+  window.SoloUI = { render, solo, quick, minds, reload: () => { s = null; last = null; enc = null; follow = {}; held = null; camped = ''; } };   // reload: after Undo, read the stored state again; what was pending (an encounter, treasure, a camp) belongs to the step undone
 })();

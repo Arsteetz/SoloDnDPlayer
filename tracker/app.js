@@ -55,6 +55,7 @@
     jAdd('mech', `↩ Undone${was && was !== (S.log[0] || {}).text ? `: ${was}` : ''}`);   // journal only, so the step stays readable
     now = snap(); render(); toast('Undone.');
   }
+  const hid = c => c.id || (c.id = uid());   // a sheet's own id, given the first time something needs to point at it
   const HERO = () => S.roster[S.active] || S.roster[0];   // the hero (or sidekick) on screen
   const C = () => HERO().char;
   const auto = () => S.mode === 'auto';
@@ -162,8 +163,8 @@
       ${Object.entries(ACT_SKILLS).map(([n, ks]) => `<h3>${n}</h3><div class="chips">${ks.filter(k => T.SKILLS[k]).map(sk).join('')}</div>`).join('')}
       <button class="ghost wide" data-act="close">Close</button>`;
   }
-  const fxAdd = (to, name, mods) => { to.effects = (to.effects || []).filter(e => e.name !== name).concat({ id: uid(), name, mods: Object.assign({ name }, mods), by: S.roster.findIndex(h => h.char === C()) }); };
-  const fxEndBy = x => { const i = S.roster.findIndex(h => h.char === x); S.roster.forEach(h => { if (h.char.effects) h.char.effects = h.char.effects.filter(e => e.by !== i); }); };
+  const fxAdd = (to, name, mods) => { to.effects = (to.effects || []).filter(e => e.name !== name).concat({ id: uid(), name, mods: Object.assign({ name }, mods), by: hid(C()) }); };
+  const fxEndBy = x => { const i = hid(x); S.roster.forEach(h => { if (h.char.effects) h.char.effects = h.char.effects.filter(e => e.by !== i); }); };
   const fxPills = c => (c.effects || []).length ? `<div class="chips cond-fx">${c.effects.map(e => `<span class="pill">${esc(e.name)}${/^Readied/.test(e.name) ? `<button class="small" data-act="fxUse" data-id="${e.id}">Do it (Reaction)</button>` : ''}<button class="ghost small" data-act="fxEnd" data-id="${e.id}" aria-label="End ${esc(e.name)}">✕</button></span>`).join('')}</div>` : '';
   // Help is used up by the roll it helps: kind 'attack' or 'check'
   const helpUsed = (c, kind) => { const n = (c.effects || []).length; c.effects = (c.effects || []).filter(e => !(/^Helped/.test(e.name) && (e.mods.adv || []).includes(kind))); if (c.effects.length < n) log(`${esc(c.name || 'Hero')}: the Help is used.`); };
@@ -176,7 +177,7 @@
     const c = C(), p = P(c), e = S.enemies.find(x => x.id == $('grabTo').value), m = monOf(e), dc = grabDC(c, p), who = esc(c.name || 'Hero'), what = { grapple: 'grapple', prone: 'shove', away: 'shove' }[kind];
     if (!e || !payTurn(c, 'attack', what)) return;
     unhide(c, 'an attack'); const bonus = Math.max(...['str', 'dex'].map(a => (m ? ((m.saves || {})[a] != null ? +m.saves[a] : T.mod(m.abilities[a])) : 0)));
-    const land = () => { const out = kind === 'away' ? [`${e.name} is pushed 5 ft away`] : foeCondition(e, kind === 'grapple' ? 'grappled' : 'prone'); if (kind === 'grapple' && (e.conditions || {}).grappled) e.grab = { dc, by: c.name || 'Hero' }; return esc(out.join('; ')); };
+    const land = () => { const out = kind === 'away' ? [`${e.name} is pushed 5 ft away`] : foeCondition(e, kind === 'grapple' ? 'grappled' : 'prone', kind === 'grapple' ? `${c.name || 'Hero'}'s grapple` : ''); if (kind === 'grapple' && (e.conditions || {}).grappled) e.grab = { dc, by: c.name || 'Hero' }; return esc(out.join('; ')); };
     let msg;
     if (auto()) { const r = T.rollD20(bonus), ok = r.total >= dc; msg = `<b>${who}</b> tries to ${what} ${esc(e.name)}: its save ${r.total} <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(bonus)})</span> vs DC ${dc}, ${ok ? 'it resists' : land()}.${!ok || kind !== 'grapple' ? '' : ` It can use its action to escape (DC ${dc}).`}`; }
     else msg = `<b>${who}</b> tries to ${what} ${esc(e.name)}: roll its STR or DEX save, <b>d20 ${T.sign(bonus)}</b>, against DC ${dc}. If it fails, tick ${kind === 'grapple' ? 'grappled' : kind === 'prone' ? 'prone' : 'nothing: it is pushed 5 ft'} on its card.`;
@@ -572,7 +573,7 @@
       <div class="row gap small" style="margin:0"><select id="ft-${e.id}" aria-label="${esc(e.name)} damage type"><option value="">Damage type</option>${DTYPES.map(t => `<option value="${t}">${t}</option>`).join('')}</select>${m && !S.combat ? `<button class="small ghost" data-act="foeTurn" data-id="${e.id}">Start of its turn</button>` : ''}</div>
       ${e.hp > 0 ? turnBar(e) : ''}
       ${e.hp > 0 && e.grab && (e.conditions || {}).grappled ? `<p class="small">Grappled by ${esc(e.grab.by)}. <button class="small" data-act="foeEscape" data-id="${e.id}">Escape (its action, DC ${e.grab.dc})</button> To let go, untick grappled.</p>` : ''}
-      <details data-keep="c${e.id}" ${OPEN.has('c' + e.id) ? 'open' : ''}><summary class="small">Conditions${conds.length ? ` (${esc(conds.join(', '))})` : ''}</summary><div class="chips">${T.CONDITIONS.map(k => { const imm = m && (m.conditionImmune || []).some(x => String(x).toLowerCase() === k);
+      <details data-keep="c${e.id}" ${OPEN.has('c' + e.id) ? 'open' : ''}><summary class="small">Conditions${conds.length ? ` (${esc(conds.map(k => { const from = (e.condFx || []).filter(x => x.k === k && x.src).map(x => x.src); return from.length ? `${k}: ${from.join(' + ')}` : k; }).join(', '))})` : ''}</summary><div class="chips">${T.CONDITIONS.map(k => { const imm = m && (m.conditionImmune || []).some(x => String(x).toLowerCase() === k);
         return `<button class="chip ${conds.includes(k) ? 'on' : ''}" data-act="foeCondT" data-id="${e.id}" data-c="${k}" ${imm ? 'disabled title="Immune"' : ''}>${k}${imm ? ' (immune)' : ''}</button>`; }).join('')}</div></details>
       ${m ? `<details data-keep="s${e.id}" ${OPEN.has('s' + e.id) ? 'open' : ''}><summary>Stat block</summary>
         <p class="muted small">HP ${esc(m.hp)}${m.hpDice ? ` (${esc(m.hpDice)})` : ''} · Speed ${esc(Object.entries(m.speed || {}).map(([k, v]) => k === 'walk' ? `${v} ft` : `${k} ${v} ft`).join(', '))} · ${esc(m.senses || '')}</p>
@@ -602,7 +603,7 @@
     S.roster.forEach(h => { const x = h.char, n = (x.spellFx || []).length; x.spellFx = (x.spellFx || []).filter(f => !test(f)); if (x.spellFx.length < n) out.push(x.name || 'Hero');
       h.riders = (h.riders || []).filter(r => !(r.temp && test(r.temp))); });
     S.enemies.forEach(e => { const n = (e.spellFx || []).length; e.spellFx = (e.spellFx || []).filter(f => !test(f)); if (e.spellFx.length < n) out.push(e.name);
-      (e.holds || []).filter(test).forEach(hd => { hd.cond.forEach(k => { if (e.conditions) delete e.conditions[k]; }); out.push(e.name); }); e.holds = (e.holds || []).filter(hd => !test(hd)); });
+      (e.holds || []).filter(test).forEach(hd => { T.condDrop(e, x => x.src === hd.spell); out.push(e.name); }); e.holds = (e.holds || []).filter(hd => !test(hd)); });
     return [...new Set(out)];
   }
   const fxDice = HS.fxDice;   // a d20 test's extra dice from effects (Bless +1d4, Bane -1d4), rolled: { total, text }
@@ -639,7 +640,7 @@
       if (+e.hp <= 0) return; const m = monOf(e), bonus = m ? ((m.saves || {})[hd.abil] != null ? +m.saves[hd.abil] : T.mod(m.abilities[hd.abil])) : 0;
       if (!auto()) { notes.push(`${e.name} repeats its ${ABN[hd.abil]} save against ${hd.spell} (d20 ${T.sign(bonus)} vs DC ${hd.dc}): untick its conditions if it succeeds`); return; }
       const r = T.rollD20(bonus, m && hasTrait(m, 'Magic Resistance') ? 'adv' : 'normal'), x = fxDice(foeFx(e, 'saveBonusDice')), tot = r.total + x.total;
-      if (tot >= hd.dc) { hd.cond.forEach(k => { if (e.conditions) delete e.conditions[k]; }); e.holds = e.holds.filter(y => y !== hd); }
+      if (tot >= hd.dc) { T.condDrop(e, x => x.src === hd.spell); e.holds = e.holds.filter(y => y !== hd); }
       notes.push(`${e.name} ${ABN[hd.abil]} save against ${hd.spell}: ${tot} vs DC ${hd.dc}, ${tot >= hd.dc ? 'it breaks free' : 'still held'}`);
     });
     return notes;
@@ -650,7 +651,7 @@
     const ids = A.outcome === 'multi' ? (A.multi || []).filter(id => A.msaves[id] === 'fail') : ['hit', 'crit', 'fail'].includes(A.outcome) && targetNow() ? [targetNow().id] : [];
     const out = [];
     ids.forEach(id => { const t = S.enemies.find(e => e.id == id); if (!t) return;
-      if (d.condition) { out.push(...foeCondition(t, d.condition));
+      if (d.condition) { out.push(...foeCondition(t, d.condition, d.name));
         const held = T.CONDITIONS.filter(k => (t.conditions || {})[k] && new RegExp(`\\b${k}\\b`, 'i').test(d.condition));
         if (held.length && d.save && !/instant/i.test(d.duration || '')) t.holds = (t.holds || []).filter(h => h.spell !== d.name).concat({ cond: held, abil: d.save, dc: atkNow().dc, spell: d.name, conc: d.concentration ? concKey(C()) : '', until: S.round + 10 }); }
       if (d.effect && d.effect.who === 'foes') { addFx(t, fxOf(d)); out.push(`${t.name}: ${d.name}`); } });
@@ -743,7 +744,7 @@
         <input id="cfR" type="number" min="0" inputmode="numeric" class="narrow" placeholder="Rounds" aria-label="Rounds"><select id="cfA" aria-label="Save ends: ability"><option value="">No save</option>${T.ABILS.map(a => `<option value="${a}">${ABN[a]} save</option>`).join('')}</select>
         <input id="cfDc" type="number" min="1" inputmode="numeric" class="narrow" placeholder="DC" aria-label="Save DC"><button class="small" data-act="condAdd">Add</button></div>
         <p class="muted">A save is rolled at the end of your turn; rounds count down then too.</p></details><div class="row gap wrap"><span>Exhaustion</span><button class="small ghost" data-act="exh" data-d="-1" aria-label="Exhaustion down">−</button><b aria-live="polite">${+c.exhaustion || 0}</b><button class="small ghost" data-act="exh" data-d="1" aria-label="Exhaustion up">+</button>
-        <span class="muted small">${+c.exhaustion ? `−${exh(c)} to d20 Tests, −${5 * c.exhaustion} ft Speed${+c.exhaustion >= 6 ? ', dead' : ''}` : '6 is death'}</span>
+        <span class="muted small">${+c.exhaustion ? `−${exh(c)} to d20 Tests, −${5 * c.exhaustion} ft Speed${+c.exhaustion >= 6 ? ', dead' : ''}` : '6 is death'}</span>${Object.entries(c.exhFrom || {}).map(([k, v]) => `<span class="pill">${v} from ${EXH_HELD[k]}<button class="small" data-act="exhFree" data-k="${k}" title="${k === 'suffocation' ? 'Breathing again removes all of it' : 'A rest can take it off once the full amount is eaten or drunk'}">${k === 'suffocation' ? 'Breathing again' : k === 'dehydration' ? 'Drank their fill' : 'Ate their fill'}</button></span>`).join('')}
         <button class="chip ${(c.hook || {}).heroic ? 'on' : ''}" data-act="heroic" aria-pressed="${!!(c.hook || {}).heroic}" title="Reroll any die you just rolled; the new roll stands. The app asks when a d20 fails against a known DC or AC, and when a damage, healing or Hit Die comes up low. It is never spent without asking.">Heroic Inspiration</button></div></section>
       <section class="card"><div class="row gap wrap"><button data-act="rest" data-kind="short">Short rest</button><button data-act="rest" data-kind="long">Long rest</button><button class="ghost" data-act="dawn" title="Items that recharge at dawn get their charges back">Dawn</button></div>
         <div class="row gap wrap small" style="margin:0"><span>Hit Dice</span>${hdPool(c).map(x => `<button class="small" data-act="hitDie" data-die="${x.die}" ${x.left && +c.hp >= 1 && +c.hp < HS.maxHp(c, p) ? '' : 'disabled'}>Spend d${x.die} <span class="muted">${x.left}/${x.max}</span></button>`).join('')}</div></section>
@@ -764,7 +765,7 @@
     $('tab-journal').innerHTML = `
       <section class="card"><div class="row"><h2>Journal</h2><button class="small" data-act="jNextDay">Start day ${J.day + 1}</button></div>
         <div class="row gap"><span>🕰️ <b>${T.clockText(J)}</b></span><button class="small" data-act="jHour" title="An hour passes">+1 hour</button></div>
-        <div class="row gap"><label class="small">🍞 Food, days <input id="supFood" type="number" inputmode="numeric" min="0" class="narrow" value="${esc((S.supplies || {}).food ?? '')}"></label><label class="small">💧 Water, days <input id="supWater" type="number" inputmode="numeric" min="0" class="narrow" value="${esc((S.supplies || {}).water ?? '')}"></label></div>
+        <div class="row gap"><label class="small">🍞 Food, days <input id="supFood" type="number" inputmode="numeric" min="0" class="narrow" value="${esc((S.supplies || {}).food ?? '')}"></label><label class="small">💧 Water, days <input id="supWater" type="number" inputmode="numeric" min="0" class="narrow" value="${esc((S.supplies || {}).water ?? '')}"></label><label class="small" title="How many eat and drink each day. Leave it empty for everyone in the party; set it lower when a familiar, a summon or a construct needs nothing.">Mouths <input id="supHeads" type="number" inputmode="numeric" min="0" class="narrow" placeholder="${mouthsAuto()}" value="${esc((S.supplies || {}).heads ?? '')}"></label></div>
         <p class="small muted">Counted for one person: each new day uses ${S.roster.length} of each for your party of ${S.roster.length}. Leave a box empty to not track it.</p>
         <div class="grid2"><label>Day <select id="jDay">${ds.slice().reverse().map(d => `<option value="${d}"${d === jShown ? ' selected' : ''}>Day ${d}${(J.days[d] || {}).title ? ': ' + esc(J.days[d].title) : ''}${d === J.day ? ' (today)' : ''}</option>`).join('')}</select></label>
           <label>Title <input id="jTitle" value="${esc(info.title || '')}" placeholder="Give this day a title"></label></div></section>
@@ -1078,7 +1079,7 @@
     const s = pickFor.s;
     if (s && pickFor.kind === 'wild') {   // a spell's form (Polymorph, Shapechange): no Wild Shape use; Temporary HP = the form's HP
       const f = window.Build.wildShape(key, c); f.tempHp = String(Math.max(+c.tempHp || 0, MONSTERS[key].hp)); f.form.spell = s.spell;
-      S.roster.push({ char: f, riders: JSON.parse(JSON.stringify(HERO().riders)), formOf: S.active, conc: s.conc }); S.active = S.roster.length - 1;
+      S.roster.push({ char: f, riders: JSON.parse(JSON.stringify(HERO().riders)), formOf: hid(c), conc: s.conc }); S.active = S.roster.length - 1;
       log(`<b>${esc(c.name)}</b> takes the shape of a <b>${esc(MONSTERS[key].name)}</b> (${esc(s.spell)}, ${f.tempHp} Temporary HP).`);
     } else if (s) { for (let i = 0; i < (s.count || 1); i++) { const f = window.Build.sidekick(key, { any: true, cls: 'Companion', level: 1, by: c, slot: s.slot }); S.roster.push({ char: f, riders: [], conc: s.conc }); (f.sidekick.riders || []).forEach(r => S.roster[S.roster.length - 1].riders.push(Object.assign({ id: uid() }, JSON.parse(JSON.stringify(r))))); }
       log(`<b>${esc(MONSTERS[key].name)}</b>${s.count > 1 ? ` x${s.count}` : ''} joins the party (${esc(s.spell)}).`);
@@ -1086,14 +1087,15 @@
       const t = tracked(c, 'Wild Shape'); if (t && left(t) < 1) return toast('No Wild Shape uses left.');
       if (t) t.used = (+t.used || 0) + 1;
       const f = window.Build.wildShape(key, c); f.trackers = f.trackers.filter(x => !(+x.max > 0)).concat(JSON.parse(JSON.stringify((c.trackers || []).filter(x => +x.max > 0))));
-      S.roster.push({ char: f, riders: JSON.parse(JSON.stringify(HERO().riders)), formOf: S.active }); S.active = S.roster.length - 1;
+      S.roster.push({ char: f, riders: JSON.parse(JSON.stringify(HERO().riders)), formOf: hid(c) }); S.active = S.roster.length - 1;
       log(`<b>${esc(c.name)}</b> takes the shape of a <b>${esc(MONSTERS[key].name)}</b> (${f.tempHp} Temporary HP, AC ${f.ac}).`);
     } else { const f = window.Build.sidekick(key, { any: true, cls: 'Companion', level: 1 }); S.roster.push({ char: f, riders: [] }); S.active = S.roster.length - 1; (f.sidekick.riders || []).forEach(addRider); log(`<b>${esc(f.name)}</b> joins the party.`); }
     $('dlg').close(); S.tab = 'fight'; render();
   }
   // Leaving a Wild Shape form: HP, Temporary HP, uses spent and conditions go back to the druid.
   function leaveForm() {
-    const h = HERO(), d = S.roster[h.formOf]; if (!d) { S.roster.splice(S.active, 1); S.active = 0; return; }
+    const h = HERO(), d = S.roster.find(r => r.char.id === h.formOf) || S.roster[h.formOf]; if (!d)   // (a form taken before ids: its place in the list)
+      { S.roster.splice(S.active, 1); S.active = 0; return; }
     const f = h.char, D = d.char; D.hp = f.hp; D.tempHp = f.tempHp; D.conditions = f.conditions; D.condFx = f.condFx; D.deathSaves = f.deathSaves; D.spellSlots = f.spellSlots || D.spellSlots; D.concentrating = f.concentrating;
     (D.trackers || []).forEach(t => { const x = (f.trackers || []).find(y => y.name === t.name && +y.max > 0); if (x) t.used = x.used; });
     S.roster.splice(S.active, 1); S.active = S.roster.indexOf(d); log(`<b>${esc(D.name)}</b> leaves the Wild Shape form.`);
@@ -1208,16 +1210,18 @@
   }
 
   // The one campaign clock (the journal's day, plus an hour). hours: a number, or 'morning' for the next 8:00.
+  // Who eats and drinks each day: the number you set, else everyone in the party but a Wild Shape form (its druid is counted)
+  const mouthsAuto = () => S.roster.filter(h => h.formOf == null).length, mouths = () => { const v = (S.supplies || {}).heads; return v === '' || v == null ? mouthsAuto() : +v; };
   function pass(hours) {
     const J = S.journal, was = J.day, wasH = J.hour ?? 8;
     Object.assign(J, hours === 'morning' ? T.clockMorning(J) : T.clockAdd(J, hours));
     ageFx(((J.day - was) * 24 + (J.hour ?? 8) - wasH) * 600);
     for (let day = was + 1; day <= J.day; day++) {
       jShown = day; log(`📅 <b>Day ${day} begins.</b>`);
-      const sup = S.supplies || {}, r = T.eatDay(sup, S.roster.length), went = [r.short.food && `${r.short.food} without food (Half rations or Starving)`, r.short.water && `${r.short.water} without water (No water today)`].filter(Boolean);
+      const sup = S.supplies || {}, heads = mouths(), r = T.eatDay(sup, heads), went = [r.short.food && `${r.short.food} without food (Half rations or Starving)`, r.short.water && `${r.short.water} without water (No water today)`].filter(Boolean);
       if (r.food != null) sup.food = r.food; if (r.water != null) sup.water = r.water;
       if (went.length) log(`🍞 <b>Supplies ran short yesterday</b>: ${went.join(', ')}. Use the Hazards card on the Solo page for whoever went without.`);
-      else if ([r.food, r.water].some(n => n != null && n <= S.roster.length)) log(`🍞 Supplies are low: ${[r.food != null && `${r.food} food`, r.water != null && `${r.water} water`].filter(Boolean).join(', ')} left.`);
+      else if ([r.food, r.water].some(n => n != null && n <= heads)) log(`🍞 Supplies are low: ${[r.food != null && `${r.food} food`, r.water != null && `${r.water} water`].filter(Boolean).join(', ')} left.`);
     }
   }
   // Treasure from the Solo page goes to the hero on screen: gold, and the named items into the inventory.
@@ -1248,7 +1252,7 @@
     if (c.pactMagic) Object.values(c.spellSlots || {}).forEach(s => { s.used = 0; });
     if (kind === 'long') {
       c.hp = HS.maxHp(c, P(c)); c.tempHp = 0; c.deathSaves = { successes: 0, failures: 0 }; c.hdUsed = {};
-      if (+c.exhaustion > 0) c.exhaustion = +c.exhaustion - 1;
+      if (+c.exhaustion > exhHeld(c)) c.exhaustion = +c.exhaustion - 1;   // not a level held by thirst, hunger or no air
       (c.spells || []).forEach(x => { if (x.free) x.free.used = 0; });
       Object.values(c.spellSlots || {}).forEach(s => { s.used = 0; if (s.extra) { s.max -= s.extra; s.extra = 0; } });   // slots made with Font of Magic vanish
     }
@@ -1265,7 +1269,7 @@
     T.resetRiders(HERO().riders, kind);
     S.enemies.forEach(e => { if (kind === 'long') { e.uses = {}; e.legendUsed = 0; } else Object.keys(e.uses || {}).forEach(k => { const x = /^(\w+?)(\d+)$/.exec(k), a = x && (monOf(e) || {})[x[1]] && monOf(e)[x[1]][+x[2]]; if (a && (T.foeLimit(a) || {}).per === 'rest') e.uses[k] = 0; }); });
     const notes = HS.onRest(c, P(c), env(), kind);
-    log(`<b>${kind === 'long' ? 'Long' : 'Short'} rest.</b>${kind === 'short' ? ' Spend Hit Dice to heal.' : ' Hit Dice are back. Tap Dawn when dawn comes for items that recharge then.'}${noteHtml(notes)}`);
+    log(`<b>${kind === 'long' ? 'Long' : 'Short'} rest.</b>${kind === 'short' ? ' Spend Hit Dice to heal.' : ` Hit Dice are back. Tap Dawn when dawn comes for items that recharge then.${exhHeld(c) ? ` ${exhHeld(c)} Exhaustion stays until ${esc(c.name || 'the hero')} has eaten, drunk or breathed again.` : ''}`}${noteHtml(notes)}`);
     toast(`${kind === 'long' ? 'Long' : 'Short'} rest done.`);
   }
 
@@ -1306,11 +1310,12 @@
     return { total, notes };
   }
   // A condition lands on an enemy unless its stat block is immune to it.
-  function foeCondition(e, text) {
+  // src: what holds it (a spell, a grapple). Several sources can hold one condition; it goes when the last one ends (T.condAdd).
+  function foeCondition(e, text, src) {
     const m = monOf(e), out = [];
     T.CONDITIONS.filter(k => new RegExp(`\\b${k}\\b`, 'i').test(text || '')).forEach(k => {
       if (m && (m.conditionImmune || []).some(x => String(x).toLowerCase() === k)) out.push(`${e.name} is immune to ${k}`);
-      else { (e.conditions = e.conditions || {})[k] = true; out.push(`${e.name} is ${k}`); } });
+      else { T.condDrop(e, x => x.k === k && x.src === (src || '')); T.condAdd(e, { k, src }); out.push(`${e.name} is ${k}`); } });
     return out;
   }
   // Legendary Resistance: Auto spends it on a failed save when the spell would land a condition or take a quarter of its HP.
@@ -1436,8 +1441,12 @@
   function condEndOfTurn(ch) {
     return T.condTick(ch, (ab, dc, x) => auto() ? autoSave(ch, ab, dc, x.k) >= dc : null).map(n => `${esc(ch.name || 'Hero')}: ${esc(n)}`);
   }
+  // c.exhFrom = { dehydration: n, malnutrition: n, suffocation: n }: the levels a rest can't take off. One number shows; this is the detail under it.
+  const EXH_HELD = { dehydration: 'thirst', malnutrition: 'hunger', suffocation: 'no air' }, exhHeld = c => Object.values(c.exhFrom || {}).reduce((n, v) => n + v, 0);
   function addExh(c, d, why) {
-    const n = Math.max(0, Math.min(6, (+c.exhaustion || 0) + d)); if (n === (+c.exhaustion || 0)) return; c.exhaustion = n;
+    const was = +c.exhaustion || 0, n = Math.max(0, Math.min(6, was + d)); if (n === was) return; c.exhaustion = n;
+    if (d > 0 && EXH_HELD[why]) (c.exhFrom = c.exhFrom || {})[why] = (c.exhFrom[why] || 0) + n - was;
+    if (d < 0) { let over = Math.max(0, exhHeld(c) - n); Object.keys(c.exhFrom || {}).forEach(k => { const cut = Math.min(over, c.exhFrom[k]); c.exhFrom[k] -= cut; over -= cut; if (!c.exhFrom[k]) delete c.exhFrom[k]; }); }   // taken off by hand: the detail follows
     if (n === 6) { c.hp = 0; c.tempHp = 0; c.deathSaves = { successes: 0, failures: 3 }; endConcentration(c, 'death'); }
     log(`${esc(c.name || 'Hero')}: Exhaustion ${n}${why ? ` (${esc(why)})` : ''}${n === 6 ? ' — dies' : ''}.`);
   }
@@ -1752,6 +1761,7 @@
         log(`${esc(c.name || 'Hero')} is <b>${esc(x.k)}</b>${x.src ? ` (${esc(x.src)})` : ''}${x.rounds ? `, ${x.rounds} rounds` : ''}${x.dc ? `, ${ABN[x.abil]} save DC ${x.dc} ends it` : ''}.`); break; }
       case 'condEnd': { const g = T.condDrop(c, x => x.id == id)[0]; if (g) log(`${esc(c.name || 'Hero')}: <b>${esc(g.k)}</b>${g.src ? ` (${esc(g.src)})` : ''} ends.`); break; }
       case 'exh': addExh(c, +b.dataset.d); break;
+      case 'exhFree': { const k = b.dataset.k, v = (c.exhFrom || {})[k] || 0; delete c.exhFrom[k]; if (k === 'suffocation') { c.exhaustion = Math.max(0, (+c.exhaustion || 0) - v); log(`${esc(c.name || 'Hero')} breathes again: Exhaustion ${c.exhaustion}.`); } else log(`${esc(c.name || 'Hero')} has ${k === 'dehydration' ? 'drunk' : 'eaten'} their fill: a Long Rest can take that Exhaustion off now.`); break; }
       case 'auraOut': c.auraOut = !c.auraOut; break;
       case 'heroic': c.hook = c.hook || {}; c.hook.heroic = !c.hook.heroic; log(`${esc(c.name || 'Hero')} ${c.hook.heroic ? 'gains' : 'spends'} Heroic Inspiration.`); break;
       case 'poolHeal': {   // spend points (or dice) from a healing pool on yourself; for someone else, lower the number and use their Heal box
@@ -1975,10 +1985,11 @@
       case 'foeTurn': foeTurn(S.enemies.find(x => x.id == id)); break;
       case 'foeInit': if (!S.enemies.length) return; foeInit(surprise === 'enemies'); break;
       case 'foeRecharge': { const e = S.enemies.find(x => x.id == id); e.uses[b.dataset.k] = 0; log(`<b>${esc(e.name)}</b>: ${esc(b.dataset.n || 'it')} recharged.`); break; }
-      case 'foeCondT': { const e = S.enemies.find(x => x.id == id), k = b.dataset.c; e.conditions = e.conditions || {}; if (e.conditions[k]) delete e.conditions[k]; else e.conditions[k] = true; if (k === 'grappled') delete e.grab; break; }
+      case 'foeCondT': { const e = S.enemies.find(x => x.id == id), k = b.dataset.c; e.conditions = e.conditions || {}; if (e.conditions[k]) { T.condDrop(e, x => x.k === k); delete e.conditions[k]; } else T.condAdd(e, { k });   // by hand: on is one more source, off ends them all
+        if (k === 'grappled') delete e.grab; break; }
       case 'foeEscape': { const e = S.enemies.find(x => x.id == id), g = e.grab, bonus = monCheck(monOf(e), ['str', 'dex']); if (!g || !payTurn(e, 'action', 'escape the grapple')) return;
         if (!auto()) { toast(`<b>${esc(e.name)}</b> tries to escape: roll Athletics or Acrobatics, <b>d20 ${T.sign(bonus)}</b>, against DC ${g.dc}. If it succeeds, untick grappled on its card.`); break; }
-        const r = T.rollD20(bonus), ok = r.total >= g.dc; if (ok) { delete e.conditions.grappled; delete e.grab; }
+        const r = T.rollD20(bonus), ok = r.total >= g.dc; if (ok) { T.condDrop(e, x => x.k === 'grappled' && /grapple$/.test(x.src)); delete e.grab; }
         log(`<b>${esc(e.name)}</b> tries to escape ${esc(g.by)}'s grapple: ${r.total} <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(bonus)})</span> vs DC ${g.dc}, ${ok ? 'free' : 'still grappled'}.`); break; }
       case 'condEscape': { const x = (c.condFx || []).find(y => y.id == id), dc = x && +((/(?:escape|Athletics) DC (\d+)/i.exec(x.src) || [])[1]), ec = ecSnap(c), k = /Athletics/.test(x.src) || skillBonus(c, P(c), 'athletics') >= skillBonus(c, P(c), 'acrobatics') ? 'athletics' : 'acrobatics';
         if (!dc || !payTurn(c, 'action', 'escape')) return; skillCheck(k, dc, `Escape ${x.src.split(',')[0]}`); R.ec = ec; R.once = true;
@@ -2033,7 +2044,7 @@
         log(`${esc(ch.name || 'Hero')} is <b>${esc(k)}</b> (${esc(FA.a.name)})${FA.a.escapeDC ? `: escape DC ${FA.a.escapeDC}` : ''}.`); renderFoe(); break;
       }
       case 'lrUse': { const t = targetNow(); foeSpend(t, lrKey(t)); A.outcome = 'saved';
-        T.CONDITIONS.filter(k => new RegExp(`\\b${k}\\b`, 'i').test((A.def || {}).condition || '')).forEach(k => { if (t.conditions) delete t.conditions[k]; });   // the condition it just took doesn't land
+        T.CONDITIONS.filter(k => new RegExp(`\\b${k}\\b`, 'i').test((A.def || {}).condition || '')).forEach(() => T.condDrop(t, x => x.src === A.def.name));   // the condition it just took doesn't land
         A.rollText = (A.rollText || '') + ` Legendary Resistance: it succeeds instead (${lrLeft(t)} left).`; log(`<b>${esc(t.name)}</b> uses Legendary Resistance.`); return renderAttack(); }
       case 'clearLog': S.log = []; break;
       case 'notesToJournal': { const t = String(c.notes || '').trim(); if (!t) return; jAdd('story', t); c.notes = ''; toast(`Added to the journal, day ${S.journal.day}.`); break; }
@@ -2054,7 +2065,7 @@
     else if (t.id === 'resetSure') $('resetGo').disabled = !t.checked;
     else if (t.id === 'dtLife') C().lifestyle = t.value;
     else if (t.id === 'jQ') { jF.q = t.value; render(); }
-    else if (t.id === 'supFood' || t.id === 'supWater') { (S.supplies = S.supplies || {})[t.id === 'supFood' ? 'food' : 'water'] = t.value === '' ? '' : Math.max(0, parseInt(t.value, 10) || 0); render(); }
+    else if (t.id === 'supFood' || t.id === 'supWater' || t.id === 'supHeads') { (S.supplies = S.supplies || {})[{ supFood: 'food', supWater: 'water', supHeads: 'heads' }[t.id]] = t.value === '' ? '' : Math.max(0, parseInt(t.value, 10) || 0); render(); }
     else if (t.id === 'jTitle') { (S.journal.days[jShown] = S.journal.days[jShown] || {}).title = t.value.trim(); render(); }
     else if (t.id === 'gp') { (C().currency = C().currency || {}).gp = Math.max(0, +t.value || 0); render(); }
     else if (t.dataset && t.dataset.pctl) { const it = (C().inventory || []).find(x => x.id == t.dataset.id), x = it && packControls(C(), it)[+t.dataset.pctl]; if (x) { try { x.set(t.value); } catch (e) { E.content.note(x.pack.id, 'code', x.label, `its code failed at "${x.label}": ${e.message}`); } render(); } }
