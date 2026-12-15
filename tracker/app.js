@@ -548,6 +548,7 @@
         ${packControls(c, it).map((x, i) => `<label class="small">${esc(x.shown || x.label)}${Array.isArray(x.options) ? `<select data-pctl="${i}" data-id="${it.id}"><option value="">None</option>${x.options.map(o => `<option ${String(o) === String(x.value) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : `<input data-pctl="${i}" data-id="${it.id}" value="${esc(x.value == null ? '' : x.value)}">`}</label>`).join('')}</div>
       <div class="row gap" style="margin:0">${!c.sidekick && (shieldIt(it) || armorIt(it)) ? (on => `<button class="small ${on ? 'primary' : 'ghost'}" data-act="wear" data-id="${it.id}" aria-pressed="${on}">${shieldIt(it) ? (on ? 'Held' : 'Hold') : on ? 'Worn' : 'Wear'}</button>`)(wearing(c, it)) : ''}${magic ? `<button class="small ${off ? 'ghost' : 'primary'}" data-act="equip" data-id="${it.id}" aria-pressed="${!off}">${off ? 'Stowed' : 'Equipped'}</button>` : ''}
         ${d && d.attune ? `<button class="small ${it.attuned ? 'primary' : 'ghost'}" data-act="attune" data-id="${it.id}" aria-pressed="${!!it.attuned}">${it.attuned ? 'Attuned' : 'Attune'}</button>` : ''}
+        ${T.lightOf(it.name) ? `<button class="small" data-act="light" data-id="${it.id}" title="${esc(T.lightOf(it.name).text)}, for ${T.lightOf(it.name).hours} hour${T.lightOf(it.name).hours > 1 ? 's' : ''}">Light</button>` : ''}
         ${!d && T.sellFor(it.name) ? `<button class="small" data-act="itemSell" data-id="${it.id}" title="Equipment sells for half its cost">Sell 1: ${T.coins(T.sellFor(it.name))}</button>` : ''}
         <button class="small ghost" data-act="itemDel" data-id="${it.id}" aria-label="Remove ${esc(it.name)}">✕</button></div></div>`;
   }
@@ -781,6 +782,9 @@
       <section class="card"><div class="row"><h2>Enemies</h2>${S.enemies.length && !S.combat ? '<button class="ghost small" data-act="foeInit">Roll initiative</button>' : ''}</div>
         <div class="row gap"><input id="foeName" list="monsterList" placeholder="SRD monster or any name" aria-label="Enemy name"><input id="foeCount" type="number" min="1" max="12" value="1" aria-label="How many" class="narrow"><button data-act="foeAdd">Add</button></div>
         <p class="muted small">Custom enemy? Type a name, then set HP and AC: <input id="foeHP" type="number" placeholder="HP" class="narrow" aria-label="Custom HP"> <input id="foeAC" type="number" placeholder="AC" class="narrow" aria-label="Custom AC"></p>
+        <details><summary class="small muted">Break an object (a door, a chest, a rope)</summary><div class="row gap wrap small"><select id="objMat" aria-label="Material">${Object.entries(T.OBJECT_AC).map(([m, ac]) => `<option value="${esc(m)}" ${m === 'Wood, bone' ? 'selected' : ''}>${esc(m)} (AC ${ac})</option>`).join('')}</select>
+          <select id="objSize" aria-label="Size">${Object.keys(T.OBJECT_HP).map(z => `<option ${/^Medium/.test(z) ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select><label><input type="checkbox" id="objTough"> Resilient</label><button data-act="objAdd">Add object</button></div>
+          <p class="muted small">Its name is the one typed above. It takes no turn, and Poison and Psychic damage do nothing to it.</p></details>
       </section>
       ${S.enemies.filter(e => e !== foeTurn).map(e => enemyCard(e, !!S.combat)).join('')}
       ${S.enemies.some(e => e.hp <= 0 || e.out) ? '<button class="ghost wide" data-act="clearDown">Clear defeated, fled and surrendered</button>' : ''}
@@ -800,7 +804,7 @@
         <p class="muted">A save is rolled at the end of your turn; rounds count down then too.</p></details><div class="row gap wrap"><span>Exhaustion</span><button class="small ghost" data-act="exh" data-d="-1" aria-label="Exhaustion down">−</button><b aria-live="polite">${+c.exhaustion || 0}</b><button class="small ghost" data-act="exh" data-d="1" aria-label="Exhaustion up">+</button>
         <span class="muted small">${+c.exhaustion ? `−${exh(c)} to d20 Tests, −${5 * c.exhaustion} ft Speed${+c.exhaustion >= 6 ? ', dead' : ''}` : '6 is death'}</span>${Object.entries(c.exhFrom || {}).map(([k, v]) => `<span class="pill">${v} from ${EXH_HELD[k]}<button class="small" data-act="exhFree" data-k="${k}" title="${k === 'suffocation' ? 'Breathing again removes all of it' : 'A rest can take it off once the full amount is eaten or drunk'}">${k === 'suffocation' ? 'Breathing again' : k === 'dehydration' ? 'Drank their fill' : 'Ate their fill'}</button></span>`).join('')}
         <button class="chip ${(c.hook || {}).heroic ? 'on' : ''}" data-act="heroic" aria-pressed="${!!(c.hook || {}).heroic}" title="Reroll any die you just rolled; the new roll stands. The app asks when a d20 fails against a known DC or AC, and when a damage, healing or Hit Die comes up low. It is never spent without asking.">Heroic Inspiration</button></div></section>
-      <section class="card"><div class="row gap wrap"><button data-act="rest" data-kind="short">Short rest</button><button data-act="rest" data-kind="long">Long rest</button><button class="ghost" data-act="dawn" title="Items that recharge at dawn get their charges back">Dawn</button></div>
+      <section class="card"><div class="row gap wrap"><button data-act="rest" data-kind="short">Short rest</button><button data-act="rest" data-kind="long">Long rest${+C().lrHours ? ` (${C().lrHours} h left)` : ''}</button><button class="ghost" data-act="restCut" title="A Long Rest is stopped by Initiative, a spell that isn't a cantrip, damage, or an hour of walking or other exertion">Long rest interrupted</button><button class="ghost" data-act="dawn" title="Items that recharge at dawn get their charges back">Dawn</button></div>
         <div class="row gap wrap small" style="margin:0"><span>Hit Dice</span>${hdPool(c).map(x => `<button class="small" data-act="hitDie" data-die="${x.die}" ${x.left && +c.hp >= 1 && +c.hp < HS.maxHp(c, p) ? '' : 'disabled'}>Spend d${x.die} <span class="muted">${x.left}/${x.max}</span></button>`).join('')}</div></section>
       <section class="card"><h2>Story</h2><textarea id="notes" rows="5" placeholder="Write what happens. The rolls are kept below." aria-label="Story notes">${esc(c.notes)}</textarea>
         <div class="row end"><button class="small" data-act="notesToJournal" title="Moves this text into the journal, on day ${S.journal.day}, and empties the box">Add to journal</button></div>
@@ -1335,7 +1339,7 @@
       (c.spells || []).forEach(x => { if (x.free) x.free.used = 0; });
       Object.values(c.spellSlots || {}).forEach(s => { s.used = 0; if (s.extra) { s.max -= s.extra; s.extra = 0; } });   // slots made with Font of Magic vanish
     }
-    const mins = kind === 'long' ? 480 : 60;
+    const mins = kind === 'long' ? (+c.lrHours || 8) * 60 : 60; if (kind === 'long') delete c.lrHours;   // lrLeft: an interrupted Long Rest picked up again
     // The rest takes its time once for the party: a hero who rests right after another joins that rest, and the clock stays.
     // The same hero resting again is a new rest, so the same benefits never come twice at one hour.
     { const J = S.journal, at = () => `${kind}:${J.day}:${J.hour}`; if (!party && (J.restEnd !== at() || c.restAt === at())) pass(mins / 60); J.restEnd = c.restAt = at(); }
@@ -1453,7 +1457,7 @@
   // dis: the enemies are Surprised (Disadvantage on Initiative).
   function foeInit(dis) {
     const groups = {};
-    S.enemies.forEach(e => { const k = e.key || e.name; (groups[k] = groups[k] || []).push(e); });
+    S.enemies.filter(e => !e.object).forEach(e => { const k = e.key || e.name; (groups[k] = groups[k] || []).push(e); });
     const out = Object.values(groups).map(g => { const m = monOf(g[0]), b = m ? +m.initBonus || 0 : 0, r = T.rollD20(b, dis ? 'dis' : 'normal'); g.forEach(e => { e.init = r.total; }); return `${m ? m.name : g[0].name} ${r.total}`; });
     S.enemies.sort((x, y) => (+y.init || 0) - (+x.init || 0));
     const msg = `<b>Enemy initiative</b>${dis ? ' (Surprised: Disadvantage)' : ''}: ${esc(out.join(', '))}`; log(msg); toast(msg);
@@ -1838,6 +1842,12 @@
       case 'feat': return useFeature(b.dataset.n, id, b.dataset.o, +b.dataset.up || 0);
       case 'runGo': { const r = RUN, ask = { target: S.enemies.find(x => x.id == $('runTo').value), d20s: ($('runD20') || {}).value, dmgs: ($('runDmg') || {}).value }; $('dlg').close(); return useFeature(r.name, r.itemId, r.oi, 0, ask); }
       case 'charge': { const it = c.inventory.find(x => x.id == id), max = itemDef(it).charges, left = max - (+it.used || 0); it.used = +b.dataset.i < left ? max - +b.dataset.i : max - +b.dataset.i - 1; break; }
+      // A light source burns on the campaign clock: a torch or candle is used up, a lamp or lantern burns a flask of Oil (counted when the inventory has an Oil line).
+      case 'light': { const it = c.inventory.find(x => x.id == id), l = T.lightOf(it.name), oil = l.oil && c.inventory.find(x => /^oil\b/i.test(x.name));
+        if (oil && !(+oil.qty > 0)) return toast(`No Oil left for the ${esc(it.name)}.`);
+        const spent = l.oil ? oil : it; if (spent) { if (+spent.qty > 1) spent.qty = +spent.qty - 1; else if (l.oil) spent.qty = 0; else c.inventory = c.inventory.filter(x => x !== it); }
+        const nm = `${it.name} (lit)`; c.spellFx = (c.spellFx || []).filter(f => f.name !== nm).concat({ name: nm, mods: {}, text: l.text, turns: l.hours * 600, until: S.round + l.hours * 600 });
+        log(`🔥 <b>${esc(c.name || 'Hero')}</b> lights a ${esc(it.name)}: ${esc(l.text)}, for ${l.hours} hour${l.hours > 1 ? 's' : ''} on the clock.`); break; }
       case 'wear': wear(c, c.inventory.find(x => x.id == id)); break;
       case 'equip': { const it = c.inventory.find(x => x.id == id); it.equipped = it.equipped === false; if (!it.equipped) it.attuned = false; break; }
       case 'attune': {
@@ -1871,6 +1881,11 @@
       case 'use': { const t = c.trackers.find(x => x.id == id); const left = +t.max - (+t.used || 0); t.used = +b.dataset.i < left ? +t.max - +b.dataset.i : +t.max - +b.dataset.i - 1; break; }
       case 'slot': { const s = c.spellSlots[b.dataset.lv]; const left = s.max - s.used; s.used = +b.dataset.i < left ? s.max - +b.dataset.i : s.max - +b.dataset.i - 1; break; }
       case 'rest': rest(b.dataset.kind); break;
+      // A Long Rest that is stopped: after at least 1 hour it gives a Short Rest's benefits; picking it up again takes the hours left plus 1 for each interruption.
+      case 'restCut': { const need = +c.lrHours || 8, v = prompt(`How many hours had ${c.name || 'the hero'} rested before the interruption? (0 to ${need - 1})`); if (v == null) return;
+        const h = Math.max(0, Math.min(need - 1, parseInt(v, 10) || 0)); if (h) pass(h);
+        if (h >= 1 && +c.hp >= 1) rest('short', true);
+        c.lrHours = need - h + 1; log(`<b>Long Rest interrupted</b> after ${h} hour${h === 1 ? '' : 's'}${h >= 1 ? `: ${esc(c.name || 'the hero')} has a Short Rest's benefits` : ': no benefit'}. Resuming it now takes ${c.lrHours} more hours (1 more for the interruption).`); break; }
       case 'dawn': dawn(); break;
       case 'hitDie': spendHitDie(+b.dataset.die); break;
       case 'export': return exportSave();
@@ -2039,6 +2054,7 @@
         if (ins.length) { const parts = ins.map(x => ({ amount: Math.max(0, parseInt(x.value, 10) || 0), type: x.dataset.dtype })); return finishDamage(parts.reduce((n, x) => n + x.amount, 0), 'rolled by you', null, parts); }
         const n = parseInt($('dmgIn').value, 10); if (isNaN(n)) return $('dmgIn').focus(); return finishDamage(Math.max(0, n), 'rolled by you');
       }
+      case 'objAdd': { const e = T.makeObject($('foeName').value.trim(), $('objMat').value, $('objSize').value, $('objTough').checked, uid()); e.script = 'scripted'; S.enemies.push(e); log(`<b>${esc(e.name)}</b>: AC ${e.ac}, ${e.hp} HP. ${esc(e.notes)}`); break; }
       case 'foeAdd': {
         const name = $('foeName').value.trim(); if (!name) return $('foeName').focus();
         const key = Object.keys(MONSTERS).find(k => MONSTERS[k].name.toLowerCase() === name.toLowerCase());

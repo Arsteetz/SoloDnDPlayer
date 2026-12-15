@@ -643,10 +643,23 @@
     return { kind: a[1], item: mine.find(i => +i.qty > 0) || mine[0] };
   }
 
+  // ---------- breaking objects (SRD 5.2.1): Armor Class by material, Hit Points by size (fragile, resilient); immune to Poison and Psychic damage ----------
+  const OBJECT_AC = { 'Cloth, paper, rope': 11, 'Crystal, glass, ice': 13, 'Wood, bone': 15, Stone: 17, 'Iron, steel': 19, Mithral: 21, Adamantine: 23 };
+  const OBJECT_HP = { 'Tiny (bottle, lock)': ['1d4', '2d4'], 'Small (chest, lute)': ['1d6', '3d6'], 'Medium (barrel, chandelier)': ['1d8', '4d8'], 'Large (cart, dining table)': ['1d10', '5d10'] };
+  // An object on the enemies list: hp is the dice's average (rounded down), as the table gives it.
+  function makeObject(name, material, size, resilient, uid) {
+    const [n, d] = OBJECT_HP[size][resilient ? 1 : 0].split('d').map(Number), hp = Math.floor(n * (d + 1) / 2);
+    return { id: uid, name: name || `${material.split(',')[0]} object`, hp, maxHp: hp, ac: OBJECT_AC[material], custom: true, object: true, immune: ['poison', 'psychic'], notes: `${size.split(' ')[0]} object of ${material.toLowerCase()}, ${resilient ? 'resilient' : 'fragile'}. Immune to Poison and Psychic damage.` };
+  }
+  // ---------- light sources (SRD 5.2.1, Adventuring Gear): what an item sheds and for how many hours; oil: burns a flask of Oil ----------
+  const LIGHTS = [[/\btorch\b/i, 'Bright Light 20 ft, Dim Light 20 ft more', 1], [/\bcandle\b/i, 'Bright Light 5 ft, Dim Light 5 ft more', 1], [/\blamp\b/i, 'Bright Light 15 ft, Dim Light 30 ft more', 6, true],
+    [/lantern.*bullseye|bullseye.*lantern/i, 'Bright Light in a 60 ft Cone, Dim Light 60 ft more', 6, true], [/\blantern\b/i, 'Bright Light 30 ft, Dim Light 30 ft more', 6, true]];
+  const lightOf = name => { const l = LIGHTS.find(x => x[0].test(String(name || ''))); return l ? { text: l[1], hours: l[2], oil: !!l[3] } : null; };
+
   root.Tracker = { rerollWorst, worstDie, lootDice, lootItem, tableFromText, tableSearch, LIFESTYLES, SCROLLS, scrollName, craft, PRICES, priceOf, coins, buy, sellFor, journalFilter, eatDay, LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
     foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, checksIn, leaning, diceRoll, reroll, condAdd, condDrop, condTick, DEFEAT, balanceWarnings, roundDamage, TRAPS, trapAt, trapsFor,
-    freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs, ammoFor, ARMOR, armorOf, armorItem, isShield, wornArmor, dress };
+    freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs, OBJECT_AC, OBJECT_HP, makeObject, lightOf, ammoFor, ARMOR, armorOf, armorItem, isShield, wornArmor, dress };
 })(typeof window !== 'undefined' ? window : globalThis);
