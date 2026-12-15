@@ -311,3 +311,12 @@ console.log('hit dice ok');
   T.dress(c, 3, '', false); assert.deepEqual([c.ac, c.armor, c.armorName, T.wornArmor(c)], ['13', 'none', '', null]);
   assert.equal(T.wornArmor({ armor: 'medium', inventory: [{ name: 'Leather Armor' }, { name: 'Scale Mail' }] }).name, 'Scale Mail', 'a sheet from before: the best armor carried');
 }
+
+// Ammunition: what a weapon shoots, found in the inventory by name; a case or quiver is not ammunition.
+{
+  const inv = [{ name: 'Quiver', qty: 1 }, { name: 'Case, Crossbow Bolt', qty: 1 }, { name: 'Arrows', qty: 0 }, { name: 'Arrows +1', qty: 3 }, { name: 'Bolts', qty: 20 }, { name: 'Bullets, Sling', qty: 5 }, { name: 'Bullets, Firearm', qty: 2 }];
+  const f = w => { const a = T.ammoFor(w, inv); return a && [a.kind, a.item && a.item.name]; };
+  assert.deepEqual([f('Longbow'), f('Light Crossbow'), f('Sling'), f('Pistol'), f('Longsword'), f('Blowgun')],
+    [['Arrows', 'Arrows +1'], ['Bolts', 'Bolts'], ['Sling Bullets', 'Bullets, Sling'], ['Firearm Bullets', 'Bullets, Firearm'], null, ['Needles', undefined]]);
+  assert.equal(T.ammoFor('Shortbow', [{ name: 'Arrows', qty: 0 }]).item.qty, 0, 'an empty line is still the line: out of arrows');
+}

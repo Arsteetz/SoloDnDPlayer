@@ -625,10 +625,19 @@
     return a;
   }
 
+  // Ammunition (SRD 5.2.1, weapon properties): what a weapon with the property shoots, as a test of an inventory item's name.
+  const AMMO = [[/crossbow/i, 'Bolts', /\bbolts?\b/i], [/bow\b/i, 'Arrows', /\barrows?\b/i], [/\bsling\b/i, 'Sling Bullets', /\bsling\b.*\bbullets?\b|\bbullets?\b.*\bsling\b/i], [/blowgun/i, 'Needles', /\bneedles?\b/i], [/musket|pistol/i, 'Firearm Bullets', /\bbullets?\b(?!.*\bsling\b)/i]];
+  // The ammunition a weapon uses from an inventory: { kind, item (the line that has some left, else an empty one, else undefined: not counted) }.
+  function ammoFor(weaponName, inventory) {
+    const a = AMMO.find(x => x[0].test(String(weaponName || ''))); if (!a) return null;
+    const mine = (inventory || []).filter(i => a[2].test(i.name || '') && !/^(case|quiver)\b/i.test(i.name || ''));
+    return { kind: a[1], item: mine.find(i => +i.qty > 0) || mine[0] };
+  }
+
   root.Tracker = { rerollWorst, worstDie, lootDice, lootItem, tableFromText, tableSearch, LIFESTYLES, SCROLLS, scrollName, craft, PRICES, priceOf, coins, buy, sellFor, journalFilter, eatDay, LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
     foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, checksIn, leaning, diceRoll, reroll, condAdd, condDrop, condTick, DEFEAT, balanceWarnings, roundDamage, TRAPS, trapAt, trapsFor,
-    freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs, ARMOR, armorOf, isShield, wornArmor, dress };
+    freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs, ammoFor, ARMOR, armorOf, isShield, wornArmor, dress };
 })(typeof window !== 'undefined' ? window : globalThis);
