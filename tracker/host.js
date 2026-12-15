@@ -16,6 +16,14 @@
   // A creature's save: a monster's stat block bonus, or a sheet's (env.saveOf).
   const monSave = (m, a) => (m && (m.saves || {})[a] != null ? +m.saves[a] : T.mod(m && m.abilities ? m.abilities[a] : 10));
 
+  // What worn armor does to d20 Tests (SRD 5.2.1, Armor), as effects for E.rules.d20Modifiers: noisy armor gives Disadvantage on
+  // Stealth; armor worn without training, on every test that uses Strength or Dexterity (p.armorUntrained: no spells either).
+  function armorFx(c, p) {
+    const a = T.wornArmor(c), out = [];
+    if (a && a.noisy) out.push({ mods: { name: a.name, disSkills: ['stealth'] } });
+    if (p && p.armorUntrained) out.push({ mods: { name: `${p.armorUntrained} armor without training`, disAbil: ['str', 'dex'] } });
+    return out;
+  }
   // Max HP with what items and effects add (Amulet of Health's CON, Aid, p.hpItems): the sheet's Max HP holds the rest.
   const maxHp = (c, p) => Math.max(1, (+c.maxHp || 0) + ((p && p.hpItems) || 0));
   const heal = (c, p, n) => { c.hp = Math.min(maxHp(c, p), (+c.hp || 0) + Math.max(0, Math.floor(+n || 0))); };
@@ -109,7 +117,7 @@
   // Returns { total, ok, auto (why it fails with no roll), bonus, mode, text, note }; o.dry: no roll, just bonus and mode.
   function save(c, p, env, ab, dc, o = {}) {
     const why = [...new Set(['save_' + ab].concat([].concat(o.vs || []).map(k => 'save_vs_' + k)).flatMap(k => p.advFor(k)))];
-    const cm = E.rules.d20Modifiers('save', { name: c.name, conditions: c.conditions || {}, effects: c.effects || [], exhaustion: +c.exhaustion || 0 }, { ability: ab, against: o.against, reasons: why });
+    const cm = E.rules.d20Modifiers('save', { name: c.name, conditions: c.conditions || {}, effects: (c.effects || []).concat(armorFx(c, p)), exhaustion: +c.exhaustion || 0 }, { ability: ab, against: o.against, reasons: why });
     const bonus = (env.saveOf ? env.saveOf(c, ab) : p.saveBonus(ab)) - cm.penalty + (+o.plus || 0), mode = cm.mode;   // o.plus: cover on a DEX save
     if (cm.autoFail) return { total: -Infinity, ok: false, auto: cm.autoFail, bonus, mode, text: cm.autoFail, note: '' };
     if (o.dry) return { bonus, mode };
@@ -135,7 +143,7 @@
   }
   const run = (fn, c, p, env, ...a) => { const h = host(c, p, env), out = fn(h, ...a) || []; return h.notes.concat(out); };
   const told = (ev, c, x) => { const out = []; if (E.content) E.content.emit(ev, Object.assign({ hero: c, say: t => out.push(String(t)) }, x)); return out; };   // packs' own code (on.turnStart, on.rest)
-  root.TrackerHost = { host, targetOf, onHit, onD20, save, fxDice, takeDamage, RIDER_HOOKS, maxHp, heal, useExtras,
+  root.TrackerHost = { host, targetOf, armorFx, onHit, onD20, save, fxDice, takeDamage, RIDER_HOOKS, maxHp, heal, useExtras,
     onMiss: (c, p, env, o) => { const h = host(c, p, env); return Object.assign(F.rules.onMiss(h, { target: targetOf(o.target, env.monsters), wp: o.wp }) || [], { notes: h.notes }); },
     attackMods: (c, p, env, o) => F.rules.attackMods(host(c, p, env), { wp: o.wp, target: targetOf(o.target, env.monsters), spell: !!o.spell }),
     onInitiative: (c, p, env) => run(F.rules.onInitiative, c, p, env),

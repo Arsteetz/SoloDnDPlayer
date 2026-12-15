@@ -300,3 +300,14 @@ console.log('hit dice ok');
   assert.deepEqual([x.was, x.now, x.d, x.total, x.text], [1, 6, 6, 14, '2d6[6,5] +3']);
   assert.deepEqual(T.worstDie({ total: 12, text: '1d8[7] +1d4[1]' }), { v: 1, d: 4 }); assert.equal(T.rerollWorst({ total: 3, text: '+3' }), null);
 }
+
+// Armor (SRD 5.2.1): the armor an item is, and what putting it on does to the sheet's AC box.
+{
+  assert.deepEqual(['Chain Mail +1', 'Half Plate Armor', 'Mithral Plate Armor', 'Breastplate', 'Studded Leather Armor', 'Hideous Mask', 'Shield'].map(n => (T.armorOf(n) || {}).name),
+    ['Chain Mail', 'Half Plate Armor', 'Plate Armor', 'Breastplate', 'Studded Leather Armor', undefined, undefined]);
+  assert.deepEqual([T.ARMOR['Plate Armor'].str, T.ARMOR['Plate Armor'].kind, T.ARMOR['Plate Armor'].don, T.ARMOR['Leather Armor'].noisy, T.ARMOR['Padded Armor'].noisy], [15, 'heavy', 10, undefined, true]);
+  const c = { inventory: [{ name: 'Scale Mail' }] };
+  T.dress(c, 3, 'Scale Mail', true); assert.deepEqual([c.ac, c.armor, c.armorName, c.shield], ['18', 'medium', 'Scale Mail', true], 'Medium armor: DEX up to 2, Shield +2');
+  T.dress(c, 3, '', false); assert.deepEqual([c.ac, c.armor, c.armorName, T.wornArmor(c)], ['13', 'none', '', null]);
+  assert.equal(T.wornArmor({ armor: 'medium', inventory: [{ name: 'Leather Armor' }, { name: 'Scale Mail' }] }).name, 'Scale Mail', 'a sheet from before: the best armor carried');
+}

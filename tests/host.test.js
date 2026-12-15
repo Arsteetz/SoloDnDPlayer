@@ -261,3 +261,20 @@ console.log('exhaustion and heroic inspiration tests passed');
     assert.deepEqual(Object.keys(sv('dex', { dry: true })), ['bonus', 'mode'], 'dry: nothing rolled');
   } finally { Math.random = rnd; }
 }
+
+// Worn armor: noisy armor gives Disadvantage on Stealth; armor without training, on every STR or DEX d20 Test (and the engine says no spells).
+{
+  const R = globalThis.SRDEngine.rules, T = globalThis.Tracker, mode = (c, kind, o) => R.d20Modifiers(kind, { conditions: {}, effects: H.armorFx(c, F.derive(c)) }, o).mode;
+  const f = make({ species: 'Human', cls: 'Fighter', level: 1 }); T.dress(f, 0, 'Chain Mail', false);
+  assert.equal(mode(f, 'check', { ability: 'dex', skill: 'stealth' }), 'dis', 'Chain Mail: Disadvantage on Stealth');
+  assert.deepEqual([mode(f, 'check', { ability: 'dex', skill: 'acrobatics' }), mode(f, 'attack', { ability: 'str' }), mode(f, 'initiative', {})], ['normal', 'normal', 'normal'], 'trained: nothing else');
+  const w = make({ species: 'Human', cls: 'Wizard', level: 1 }); T.dress(w, 0, 'Chain Mail', false);
+  assert.equal(F.derive(w).armorUntrained, 'heavy');
+  assert.deepEqual([mode(w, 'attack', { ability: 'dex' }), mode(w, 'check', { ability: 'str' }), mode(w, 'save', { ability: 'dex' }), mode(w, 'initiative', {}), mode(w, 'save', { ability: 'wis' }), mode(w, 'attack', { ability: 'int' })],
+    ['dis', 'dis', 'dis', 'dis', 'normal', 'normal']);
+  assert.equal(H.save(w, F.derive(w), {}, 'dex', 10, { dry: true }).mode, 'dis', 'a save the app rolls counts the armor too');
+  // Level up keeps what the hero has on, not the best armor in the pack
+  const b = { species: 'Human', cls: 'Fighter', level: 1, bg: 'Soldier', base: B.suggestScores('Fighter'), kit: 0, name: 'T' }, h = B.derive(b);
+  assert.equal(h.armorName, 'Chain Mail'); T.dress(h, 0, '', false);
+  const up = B.derive(Object.assign({}, b, { level: 2 }), h); assert.deepEqual([up.armorName, up.armor, up.shield], ['', 'none', false]);
+}

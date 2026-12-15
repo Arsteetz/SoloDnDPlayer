@@ -102,6 +102,8 @@
       if (m.dis && m.dis.includes(kind)) dis.push(m.name || 'effect');
       if (kind === 'save' && m.advSaves && m.advSaves.includes(opts.ability) && !dodgeLost(m, actor)) adv.push(m.name || 'effect');
       if (kind === 'save' && m.disSaves && m.disSaves.includes(opts.ability)) dis.push(m.name || 'effect');
+      // by ability: armor worn without training (Disadvantage on every d20 Test that uses Strength or Dexterity; Initiative is a Dexterity check)
+      if (m.disAbil && kind !== 'death' && m.disAbil.includes(kind === 'initiative' ? 'dex' : opts.ability)) dis.push(m.name || 'effect');
       // skill-specific: heavy armor (Stealth), etc.
       const sk = kind === 'check' && opts.skill ? normSkill(opts.skill) : null;
       if (sk && m.advSkills && m.advSkills.map(normSkill).includes(sk)) adv.push(m.name || 'effect');

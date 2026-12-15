@@ -89,7 +89,7 @@
   const advSeg = cur => `<div class="seg" role="group" aria-label="Advantage">${['dis', 'normal', 'adv'].map(v => `<button data-act="adv" data-v="${v}" aria-pressed="${cur === v}">${{ dis: 'Disadvantage', normal: 'Normal', adv: 'Advantage' }[v]}</button>`).join('')}</div>`;
   const extraIn = v => `<label>Extra modifier <input id="rollExtra" placeholder="+2, -1, 1d4" value="${esc(v || '')}"></label>`;
   const extraFx = v => (v = String(v || '').replace(/\s/g, '')) ? [{ dice: v, src: 'extra' }] : [];
-  const heroLooks = c => Object.assign(looks(c, P(c).senses), { exhaustion: +c.exhaustion || 0 });
+  const heroLooks = c => { const p = P(c), x = looks(c, p.senses); return Object.assign(x, { exhaustion: +c.exhaustion || 0, effects: x.effects.concat(HS.armorFx(c, p)) }); };   // worn armor counts in every d20 Test
   function d20Test(label, bonus, why = [], kind, o = {}) {
     const cond = E.rules.d20Modifiers(kind || 'check', heroLooks(C()), o), a = why.length || cond.adv.length;
     R = { label, bonus, why, kind, o, cond, adv: a && !cond.dis.length ? 'adv' : cond.dis.length && !a ? 'dis' : 'normal', dc: '', extra: '', res: null };
@@ -222,7 +222,10 @@
   // (c.fxOn) and magic items that are equipped (and attuned) counted in.
   function P(c = C()) {
     if (c.build && !c.choices) Object.assign(c, window.Build.derive(c.build, c));   // heroes built before the engine applied effects
-    return F.derive(c);
+    if (c.armorName == null && c.inventory) c.armorName = (i => (i ? i.name : ''))((w => w && c.inventory.find(i => T.armorOf(i.name) === w))(T.wornArmor(c)));   // sheets from before armor was an item you wear
+    const p = F.derive(c), a = T.wornArmor(c);
+    if (a && a.str && p.scores.str < a.str && !c.sidekick) p.speed = Math.max(0, p.speed - 10);   // armor heavier than your Strength carries: 10 ft slower
+    return p;
   }
   // Party auras (Aura of Protection, Aura of Courage): another party member who is up counts as close enough (the app has no map),
   // c.auraOut: you said this hero is too far from the others for their auras (10 ft; 30 ft from Paladin level 18). any: ignore that, to offer the switch.
@@ -500,6 +503,25 @@
     all.forEach(x => { const twin = all.find(y => y.label === x.label && y.pack.id !== x.pack.id); if (twin) { x.shown = `${x.label} (${x.pack.name})`; if (x.pack.id < twin.pack.id) E.content.note(x.pack.id, 'clash', x.label, `"${x.pack.name}" and "${twin.pack.name}" both add "${x.label}" to items; both are shown, each with its pack's name`); } });
     return all;
   }
+  // What the hero has on, and what the armor itself costs them (SRD 5.2.1, Armor): the Character page says it, the rolls apply it.
+  function armorLine(c, p) {
+    const a = T.wornArmor(c), bad = [a && a.noisy && 'Disadvantage on Stealth', a && a.str && p.scores.str < a.str && `needs Strength ${a.str}: Speed −10 ft`,
+      p.armorUntrained && 'no training in it: Disadvantage on Strength and Dexterity d20 Tests, and no spellcasting', c.shield && p.training && !p.training.shield && 'no Shield training: no AC from the Shield'].filter(Boolean);
+    return `<b>Wearing:</b> ${a ? esc(c.armorName) : 'no armor'}${c.shield ? ' and a Shield' : ''} · AC ${p.ac}${bad.length ? ` · ${bad.join('; ')}` : ''}`;
+  }
+  const wearing = (c, it) => (T.isShield(it.name) ? !!c.shield : c.armorName === it.name);
+  // Armor or a Shield that left the inventory (sold, removed) comes off.
+  function undress(c) {
+    const has = f => (c.inventory || []).some(i => f(i.name)), a = !!c.armorName && !has(n => n === c.armorName), sh = !!c.shield && !has(T.isShield);
+    if (a || sh) T.dress(c, P(c).mods.dex, a ? '' : c.armorName, c.shield && !sh);
+  }
+  // Wear or take off armor, hold or put down a Shield: the AC follows, and the log says how long it takes.
+  function wear(c, it) {
+    const p = P(c), sh = T.isShield(it.name), cur = T.wornArmor(c), on = !wearing(c, it);
+    if (sh && !payTurn(c, 'action', `${on ? 'don' : 'doff'} a Shield`)) return;
+    const a = T.dress(c, p.mods.dex, sh ? c.armorName : on ? it.name : '', sh ? on : !!c.shield), was = on ? a : cur;
+    log(`<b>${esc(c.name || 'Hero')}</b> ${sh ? `${on ? 'takes up' : 'puts down'} a Shield (the Utilize action)` : `${on ? 'puts on' : 'takes off'} ${esc(it.name)} (${on ? was.don : was.doff} minute${(on ? was.don : was.doff) > 1 ? 's' : ''})`}: AC ${P(c).ac}.${!sh && S.combat ? ' That is longer than a fight lasts: yours to rule.' : ''}`);
+  }
   function itemRow(c, it) {
     const d = itemDef(it), magic = (d && !(d.use || {}).consumable) || /\+[1-3]\b/.test(it.name), off = it.equipped === false;
     return `<div class="res wrap"><div><b>${esc(it.name)}</b>${+it.qty > 1 ? ` × ${esc(it.qty)}` : ''}${d ? ` <small class="muted">${esc(d.rarity || '')}${d.attune ? ' · needs attunement' : ''}</small>` : ''}
@@ -507,7 +529,7 @@
         ${d && Array.isArray(d.choices) ? `<label class="small">Which one<select data-ichoice="${it.id}"><option value="">Pick…</option>${d.choices.map(o => `<option ${o.name === it.choice ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label>` : ''}
         ${d && d.type === 'weapon' ? `<div class="row gap" style="margin:4px 0 0"><input id="base-${it.id}" list="weaponList" value="${esc((d.weapon || {}).base || '')}" placeholder="Which weapon? e.g. Longsword" aria-label="Base weapon for ${esc(it.name)}"><button class="small" data-act="itemAttack" data-id="${it.id}">Add attack</button></div>` : ''}
         ${packControls(c, it).map((x, i) => `<label class="small">${esc(x.shown || x.label)}${Array.isArray(x.options) ? `<select data-pctl="${i}" data-id="${it.id}"><option value="">None</option>${x.options.map(o => `<option ${String(o) === String(x.value) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : `<input data-pctl="${i}" data-id="${it.id}" value="${esc(x.value == null ? '' : x.value)}">`}</label>`).join('')}</div>
-      <div class="row gap" style="margin:0">${magic ? `<button class="small ${off ? 'ghost' : 'primary'}" data-act="equip" data-id="${it.id}" aria-pressed="${!off}">${off ? 'Stowed' : 'Equipped'}</button>` : ''}
+      <div class="row gap" style="margin:0">${!c.sidekick && (T.isShield(it.name) || T.armorOf(it.name)) ? (on => `<button class="small ${on ? 'primary' : 'ghost'}" data-act="wear" data-id="${it.id}" aria-pressed="${on}">${T.isShield(it.name) ? (on ? 'Held' : 'Hold') : on ? 'Worn' : 'Wear'}</button>`)(wearing(c, it)) : ''}${magic ? `<button class="small ${off ? 'ghost' : 'primary'}" data-act="equip" data-id="${it.id}" aria-pressed="${!off}">${off ? 'Stowed' : 'Equipped'}</button>` : ''}
         ${d && d.attune ? `<button class="small ${it.attuned ? 'primary' : 'ghost'}" data-act="attune" data-id="${it.id}" aria-pressed="${!!it.attuned}">${it.attuned ? 'Attuned' : 'Attune'}</button>` : ''}
         ${!d && T.sellFor(it.name) ? `<button class="small" data-act="itemSell" data-id="${it.id}" title="Equipment sells for half its cost">Sell 1: ${T.coins(T.sellFor(it.name))}</button>` : ''}
         <button class="small ghost" data-act="itemDel" data-id="${it.id}" aria-label="Remove ${esc(it.name)}">✕</button></div></div>`;
@@ -535,6 +557,7 @@
       </div></section>
       <section class="card"><div class="row"><h2>Inventory and magic items</h2><span class="muted small">${+((c.currency || {}).gp) || 0} GP</span></div>
         <p class="muted small">Equip a magic item (and attune to it if it asks) and what it does is applied for you: AC, saves, attacks. Items with a use or charges get a button on the Play page. Attuned: ${p.attuned}/${p.attuneMax}.</p>
+        ${c.sidekick ? '' : `<p class="small">${armorLine(c, p)}</p>`}
         ${(c.inventory || []).map(it => itemRow(c, it)).join('')}
         <div class="row gap"><input id="itemName" list="itemList" placeholder="Item, or pick a magic item" aria-label="Item name"><input id="itemQty" type="number" min="1" value="1" class="narrow" aria-label="Quantity"><button data-act="itemAdd">Add</button></div>
         <datalist id="itemList">${Object.values(E.ITEMS || {}).map(d => `<option value="${esc(d.name)}">`).join('')}</datalist>
@@ -812,6 +835,7 @@
   }
   function openCast(sp) {
     const c = C(), def = spellDef(sp), lvl = def ? def.level : +sp.level || 0, snap = ecSnap(c);
+    const noCast = P(c).armorUntrained; if (noCast) return toast(`<b>${esc(c.name || 'Hero')}</b> can't cast spells in ${noCast} armor without training in it. Take it off on the Character page.`);
     if (!payTurn(c, castKind(def), `cast ${sp.name}`)) return;
     const slots = lvl ? Object.entries(c.spellSlots || {}).filter(([n, s]) => +n >= lvl && s.max - s.used > 0).map(([n]) => +n) : [];
     const why = adv(P(c), 'attack_spell');
@@ -832,7 +856,7 @@
   const rangedNow = () => (A.sp ? !!(A.def && A.def.attack && A.def.attack !== 'melee') : T.weaponKind(A.w) === 'ranged');
   // The hero's attack on the target now: its features' Advantage (A.why) with the conditions; a hit within 5 ft of a Paralyzed foe is a crit.
   function heroCond() {
-    const c = C(), t = targetNow(), m = A.cond = condMods(heroLooks(c), t ? looks(t, (monOf(t) || {}).senses) : null, rangedNow(), Object.assign({ cover: A.cover, longRange: A.longRange, hostileNearby: A.near, within5: A.w5 }, SIGHT[A.sight])), adv = A.why.length || m.adv.length;
+    const c = C(), t = targetNow(), m = A.cond = condMods(heroLooks(c), t ? looks(t, (monOf(t) || {}).senses) : null, rangedNow(), Object.assign({ cover: A.cover, longRange: A.longRange, hostileNearby: A.near, within5: A.w5, ability: A.w ? (wpOf(c, P(c), A.w) || A.w).ability : abOf(c, P(c), A.sp) }, SIGHT[A.sight])), adv = A.why.length || m.adv.length;
     A.adv = adv && !m.dis.length ? 'adv' : m.dis.length && !adv ? 'dis' : 'normal';
   }
   // A granted spell's free casts left (row.free {res, used, cost, share}): the feature's or feat's uses it spends (cost each), else once per
@@ -1432,12 +1456,13 @@
     S.combat = { cur: '', start: S.round, fresh: true, surprise };
     const lines = [], sp = surprise === 'party'; surprise = '';
     S.roster.forEach(({ char: x }) => {
-      x.econ = T.freshTurn(); x.init = null; const p = P(x), why = adv(p, 'initiative'), notes = HS.onInitiative(x, p, env());
-      const mode = why.length && !sp ? 'adv' : sp && !why.length ? 'dis' : 'normal';
+      x.econ = T.freshTurn(); x.init = null; const p = P(x), cm = E.rules.d20Modifiers('initiative', heroLooks(x)), why = adv(p, 'initiative').concat(cm.adv), notes = HS.onInitiative(x, p, env());
+      const down = sp || cm.dis.length, mode = why.length && !down ? 'adv' : down && !why.length ? 'dis' : 'normal', bonus = p.initBonus - cm.penalty;
+      if (cm.dis.length) notes.unshift(`Disadvantage: ${cm.dis.join(', ')}`); if (cm.penalty) notes.unshift(`-${cm.penalty} from Exhaustion`);
       if (sp) notes.unshift(why.length ? `Surprised, but Advantage (${why.join(', ')}) cancels the Disadvantage` : 'Surprised: Disadvantage on Initiative');
-      if (auto()) { const r0 = T.rollD20(p.initBonus, mode), r = HS.onD20(x, p, env(), 'initiative', r0, {}); x.init = r.total;
-        lines.push(`${esc(x.name || 'Hero')} <b>${r.total}</b> <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(p.initBonus)})</span>${noteHtml([r.note].concat(notes))}`); }
-      else lines.push(`${esc(x.name || 'Hero')}: roll <b>${mode === 'normal' ? 'd20' : `2d20, keep ${mode === 'adv' ? 'higher' : 'lower'},`} ${T.sign(p.initBonus)}</b> and type it in the turn order${noteHtml(notes)}`);
+      if (auto()) { const r0 = T.rollD20(bonus, mode), r = HS.onD20(x, p, env(), 'initiative', r0, {}); x.init = r.total;
+        lines.push(`${esc(x.name || 'Hero')} <b>${r.total}</b> <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(bonus)})</span>${noteHtml([r.note].concat(notes))}`); }
+      else lines.push(`${esc(x.name || 'Hero')}: roll <b>${mode === 'normal' ? 'd20' : `2d20, keep ${mode === 'adv' ? 'higher' : 'lower'},`} ${T.sign(bonus)}</b> and type it in the turn order${noteHtml(notes)}`);
     });
     S.enemies.forEach(e => { e.econ = T.freshTurn(); e.init = null; });
     log(`<b>Combat starts.</b>${S.combat.surprise ? ` ${S.combat.surprise === 'party' ? 'The party is' : 'The enemies are'} Surprised (Disadvantage on Initiative).` : ''} Initiative:<br>${lines.join('<br>')}`);
@@ -1758,6 +1783,7 @@
       case 'feat': return useFeature(b.dataset.n, id, b.dataset.o, +b.dataset.up || 0);
       case 'runGo': { const r = RUN, ask = { target: S.enemies.find(x => x.id == $('runTo').value), d20s: ($('runD20') || {}).value, dmgs: ($('runDmg') || {}).value }; $('dlg').close(); return useFeature(r.name, r.itemId, r.oi, 0, ask); }
       case 'charge': { const it = c.inventory.find(x => x.id == id), max = itemDef(it).charges, left = max - (+it.used || 0); it.used = +b.dataset.i < left ? max - +b.dataset.i : max - +b.dataset.i - 1; break; }
+      case 'wear': wear(c, c.inventory.find(x => x.id == id)); break;
       case 'equip': { const it = c.inventory.find(x => x.id == id); it.equipped = it.equipped === false; if (!it.equipped) it.attuned = false; break; }
       case 'attune': {
         const it = c.inventory.find(x => x.id == id), p = P(c);
@@ -1820,7 +1846,7 @@
         const row = F.WEAPONS[base] && !(c.weapons || []).some(w => w.name === d.name) ? itemAttack(c, d, base) : '';
         if (d.attune || row) toast(`${row ? `<b>${esc(row)}</b> is now an attack on the Play page. ` : ''}${d.attune ? `<b>${esc(n)}</b> needs attunement: tap Attune to switch it on.` : ''}`); break;
       }
-      case 'itemDel': c.inventory = c.inventory.filter(it => it.id != id); break;
+      case 'itemDel': c.inventory = c.inventory.filter(it => it.id != id); undress(c); break;
       case 'shopBuy': {
         const p = T.priceOf($('shopName').value), n = Math.max(1, +$('shopQty').value || 1), cur = c.currency = c.currency || {}; if (!p) { toast('Pick an item from the shop list.'); return $('shopName').focus(); }
         const r = T.buy(+cur.gp || 0, p.name, n); if (!r.ok) return toast(`${n > 1 ? n + ' × ' : ''}${esc(p.name)} costs ${T.coins(r.cost)}. ${esc(c.name || 'This hero')} has ${T.coins(+cur.gp || 0)}.`);
@@ -1838,7 +1864,7 @@
       }
       case 'itemSell': {
         const it = c.inventory.find(it => it.id == id), gp = T.sellFor(it.name); (c.currency = c.currency || {}).gp = Math.round(((+c.currency.gp || 0) + gp) * 100) / 100;
-        if (+it.qty > 1) it.qty = +it.qty - 1; else c.inventory = c.inventory.filter(x => x !== it);
+        if (+it.qty > 1) it.qty = +it.qty - 1; else { c.inventory = c.inventory.filter(x => x !== it); undress(c); }
         log(`🛒 <b>${esc(c.name || 'Hero')}</b> sells ${esc(it.name)} for ${T.coins(gp)}. Now ${T.coins(c.currency.gp)}.`); break;
       }
       case 'addRider': return openRider();
