@@ -1726,7 +1726,7 @@
   // ------------------------------------------------------------------
   Object.assign(F, {
     FEATS, CLASS_STYLES, SPECIES, CLASSES, SUBCLASSES, INVOCATIONS, METAMAGIC, WEAPONS,
-    scale, dice, diceMax, weaponInfo, classFeatures, subclassFeatures, speciesTraits, featDef, featOptions, derive, weaponProfile, addFeats, PACKS, itemDef,
+    scale, dice, diceMax, weaponInfo, classFeatures, subclassFeatures, speciesTraits, featDef, featOptions, derive, castingOf, weaponProfile, addFeats, PACKS, itemDef,
     spellDCOf, spellAttack, left, addHooks, removeHooks, HOOK_CODE: CODE, cunningOptions, dcOf,
   });
 
