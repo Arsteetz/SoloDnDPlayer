@@ -41,7 +41,7 @@
   const card = (act, val, on, title, sub) => `<button class="pickcard" data-c="${act}" data-v="${esc(val)}" aria-pressed="${!!on}"><b>${icon(val) ? esc(icon(val)) + ' ' : ''}${esc(title || val)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</button>`;
   // A species: its facts as labels and its trait names; the one picked opens to the traits in full.
   const speciesCard = n => { const i = B.speciesInfo(n), on = b().species === n, pill = f => `<i class="pill">${esc(f)}</i>`;
-    return `<button class="pickcard species" data-c="species" data-v="${esc(n)}" aria-pressed="${on}" aria-expanded="${on}"><b>${esc(icon(n))} ${esc(n)}</b><span class="facts">${i.facts.map(pill).join('')}</span>` +
+    return `<button class="pickcard rich" data-c="species" data-v="${esc(n)}" aria-pressed="${on}" aria-expanded="${on}"><b>${esc(icon(n))} ${esc(n)}</b><span class="facts">${i.facts.map(pill).join('')}</span>` +
       (on ? (i.intro ? `<span>${esc(i.intro)}</span>` : '') + i.traits.map(t => `<span class="trait">${t.name ? `<b>${esc(t.name)}</b> ` : ''}${t.level > 1 ? pill('Level ' + t.level) + ' ' : ''}${esc(t.text)}${t.options.length ? `<em>Options: ${esc(t.options.join(', '))}</em>` : ''}</span>`).join('')
         : `<span>${esc(i.traits.map(t => t.name).filter(Boolean).join(' · '))}</span>`) + `</button>`; };
   const chip = (act, val, on, label, extra = '') => `<button class="chip ${on ? 'on' : ''}" data-c="${act}" data-v="${esc(val)}" aria-pressed="${!!on}" ${extra}>${esc(label || val)}</button>`;
@@ -66,7 +66,10 @@
     },
 
     background: () => `<p class="muted small">Your background gives two skills, an Origin feat, a tool and ability score increases.</p>` +
-      Object.keys(BACKGROUNDS).map(n => { const g = BACKGROUNDS[n]; return card('bg', n, b().bg === n, n, `${g.skills.map(s => T.SKILL_NAMES[s]).join(', ')} · ${g.feat} · ${g.tool}`); }).join(''),
+      Object.keys(BACKGROUNDS).map(n => { const g = BACKGROUNDS[n], on = b().bg === n, ft = F.FEATS[g.feat] || F.FEATS[String(g.feat).replace(/ \(.*\)$/, '')] || {};   // "Magic Initiate (Cleric)" is Magic Initiate
+        return `<button class="pickcard rich" data-c="bg" data-v="${esc(n)}" aria-pressed="${on}"><b>${icon(n) ? esc(icon(n)) + ' ' : ''}${esc(n)}</b><span class="facts">${g.skills.map(k => T.SKILL_NAMES[k]).concat(g.tool || []).map(f => `<i class="pill">${esc(f)}</i>`).join('')}</span>` +
+          `<span>Ability scores: ${esc(g.abilities.map(a => ABN[a]).join(', '))}</span>` +
+          (g.feat ? `<span class="trait"><b>${esc(g.feat)}</b> <i class="pill">Origin feat</i> ${esc(String(ft.text || '').replace(/\s*\(pp?\. [^)]*\)/g, ''))}</span>` : '') + `</button>`; }).join(''),
 
     abilities: () => {
       const fin = B.finalScores(b()), bg = BACKGROUNDS[b().bg] || { abilities: [] }, feats = b().feats || [], asiMax = asiPoints();
