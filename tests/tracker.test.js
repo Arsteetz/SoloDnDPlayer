@@ -339,5 +339,6 @@ console.log('hit dice ok');
   assert.deepEqual([o.name, o.ac, o.hp, o.immune, o.object], ['Door', 15, 18, ['poison', 'psychic'], true]);
   assert.deepEqual([T.makeObject('', 'Iron, steel', 'Tiny (bottle, lock)', false, 8).hp, T.makeObject('', 'Stone', 'Large (cart, dining table)', true, 9).hp], [2, 27]);
   assert.equal(T.adjustDamage({ immune: o.immune }, [{ amount: 9, type: 'poison' }, { amount: 5, type: 'slashing' }]).parts.reduce((n, x) => n + x.amount, 0), 5);
+  assert.deepEqual([T.lightOf('Candle of Invocation').hours, T.lightOf('Candle').hours, T.lightOf('Ghost Lantern').oil, T.lightOf('Ghost Lantern').keep, T.lightOf('Lantern, Hooded').keep], [4, 1, false, true, false]);
   assert.deepEqual([T.lightOf('Torch').hours, T.lightOf('Lantern, Bullseye').text.includes('Cone'), T.lightOf('Lantern, Hooded').oil, T.lightOf('Lamp').hours, T.lightOf('Rope')], [1, true, true, 6, null]);
 }

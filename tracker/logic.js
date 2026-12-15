@@ -652,9 +652,11 @@
     return { id: uid, name: name || `${material.split(',')[0]} object`, hp, maxHp: hp, ac: OBJECT_AC[material], custom: true, object: true, immune: ['poison', 'psychic'], notes: `${size.split(' ')[0]} object of ${material.toLowerCase()}, ${resilient ? 'resilient' : 'fragile'}. Immune to Poison and Psychic damage.` };
   }
   // ---------- light sources (SRD 5.2.1, Adventuring Gear): what an item sheds and for how many hours; oil: burns a flask of Oil ----------
-  const LIGHTS = [[/\btorch\b/i, 'Bright Light 20 ft, Dim Light 20 ft more', 1], [/\bcandle\b/i, 'Bright Light 5 ft, Dim Light 5 ft more', 1], [/\blamp\b/i, 'Bright Light 15 ft, Dim Light 30 ft more', 6, true],
-    [/lantern.*bullseye|bullseye.*lantern/i, 'Bright Light in a 60 ft Cone, Dim Light 60 ft more', 6, true], [/\blantern\b/i, 'Bright Light 30 ft, Dim Light 30 ft more', 6, true]];
-  const lightOf = name => { const l = LIGHTS.find(x => x[0].test(String(name || ''))); return l ? { text: l[1], hours: l[2], oil: !!l[3] } : null; };
+  // Named magic lights come first: they match the plain candle and lantern rows too.
+  const LIGHTS = [[/candle of invocation/i, 'Dim Light 30 ft', 4], [/ghost lantern/i, 'Bright Light 30 ft, Dim Light 30 ft more, no oil needed', 24, 'keep'],
+    [/\btorch\b/i, 'Bright Light 20 ft, Dim Light 20 ft more', 1], [/\bcandle\b/i, 'Bright Light 5 ft, Dim Light 5 ft more', 1], [/\blamp\b/i, 'Bright Light 15 ft, Dim Light 30 ft more', 6, 'oil'],
+    [/lantern.*bullseye|bullseye.*lantern/i, 'Bright Light in a 60 ft Cone, Dim Light 60 ft more', 6, 'oil'], [/\blantern\b/i, 'Bright Light 30 ft, Dim Light 30 ft more', 6, 'oil']];
+  const lightOf = name => { const l = LIGHTS.find(x => x[0].test(String(name || ''))); return l ? { text: l[1], hours: l[2], oil: l[3] === 'oil', keep: l[3] === 'keep' } : null; };
 
   root.Tracker = { rerollWorst, worstDie, lootDice, lootItem, tableFromText, tableSearch, LIFESTYLES, SCROLLS, scrollName, craft, PRICES, priceOf, coins, buy, sellFor, journalFilter, eatDay, LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
