@@ -90,7 +90,7 @@
       ${advSeg(R.adv)}${extraIn(R.extra)}`;
     if (why.length) h += `<p class="small muted">${esc(why.join('. '))}</p>`;
     if (R.res) h += `<p class="result">${R.res}</p>`;
-    h += auto() ? `<button class="primary wide" data-act="rollGo">${R.res ? 'Roll again' : 'Roll'} (d20 ${T.sign(b)})</button>`
+    h += auto() ? (R.once && R.res ? '' : `<button class="primary wide" data-act="rollGo">${R.res ? 'Roll again' : 'Roll'} (d20 ${T.sign(b)})</button>`)
       : `<p class="instr">Roll <b>${R.adv === 'normal' ? 'd20' : '2d20, keep ' + (R.adv === 'adv' ? 'higher' : 'lower')} ${T.sign(b)}</b>${fxHint(fx)}${dc ? ` against DC ${dc}` : ''}</p>${R.then ? '<p class="small muted">On 15 or more, tick Invisible: your total is the DC to find you.</p>' : ''}`;
     $('dlgBody').innerHTML = h;
   }
@@ -131,6 +131,7 @@
       const ok = dc ? r.total >= dc : null, mode = { adv: ', Advantage', dis: ', Disadvantage', normal: '' }[R.adv];
       R.total = r.total; R.res = `<b>${esc(R.label)}</b>${vs}: ${r.total}${ok === null ? '' : ok ? ' <b class="hit">success</b>' : ' <b class="miss">failure</b>'} <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(b)}${fx.text ? ', ' + esc(fx.text) : ''}${mode})</span>${noteHtml([r.note])}`;
     }
+    if (R.kind === 'check') helpUsed(c, 'check');
     log(R.res); if (R.then && !cm.autoFail) R.then(R.total); renderRoll(); render();
   }
 
@@ -139,28 +140,56 @@
   const ACT_SKILLS = { Search: ['insight', 'medicine', 'perception', 'survival'], Study: ['arcana', 'history', 'investigation', 'nature', 'religion'], Influence: ['deception', 'intimidation', 'performance', 'persuasion', 'animal'] };
   const ACT_PLAIN = { Disengage: 'your movement provokes no Opportunity Attacks for the rest of the turn', Ready: 'name a trigger and what you do; it takes your Reaction when the trigger happens (a readied spell holds Concentration)', Utilize: 'uses a nonmagical object' };
   function renderActions() {
-    const c = C(), others = S.roster.map((h, i) => [h.char, i]).filter(([x]) => x !== c);
-    const sk = k => `<button class="chip" data-act="actSkill" data-s="${k}">${esc(T.SKILL_NAMES[k] || k)} ${T.sign(skillBonus(c, P(c), k))}</button>`;
-    $('dlgBody').innerHTML = `<h2>Actions</h2>${S.combat ? '<p class="small muted">Each one uses your action. Tap Action on the turn bar to free it if a feature makes it a Bonus Action.</p>' : ''}
-      <div class="row gap wrap"><button data-act="actDo" data-v="Dodge" title="Attacks against you have Disadvantage and you have Advantage on DEX saves until your next turn">Dodge</button>${Object.keys(ACT_PLAIN).map(k => `<button data-act="actDo" data-v="${k}" title="${esc(ACT_PLAIN[k])}">${k}</button>`).join('')}
+    const c = C(), p = P(c), others = S.roster.map((h, i) => [h.char, i]).filter(([x]) => x !== c), live = S.enemies.filter(e => e.hp > 0 && !e.out);
+    const sk = k => `<button class="chip" data-act="actSkill" data-s="${k}">${esc(T.SKILL_NAMES[k] || k)} ${T.sign(skillBonus(c, p, k))}</button>`;
+    // a feature that makes an action a Bonus Action (Cunning Action: Dash, Disengage, Hide): offered at that cost
+    const quick = S.combat && p.has('Cunning Action') ? ['Dash', 'Disengage', 'Hide'] : [], qb = n => quick.includes(n) ? `<button class="small" data-act="${n === 'Hide' ? 'actHide' : n === 'Dash' ? 'actDash' : 'actDo'}" data-v="${n}" data-b="1">${n}: Bonus Action (Cunning Action)</button>` : '';
+    $('dlgBody').innerHTML = `<h2>Actions</h2>${S.combat ? '<p class="small muted">Each one uses your action, unless it says Bonus Action. A roll you close before rolling gives the action back.</p>' : ''}
+      <div class="row gap wrap"><button data-act="actDo" data-v="Dodge" title="Attacks against you by attackers you can see have Disadvantage and you have Advantage on DEX saves until your next turn">Dodge</button>${['Disengage', 'Utilize'].map(k => `<button data-act="actDo" data-v="${k}" title="${esc(ACT_PLAIN[k])}">${k}</button>`).join('')}
         <button data-act="actHide" title="DC 15 Stealth. On a success you are Invisible while hidden, and your total is the DC to find you">Hide</button></div>
-      ${others.length ? `<h3>Help</h3><p class="small muted">Their next attack or check has Advantage, until your next turn.</p><div class="chips">${others.map(([x, i]) => `<button class="chip" data-act="actHelp" data-i="${i}">${esc(x.name || 'Hero')}</button>`).join('')}</div>` : ''}
+      ${quick.length ? `<div class="row gap wrap">${quick.map(qb).join('')}</div>` : ''}
+      <h3>Ready</h3><div class="row gap"><input id="readyText" placeholder="Trigger and what you do" aria-label="The trigger, and what you do when it happens"><button data-act="actDo" data-v="Ready" title="${esc(ACT_PLAIN.Ready)}">Ready</button></div>
+      ${others.length ? `<h3>Help</h3><p class="small muted">Their next attack roll, or their next ability check, has Advantage: used up by that roll, or gone when your next turn starts. For a check you need proficiency in the skill or tool; for an attack you must be within 5 ft of the enemy.</p>${others.map(([x, i]) => `<div class="row gap"><span>${esc(x.name || 'Hero')}</span><button class="small" data-act="actHelp" data-i="${i}" data-v="attack">Attack</button><button class="small" data-act="actHelp" data-i="${i}" data-v="check">Check</button></div>`).join('')}` : ''}
+      ${live.length ? `<h3>Grapple or Shove</h3><p class="small muted">An Unarmed Strike, in place of one attack: the target (no more than one size larger than you, within your reach) makes a STR or DEX save, its choice, against DC ${grabDC(c, p)}.</p>
+        <div class="row gap"><select id="grabTo" aria-label="Target">${live.map(e => `<option value="${e.id}">${esc(e.name)}</option>`).join('')}</select></div>
+        <div class="row gap wrap"><button class="small" data-act="actGrab" data-v="grapple">Grapple</button><button class="small" data-act="actGrab" data-v="prone">Shove Prone</button><button class="small" data-act="actGrab" data-v="away">Shove 5 ft away</button></div>` : ''}
       ${Object.entries(ACT_SKILLS).map(([n, ks]) => `<h3>${n}</h3><div class="chips">${ks.filter(k => T.SKILLS[k]).map(sk).join('')}</div>`).join('')}
       <button class="ghost wide" data-act="close">Close</button>`;
   }
   const fxAdd = (to, name, mods) => { to.effects = (to.effects || []).filter(e => e.name !== name).concat({ id: uid(), name, mods: Object.assign({ name }, mods), by: S.roster.findIndex(h => h.char === C()) }); };
   const fxEndBy = x => { const i = S.roster.findIndex(h => h.char === x); S.roster.forEach(h => { if (h.char.effects) h.char.effects = h.char.effects.filter(e => e.by !== i); }); };
-  const fxPills = c => (c.effects || []).length ? `<div class="chips cond-fx">${c.effects.map(e => `<span class="pill">${esc(e.name)}<button class="ghost small" data-act="fxEnd" data-id="${e.id}" aria-label="End ${esc(e.name)}">✕</button></span>`).join('')}</div>` : '';
+  const fxPills = c => (c.effects || []).length ? `<div class="chips cond-fx">${c.effects.map(e => `<span class="pill">${esc(e.name)}${/^Readied/.test(e.name) ? `<button class="small" data-act="fxUse" data-id="${e.id}">Do it (Reaction)</button>` : ''}<button class="ghost small" data-act="fxEnd" data-id="${e.id}" aria-label="End ${esc(e.name)}">✕</button></span>`).join('')}</div>` : '';
+  // Help is used up by the roll it helps: kind 'attack' or 'check'
+  const helpUsed = (c, kind) => { const n = (c.effects || []).length; c.effects = (c.effects || []).filter(e => !(/^Helped/.test(e.name) && (e.mods.adv || []).includes(kind))); if (c.effects.length < n) log(`${esc(c.name || 'Hero')}: the Help is used.`); };
+  // Hiding ends with an attack roll or a spell with a Verbal component; magical invisibility (another source) stays
+  const unhide = (c, why) => { if (T.condDrop(c, x => /^Hiding/.test(x.src)).length) log(`${esc(c.name || 'Hero')} is no longer hidden (${why}).`); };
+  // Grapple and Shove (an Unarmed Strike's other two options): the save DC, and the escape DC of a grapple, is 8 + STR modifier + Proficiency Bonus
+  const grabDC = (c, p) => 8 + p.mods.str + p.pb;
+  const monCheck = (m, k) => Math.max(...k.map(a => m ? T.mod(m.abilities[a]) : 0));
+  function actGrab(kind) {
+    const c = C(), p = P(c), e = S.enemies.find(x => x.id == $('grabTo').value), m = monOf(e), dc = grabDC(c, p), who = esc(c.name || 'Hero'), what = { grapple: 'grapple', prone: 'shove', away: 'shove' }[kind];
+    if (!e || !payTurn(c, 'attack', what)) return;
+    unhide(c, 'an attack'); const bonus = Math.max(...['str', 'dex'].map(a => (m ? ((m.saves || {})[a] != null ? +m.saves[a] : T.mod(m.abilities[a])) : 0)));
+    const land = () => { const out = kind === 'away' ? [`${e.name} is pushed 5 ft away`] : foeCondition(e, kind === 'grapple' ? 'grappled' : 'prone'); if (kind === 'grapple' && (e.conditions || {}).grappled) e.grab = { dc, by: c.name || 'Hero' }; return esc(out.join('; ')); };
+    let msg;
+    if (auto()) { const r = T.rollD20(bonus), ok = r.total >= dc; msg = `<b>${who}</b> tries to ${what} ${esc(e.name)}: its save ${r.total} <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(bonus)})</span> vs DC ${dc}, ${ok ? 'it resists' : land()}.${!ok || kind !== 'grapple' ? '' : ` It can use its action to escape (DC ${dc}).`}`; }
+    else msg = `<b>${who}</b> tries to ${what} ${esc(e.name)}: roll its STR or DEX save, <b>d20 ${T.sign(bonus)}</b>, against DC ${dc}. If it fails, tick ${kind === 'grapple' ? 'grappled' : kind === 'prone' ? 'prone' : 'nothing: it is pushed 5 ft'} on its card.`;
+    log(msg); toast(msg); $('dlg').close();
+  }
   function actDo(act, b) {
-    const c = C(), who = esc(c.name || 'Hero'), pay = n => payTurn(c, 'action', n);
-    if (act === 'actDo') { const n = b.dataset.v; if (!pay(n)) return;
+    const c = C(), who = esc(c.name || 'Hero'), ec = ecSnap(c), pay = n => payTurn(c, b.dataset.b ? 'bonus' : 'action', n);
+    if (act === 'actGrab') return actGrab(b.dataset.v);
+    if (act === 'actDash') { if (!pay('Dash')) return; turnOf(c).dash++; log(`<b>${who}</b> takes the Dash action as a Bonus Action.`); return $('dlg').close(); }
+    if (act === 'actDo') { const n = b.dataset.v, rt = n === 'Ready' ? ($('readyText').value || '').trim() : ''; if (n === 'Ready' && !rt) return $('readyText').focus(); if (!pay(n)) return;
       if (n === 'Dodge') fxAdd(c, 'Dodging', { attackersDis: true, advSaves: ['dex'] });
-      log(`<b>${who}</b> takes the ${n} action${ACT_PLAIN[n] ? `: ${ACT_PLAIN[n]}` : ': attacks against them have Disadvantage and they have Advantage on DEX saves until their next turn'}.`); return $('dlg').close(); }
-    if (act === 'actHelp') { const x = S.roster[+b.dataset.i].char; if (!pay('Help')) return;
-      fxAdd(x, 'Helped', { adv: ['attack', 'check'] }); log(`<b>${who}</b> Helps ${esc(x.name || 'Hero')}: Advantage on their next attack or check. Tap ✕ on Helped once it is used.`); return $('dlg').close(); }
+      if (n === 'Ready') fxAdd(c, `Readied: ${rt}`, {});
+      log(`<b>${who}</b> takes the ${n} action${b.dataset.b ? ' as a Bonus Action' : ''}${n === 'Ready' ? `: ${esc(rt)}. It takes their Reaction when the trigger happens; a readied spell spends its slot now and holds Concentration` : ACT_PLAIN[n] ? `: ${ACT_PLAIN[n]}` : ': attacks against them by attackers they can see have Disadvantage and they have Advantage on DEX saves until their next turn'}.`); return $('dlg').close(); }
+    if (act === 'actHelp') { const x = S.roster[+b.dataset.i].char, k = b.dataset.v; if (!pay('Help')) return;
+      fxAdd(x, `Helped (${k})`, { adv: [k] }); log(`<b>${who}</b> Helps ${esc(x.name || 'Hero')}: Advantage on their next ${k === 'attack' ? 'attack roll' : 'ability check'}.`); return $('dlg').close(); }
     const k = act === 'actHide' ? 'stealth' : b.dataset.s, p = P(c);
     if (!pay(act === 'actHide' ? 'Hide' : T.SKILL_NAMES[k])) return;
     d20Test(act === 'actHide' ? 'Hide (Stealth)' : T.SKILL_NAMES[k], skillBonus(c, p, k), adv(p, 'skill_' + k, 'check_' + T.SKILLS[k]), 'check', { ability: T.SKILLS[k], skill: k, proficient: !!c.skills[k] });
+    R.ec = ec; R.once = true;   // the action comes back if the dialog is closed before the roll, and it pays for one roll
     if (act !== 'actHide') return;
     R.dc = '15'; R.then = total => { if (total < 15) return;
       T.condDrop(c, x => /^Hiding/.test(x.src)); T.condAdd(c, { k: 'invisible', src: `Hiding, DC ${total} to find` });
@@ -533,6 +562,7 @@
         <button class="danger" data-act="foeHp" data-dir="dmg" data-id="${e.id}">Damage</button><button data-act="foeHp" data-dir="heal" data-id="${e.id}">Heal</button><button class="ghost" data-act="foeHp" data-dir="temp" data-id="${e.id}">Temp</button></div>
       <div class="row gap small" style="margin:0"><select id="ft-${e.id}" aria-label="${esc(e.name)} damage type"><option value="">Damage type</option>${DTYPES.map(t => `<option value="${t}">${t}</option>`).join('')}</select>${m && !S.combat ? `<button class="small ghost" data-act="foeTurn" data-id="${e.id}">Start of its turn</button>` : ''}</div>
       ${e.hp > 0 ? turnBar(e) : ''}
+      ${e.hp > 0 && e.grab && (e.conditions || {}).grappled ? `<p class="small">Grappled by ${esc(e.grab.by)}. <button class="small" data-act="foeEscape" data-id="${e.id}">Escape (its action, DC ${e.grab.dc})</button> To let go, untick grappled.</p>` : ''}
       <details data-keep="c${e.id}" ${OPEN.has('c' + e.id) ? 'open' : ''}><summary class="small">Conditions${conds.length ? ` (${esc(conds.join(', '))})` : ''}</summary><div class="chips">${T.CONDITIONS.map(k => { const imm = m && (m.conditionImmune || []).some(x => String(x).toLowerCase() === k);
         return `<button class="chip ${conds.includes(k) ? 'on' : ''}" data-act="foeCondT" data-id="${e.id}" data-c="${k}" ${imm ? 'disabled title="Immune"' : ''}>${k}${imm ? ' (immune)' : ''}</button>`; }).join('')}</div></details>
       ${m ? `<details data-keep="s${e.id}" ${OPEN.has('s' + e.id) ? 'open' : ''}><summary>Stat block</summary>
@@ -771,7 +801,7 @@
   // within5 matters only against a Prone, Paralyzed or Unconscious target: melee is taken as within 5 ft and ranged as not, until you say otherwise (a reach weapon, a bow at arm's length).
   const condMods = (att, tgt, ranged, o = {}) => E.rules.d20Modifiers('attack', att, Object.assign({ target: tgt, ranged }, o, { within5: o.within5 == null ? !ranged : o.within5 }));
   const near5Matters = x => !!x && ['prone', 'paralyzed', 'unconscious'].some(k => (x.conditions || {})[k]);
-  const SIGHT = { blind: { dis: "can't see the target" }, unseen: { adv: "the target can't see the attacker" }, both: { dis: "can't see the target", adv: "the target can't see the attacker" } };
+  const SIGHT = { blind: { dis: "can't see the target" }, unseen: { adv: "the target can't see the attacker", unseenAttacker: true }, both: { dis: "can't see the target", adv: "the target can't see the attacker", unseenAttacker: true } };
   const sightSel = (id, v) => `<label>Sight <select id="${id}">${[['', 'They see each other'], ['blind', 'Attacker can\'t see the target'], ['unseen', 'Target can\'t see the attacker'], ['both', 'Neither sees the other']].map(([k, l]) => `<option value="${k}" ${(v || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
   const near5Box = (id, v, ranged) => `<label class="small"><input type="checkbox" id="${id}" ${(v == null ? !ranged : v) ? 'checked' : ''}> Attacking from within 5 ft</label>`;
   const coverSel = (id, v, what) => `<label>${what} <select id="${id}">${[['', 'None'], ['half', 'Half (+2)'], ['three-quarters', 'Three-quarters (+5)'], ['total', 'Total']].map(([k, l]) => `<option value="${k}" ${(v || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
@@ -819,6 +849,7 @@
   // A spell's slot is spent the moment you commit to casting it.
   function pay() {
     if (!A.sp || A.paid) return; A.paid = true;
+    if (/V/.test((A.def || {}).components || '')) unhide(C(), 'a spell with a Verbal component');
     if (A.slot) { C().spellSlots[A.slot].used++; if (S.combat) C().slotTurn = turnKey(); }
     else if (A.free) { const f = A.sp.free, t = f.res && tracked(C(), f.res.replace(/^Feat: /, '')); if (t) t.used = (+t.used || 0) + (+f.cost || 1); else f.used = 1; }
     if (A.high) { const t = tracked(C(), A.high); if (t) t.used = (+t.used || 0) + 1; }
@@ -1388,7 +1419,7 @@
     if (first) beginTurn(first);
   }
   // The sources holding a hero's conditions: one compact pill each, ✕ to end it.
-  const condPills = c => (c.condFx || []).length ? `<div class="chips cond-fx">${c.condFx.map(x => `<span class="pill">${esc(x.k)}${x.src ? ` · ${esc(x.src)}` : ''}${x.rounds ? ` · ${x.rounds} rnd` : ''}${x.dc ? ` · ${ABN[x.abil] || ''} DC ${x.dc}` : ''}<button class="ghost small" data-act="condEnd" data-id="${x.id}" aria-label="End ${esc(x.k)}${x.src ? ' from ' + esc(x.src) : ''}">✕</button></span>`).join('')}</div>` : '';
+  const condPills = c => (c.condFx || []).length ? `<div class="chips cond-fx">${c.condFx.map(x => `<span class="pill">${esc(x.k)}${x.src ? ` · ${esc(x.src)}` : ''}${x.rounds ? ` · ${x.rounds} rnd` : ''}${x.dc ? ` · ${ABN[x.abil] || ''} DC ${x.dc}` : ''}${/(?:escape|Athletics) DC \d+/i.test(x.src) ? `<button class="small" data-act="condEscape" data-id="${x.id}">Escape (action)</button>` : ''}<button class="ghost small" data-act="condEnd" data-id="${x.id}" aria-label="End ${esc(x.k)}${x.src ? ' from ' + esc(x.src) : ''}">✕</button></span>`).join('')}</div>` : '';
   // End of a hero's turn: their save-ends conditions roll, timed ones count down.
   // A save the app rolls for a hero: their bonus, their features' Advantage, their conditions and Exhaustion. Returns the total.
   const autoSave = (ch, ab, dc, vs) => HS.save(ch, P(ch), env(), ab, dc, { vs: vs ? [vs] : [] }).total;   // -Infinity: a condition fails it outright
@@ -1622,7 +1653,8 @@
     if (b.dataset.mode) { S.mode = b.dataset.mode; toast(auto() ? 'Auto roll: the app rolls the dice.' : 'Tell me what to roll: you roll real dice and type in the result.'); return render(); }
     if (act0 === 'undo') return undo();
     if (act0 === 'actions') { renderActions(); return $('dlg').showModal(); }
-    if (/^act(Do|Help|Hide|Skill)$/.test(act0 || '')) return actDo(act0, b);
+    if (/^act(Do|Help|Hide|Skill|Grab|Dash)$/.test(act0 || '')) return actDo(act0, b);
+    if (act0 === 'fxUse') { const c = C(), e = (c.effects || []).find(x => x.id == b.dataset.id); if (!e || (S.combat && !T.spendTurn(turnOf(c), 'reaction', { conds: c.conditions }).ok && !toast(`${esc(c.name || 'Hero')} has no Reaction left.`))) return; c.effects = c.effects.filter(x => x !== e); log(`<b>${esc(c.name || 'Hero')}</b> uses their Reaction: ${esc(e.name.replace(/^Readied: /, ''))}.`); return render(); }
     if (act0 === 'fxEnd') { const c = C(); c.effects = (c.effects || []).filter(e => e.id != b.dataset.id); return render(); }
     if (act0 === 'quick') return openQuick(b.dataset.v);
     if (act0 === 'reset') return openReset();
@@ -1830,7 +1862,7 @@
       case 'rollDc': R.dc = R.dc == b.dataset.v ? '' : b.dataset.v; return renderRoll();
       case 'rollGo': return rollGo();
       case 'atkRoll': {
-        pay(); const n = atkNow(), bonus = n.bonus - ((A.cond || {}).penalty || 0), r0 = T.rollD20(bonus, A.adv), t = targetNow();   // penalty: Exhaustion and cover
+        pay(); unhide(c, 'an attack'); helpUsed(c, 'attack'); const n = atkNow(), bonus = n.bonus - ((A.cond || {}).penalty || 0), r0 = T.rollD20(bonus, A.adv), t = targetNow();   // penalty: Exhaustion and cover
         const fx = fxDice(P(c).d20Dice('attack').concat(extraFx(A.extra))); r0.total += fx.total;   // Bless and the extra modifier go in before the features see the total, as in every roll
         const r = t ? HS.onD20(c, P(c), env(), 'attack', r0, { dc: +t.ac, spell: !!A.sp }) : Object.assign({ note: '' }, r0);   // Peerless Aim, Lucky...
         A.nat = r.nat; A.outcome = r.forceHit && r.nat < n.crit ? 'hit' : T.attackOutcome(r.nat, r.total, t ? t.ac : null, n.crit);
@@ -1843,7 +1875,7 @@
         if (A.outcome === 'miss') graze(); else spellLands();
         return renderAttack();
       }
-      case 'atkSet': pay(); A.outcome = b.dataset.v; if (A.outcome === 'miss') { log(`<b>${esc((A.w || A.sp).name)}</b> misses.`); graze(); } else spellLands(); return renderAttack();
+      case 'atkSet': pay(); if (['hit', 'miss', 'crit'].includes(b.dataset.v) && (A.w || (A.def && A.def.attack))) { unhide(c, 'an attack'); helpUsed(c, 'attack'); } A.outcome = b.dataset.v; if (A.outcome === 'miss') { log(`<b>${esc((A.w || A.sp).name)}</b> misses.`); graze(); } else spellLands(); return renderAttack();
       case 'pick': {   // one option per rider; a rider with multi (Improved Cunning Strike) takes up to that many
         const i = +b.dataset.i, had = A.picks.some(p => p.id == id && p.i === i), r = HERO().riders.find(x => x.id == id) || {};
         const mine = A.picks.filter(p => p.id == id && p.i !== i);
@@ -1917,7 +1949,14 @@
       case 'foeTurn': foeTurn(S.enemies.find(x => x.id == id)); break;
       case 'foeInit': if (!S.enemies.length) return; foeInit(surprise === 'enemies'); break;
       case 'foeRecharge': { const e = S.enemies.find(x => x.id == id); e.uses[b.dataset.k] = 0; log(`<b>${esc(e.name)}</b>: ${esc(b.dataset.n || 'it')} recharged.`); break; }
-      case 'foeCondT': { const e = S.enemies.find(x => x.id == id), k = b.dataset.c; e.conditions = e.conditions || {}; if (e.conditions[k]) delete e.conditions[k]; else e.conditions[k] = true; break; }
+      case 'foeCondT': { const e = S.enemies.find(x => x.id == id), k = b.dataset.c; e.conditions = e.conditions || {}; if (e.conditions[k]) delete e.conditions[k]; else e.conditions[k] = true; if (k === 'grappled') delete e.grab; break; }
+      case 'foeEscape': { const e = S.enemies.find(x => x.id == id), g = e.grab, bonus = monCheck(monOf(e), ['str', 'dex']); if (!g || !payTurn(e, 'action', 'escape the grapple')) return;
+        if (!auto()) { toast(`<b>${esc(e.name)}</b> tries to escape: roll Athletics or Acrobatics, <b>d20 ${T.sign(bonus)}</b>, against DC ${g.dc}. If it succeeds, untick grappled on its card.`); break; }
+        const r = T.rollD20(bonus), ok = r.total >= g.dc; if (ok) { delete e.conditions.grappled; delete e.grab; }
+        log(`<b>${esc(e.name)}</b> tries to escape ${esc(g.by)}'s grapple: ${r.total} <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(bonus)})</span> vs DC ${g.dc}, ${ok ? 'free' : 'still grappled'}.`); break; }
+      case 'condEscape': { const x = (c.condFx || []).find(y => y.id == id), dc = x && +((/(?:escape|Athletics) DC (\d+)/i.exec(x.src) || [])[1]), ec = ecSnap(c), k = /Athletics/.test(x.src) || skillBonus(c, P(c), 'athletics') >= skillBonus(c, P(c), 'acrobatics') ? 'athletics' : 'acrobatics';
+        if (!dc || !payTurn(c, 'action', 'escape')) return; skillCheck(k, dc, `Escape ${x.src.split(',')[0]}`); R.ec = ec; R.once = true;
+        R.then = total => { if (total >= dc) { T.condDrop(c, y => y === x); log(`${esc(c.name || 'Hero')} is free of ${esc(x.src.split(',')[0])}.`); } }; return; }
       case 'foeSwap': { const i = +b.dataset.i; FA.a = monOf(foeNow()).actions[i]; FA.plan[FA.k] = i; FA.key = FA.legend != null && FA.plan.length === 1 ? FA.key : 'actions' + i; FA.extra = []; FA.trx = []; FA.alt = false; return renderFoe(); }
       case 'foeNext': { const k = FA.k + 1, i = FA.plan[k]; return openFoe(foeNow(), monOf(foeNow()).actions[i], { plan: FA.plan, k, to: FA.to.slice(0, 1), key: 'actions' + i }); }
       case 'foeTo': { const i = +b.dataset.t; FA.to = FA.to.includes(i) ? FA.to.filter(x => x !== i) : FA.to.concat(i); return renderFoe(); }
@@ -1964,7 +2003,7 @@
       }
       case 'foeOhSet': FA.ohs[+b.dataset.t] = b.dataset.v; return renderFoe();
       case 'foeCond': {
-        const ch = chOf(+b.dataset.t), k = b.dataset.c; T.condAdd(ch, { k, src: FA.a.name });
+        const ch = chOf(+b.dataset.t), k = b.dataset.c; T.condAdd(ch, { k, src: FA.a.name + (FA.a.escapeDC ? `, escape DC ${FA.a.escapeDC}` : '') });
         log(`${esc(ch.name || 'Hero')} is <b>${esc(k)}</b> (${esc(FA.a.name)})${FA.a.escapeDC ? `: escape DC ${FA.a.escapeDC}` : ''}.`); renderFoe(); break;
       }
       case 'lrUse': { const t = targetNow(); foeSpend(t, lrKey(t)); A.outcome = 'saved';
@@ -2025,6 +2064,7 @@
   $('dlg').addEventListener('close', () => {
     if (A && A.ec && !(A.paid || A.outcome || A.dmgDone)) A.ec.x.econ = A.ec.was;   // closed before anything was rolled: nothing spent
     if (FA && FA.ec && !FA.paid) FA.ec.x.econ = FA.ec.was;
+    if (R && R.ec && !R.res && auto()) R.ec.x.econ = R.ec.was;   // an action's check, closed before the roll (I roll: the dice are on the table, so it stays spent)
     A = null; FA = null; R = null; Q = null; $('dlgBody').innerHTML = ''; render(); });
 
   window.TrackerApp = { state: () => S, render, toast, log, pass, restParty, give, budgetParty, skillCheck, trapSpring, hazard, HAZARDS, hero: () => C() };   // log(html): the Play page's rolls and the journal
