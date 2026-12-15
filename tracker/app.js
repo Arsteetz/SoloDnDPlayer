@@ -542,7 +542,7 @@
   }
   function renderSheet() {
     const c = C(), p = P(c);
-    const sub = [c.race, c.className && `${c.className}${c.subClass ? ` (${c.subClass})` : ''}`, `Level ${T.level(c)}`].filter(Boolean).join(' · ');
+    const sub = [c.race, (c.classes || []).length > 1 ? c.classes.map(k => `${k.className} ${k.level}${k.subClass ? ` (${k.subClass})` : ''}`).join(' / ') : c.className && `${c.className}${c.subClass ? ` (${c.subClass})` : ''}`, `Level ${T.level(c)}`].filter(Boolean).join(' · ');
     const features = (c.trackers || []).filter(t => !(+t.max > 0));
     $('tab-sheet').innerHTML = `
       <section class="card hero"><div class="row"><div><h1>${esc(c.name || 'New hero')}</h1><p class="muted">${esc(sub)}</p></div><div class="row gap" style="margin:0"><button class="ghost small" data-act="levelUp">Level up</button><button class="ghost small" data-act="edit">Edit</button></div></div></section>

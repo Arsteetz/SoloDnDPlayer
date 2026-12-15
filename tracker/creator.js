@@ -16,8 +16,11 @@
   let st = null;   // { b: the build, prev: sheet being levelled up (or null), steps, i, pool, assign, method, bonusMode, done }
   const b = () => st.b;
   const L = () => Math.max(1, Math.min(20, +b().level || 1));
-  const sub = () => (L() >= 3 ? b().sub : '');
-  const nC = () => B.cantripCount(b().cls, L(), sub(), b().picks), nS = () => B.preparedCount(b().cls, L(), sub());
+  // Multiclass: every class of the build (B.partsOf), those that cast, and the one the Spells step shows (st.sc).
+  const parts = () => B.partsOf(b()).map(p => Object.assign(p, { sub: p.level >= 3 ? p.sub : '' }));
+  const casters = () => parts().filter(p => B.maxSpellLevel(p.cls, p.level, p.sub) > 0);
+  const sv = () => { const cs = casters(); return cs[Math.min(st.sc || 0, cs.length - 1)] || parts()[0]; };
+  const nC = (v = sv()) => B.cantripCount(v.cls, v.level, v.sub, b().picks), nS = (v = sv()) => B.preparedCount(v.cls, v.level, v.sub);
   // the valid picks for a feature that makes you pick several (B.multiOf)
   const mine = m => [].concat(b().picks[m.key] || []).filter(x => m.options.some(o => o.name === x));
   // At a level-up, only the choices not made before are asked; st.all shows the earlier ones too, to change one.
@@ -29,10 +32,10 @@
 
   // ---------- which steps apply ----------
   function steps() {
-    const caster = B.maxSpellLevel(b().cls, L(), sub()) > 0, ch = askChoices().length || askMulti().length || askHuman();
+    const caster = casters().length > 0, ch = askChoices().length || askMulti().length || askHuman();
     if (st.only) return st.only;
     // abilities at a level-up: only with a new improvement, or points still to spend
-    const asiNew = B.asiCount(b().cls, L()) > B.asiCount(b().cls, +st.prev?.level || 0) || asiPoints() > Object.values(b().asi || {}).reduce((a, n) => a + n, 0);
+    const asiNew = st.prev && (B.asiTotal(b()) > B.asiTotal(st.prev.build) || asiPoints() > Object.values(b().asi || {}).reduce((a, n) => a + n, 0));
     if (st.prev) return ['class'].concat(asiNew ? ['abilities'] : [], ch ? ['features'] : [], caster ? ['spells'] : []);
     return ['species', 'class', 'background', 'abilities', 'skills'].concat(ch ? ['features'] : [], ['equipment'], caster ? ['spells'] : [], ['name']);
   }
@@ -64,12 +67,19 @@
       grouped(SPECIES, n => `${SPECIES[n].traits} ${SPECIES[n].senses}`, speciesCard, 'species'),
 
     class: () => {
-      const C = CLASSES[b().cls], subs = C ? C.subclasses || [] : [];
+      const C = CLASSES[b().cls], ps = C ? parts() : [], was = st.prev ? B.partsOf(st.prev.build) : [], lv = n => (was.find(p => p.cls === n) || {}).level || 0;
+      // a level-up: which class takes the level. A new class needs 13 in the primary abilities (B.multiclassProblem).
+      const to = n => { const why = lv(n) ? '' : B.multiclassProblem(st.prev.build, n);
+        return `<button class="pickcard" data-c="mcTo" data-v="${esc(n)}" aria-pressed="${st.to === n}" ${why ? 'disabled' : ''}><b>${icon(n) ? esc(icon(n)) + ' ' : ''}${esc(n)}</b><span>${lv(n) ? `Level ${lv(n)} → ${lv(n) + 1}` : esc(why || CLASS_BLURBS[n] || CLASSES[n].desc || '')}</span></button>`; };
+      const others = Object.keys(CLASSES).filter(n => !CLASSES[n].sidekick && !lv(n));
       // a level-up is one level at a time: the level is shown, not chosen
       return (st.prev ? `<p>Level <b id="crLevel">${L()}</b></p>` : `<label>Level <span class="stepper"><button data-c="lvl" data-v="-1" aria-label="Level down">−</button><b id="crLevel">${L()}</b><button data-c="lvl" data-v="1" aria-label="Level up">+</button></span></label>`) +
         (st.prev ? '' : Object.keys(CLASSES).filter(n => !CLASSES[n].sidekick).map(n => card('cls', n, b().cls === n, n, CLASS_BLURBS[n] || CLASSES[n].desc)).join('')) +
         (st.prev && hidden() ? `<p class="small muted">Your earlier choices carry over. <button class="small" data-c="all">Change earlier choices</button></p>` : '') +
-        (C && L() >= 3 ? `<h3>Subclass</h3>` + subs.map(n => card('sub', n, b().sub === n, n, SUBCLASS_BLURBS[n] || (F.SUBCLASSES[n] || {}).desc)).join('') : C ? `<p class="muted small">You choose a subclass at level 3.</p>` : '');
+        (st.prev && +st.prev.level < 20 ? `<h3>Which class takes this level?</h3>` + was.map(p => to(p.cls)).join('') +
+          `<details data-d="mc" ${st.open.mc ? 'open' : ''}><summary>Add another class (multiclass)</summary><p class="small muted">You need 13 or more in the main ability of each class you have and of the new one. A new class gives fewer proficiencies than a first class.</p>${others.map(to).join('')}</details>` : '') +
+        (ps.map(p => (p.level >= 3 && (CLASSES[p.cls].subclasses || []).length ? `<h3>${ps.length > 1 ? esc(p.cls) + ' subclass' : 'Subclass'}</h3>` + CLASSES[p.cls].subclasses.map(n => card('sub', n, p.sub === n, n, SUBCLASS_BLURBS[n] || (F.SUBCLASSES[n] || {}).desc)).join('') : '')).join('')
+          || (C ? `<p class="muted small">You choose a subclass at level 3.</p>` : ''));
     },
 
     background: () => `<p class="muted small">Your background gives two skills, an Origin feat, a tool and ability score increases. Tap one to read its feat and equipment.</p>` +
@@ -97,7 +107,7 @@
           <span class="pill">${fin[a]} (${T.sign(T.mod(fin[a]))})</span></div></div>`;
       }).join('');
       if (asiMax) h += `<p class="small">Ability Score Improvements from levels: <b>${asiMax - asiUsed}</b> of ${asiMax} points left (use Improve − / + on each row; 20 is the limit).</p>`;
-      if (B.asiCount(b().cls, L())) {
+      if (B.asiTotal(b())) {
         // the engine's rules: level, ability and caster prerequisites, species, feats needed first, repeatable feats; epic boons at 19
         const sheet = B.derive(b(), st.prev || undefined), open = F.featOptions(sheet, L(), { epic: true }).map(f => f.name).filter(k => k !== 'Ability Score Improvement' && F.FEATS[k].cat !== 'origin' && (F.FEATS[k].repeatable || !feats.includes(k)) && B.featAllowed(b(), k)).sort();
         h += `<h3>Feats</h3><p class="small muted">A feat takes the place of one improvement (2 points).</p>` + feats.map(n => { const d = F.FEATS[n] || {}, opts = d.asi ? (d.asi.options || T.ABILS) : null;
@@ -143,14 +153,15 @@
     },
 
     spells: () => {
-      const cls = b().cls, maxL = B.maxSpellLevel(cls, L(), sub());
+      const v = sv(), cls = v.cls, sub = () => v.sub, L = () => v.level, maxL = B.maxSpellLevel(cls, L(), sub()), cs = casters();
       // b.schools: the schools you limit the list to (a class whose list is "the spells of your chosen schools"); picked spells always stay visible
       const every = B.spellList(cls, sub(), maxL, b().picks['Spell schools'], L()), SCH = [...new Set(every.map(s => s.school).filter(Boolean))].sort(), lim = (b().schools || []).filter(x => SCH.includes(x));
-      const all = lim.length ? every.filter(s => lim.includes(s.school) || b().cantrips.includes(s.name) || b().spells.includes(s.name)) : every, q = (st.q || '').toLowerCase(), always = B.alwaysPrepared(b());
+      const all = lim.length ? every.filter(s => lim.includes(s.school) || v.src.cantrips.includes(s.name) || v.src.spells.includes(s.name)) : every, q = (st.q || '').toLowerCase(), always = B.alwaysPrepared(b());
       const list = lv => all.filter(s => s.level === lv && (!q || s.name.toLowerCase().includes(q)));
-      const grp = (lv, key, title) => { const xs = list(lv); return xs.length ? `<details data-d="lv${lv}" ${q ? 'data-q' : ''} ${q || (st.open['lv' + lv] ?? lv <= 1) ? 'open' : ''}><summary>${title} <span class="muted small">(${xs.filter(s => b()[key].includes(s.name)).length} picked)</span></summary><div class="chips">${
-        xs.map(s => always.includes(s.name) ? chip('', s.name, true, s.name + ' ✓', 'disabled') : chip(key, s.name, b()[key].includes(s.name), s.name, `title="${esc(s.text || '')}"`)).join('')}</div></details>` : ''; };
-      return `<p class="small">${nC() ? `Cantrips: <b>${b().cantrips.length}/${nC()}</b> · ` : ''}Prepared spells: <b>${b().spells.length}/${nS()}</b>${always.length ? ` · Always prepared (✓): ${always.length}` : ''}</p>
+      const grp = (lv, key, title) => { const xs = list(lv); return xs.length ? `<details data-d="lv${lv}" ${q ? 'data-q' : ''} ${q || (st.open['lv' + lv] ?? lv <= 1) ? 'open' : ''}><summary>${title} <span class="muted small">(${xs.filter(s => v.src[key].includes(s.name)).length} picked)</span></summary><div class="chips">${
+        xs.map(s => always.includes(s.name) ? chip('', s.name, true, s.name + ' ✓', 'disabled') : chip(key, s.name, v.src[key].includes(s.name), s.name, `title="${esc(s.text || '')}"`)).join('')}</div></details>` : ''; };
+      return (cs.length > 1 ? `<div class="seg" role="group" aria-label="Whose spells">${cs.map((x, i) => `<button data-c="sc" data-v="${i}" aria-pressed="${x.cls === cls}">${esc(x.cls)} ${x.level}</button>`).join('')}</div>` : '') +
+        `<p class="small">${nC() ? `Cantrips: <b>${v.src.cantrips.length}/${nC()}</b> · ` : ''}Prepared spells: <b>${v.src.spells.length}/${nS()}</b>${always.length ? ` · Always prepared (✓): ${always.length}` : ''}</p>
         <div class="row gap"><input id="crQ" placeholder="Search spells" value="${esc(st.q || '')}" data-in="q" aria-label="Search spells"><button class="small" data-c="suggest">Suggest</button></div>
         <details data-d="schools" ${st.open.schools ?? lim.length ? 'open' : ''}><summary class="small">Only show some schools of magic${lim.length ? ` (${lim.length} on)` : ''}</summary><div class="chips">${SCH.map(x => chip('school', x, lim.includes(x), x)).join('')}</div></details>` +
         (nC() ? grp(0, 'cantrips', 'Cantrips') : '') + Array.from({ length: maxL }, (_, i) => grp(i + 1, 'spells', `Level ${i + 1}`)).join('');
@@ -171,7 +182,7 @@
   function problem() {
     const s = step(), C = CLASSES[b().cls];
     if (s === 'species' && !b().species) return 'Pick a species.';
-    if (s === 'class') { if (!b().cls) return 'Pick a class.'; if (L() >= 3 && (C.subclasses || []).length && !b().sub) return 'Pick a subclass.'; }
+    if (s === 'class') { if (!b().cls) return 'Pick a class.'; const no = parts().find(p => p.level >= 3 && (CLASSES[p.cls].subclasses || []).length && !p.sub); if (no) return parts().length > 1 ? `Pick a ${no.cls} subclass.` : 'Pick a subclass.'; }
     if (s === 'background' && !b().bg) return 'Pick a background.';
     if (s === 'abilities') {
       if (st.method === 'buy' && B.pointBuyCost(b().base) > B.PB_BUDGET) return 'You have spent more than 27 points.';
@@ -184,7 +195,8 @@
     }
     if (s === 'features') { const miss = B.choicesOf(b()).find(c => !c.fixed && !b().picks[c.name]); if (miss) return `Choose an option for ${miss.name}.`; const few = B.multiOf(b()).find(m => mine(m).length < m.count); if (few) return `Pick ${few.count} for ${/: expertise$/.test(few.key) || !few.key.startsWith(few.name) ? few.name : few.key} (${mine(few).length} picked).`;
       if (b().species === 'Human' && !b().originFeat) return 'Choose an Origin feat.'; }
-    if (s === 'spells') { if (b().cantrips.length > nC()) return 'Too many cantrips.'; if (b().spells.length > nS()) return 'Too many prepared spells.'; }
+    if (s === 'spells') { const cs = casters().length ? casters() : [sv()], of = p => (cs.length > 1 ? p.cls + ' ' : '');
+      for (const p of cs) { if (p.src.cantrips.length > nC(p)) return `Too many ${of(p)}cantrips.`; if (p.src.spells.length > nS(p)) return `Too many ${of(p)}prepared spells.`; } }
     return '';
   }
 
@@ -210,7 +222,7 @@
     st.assign = Object.fromEntries(order.map((a, i) => [a, idx[i]])); syncBase();
   }
   const syncBase = () => { T.ABILS.forEach(a => { b().base[a] = st.pool[st.assign[a]]; }); };
-  const toggle = (key, v, max) => { const xs = b()[key]; const i = xs.indexOf(v); if (i >= 0) xs.splice(i, 1); else if (xs.length < max) xs.push(v); };
+  const toggle = (xs, v, max) => { const i = xs.indexOf(v); if (i >= 0) xs.splice(i, 1); else if (xs.length < max) xs.push(v); };
 
   function click(el) {
     const c = el.dataset.c, v = el.dataset.v, a = el.dataset.a, C = CLASSES[b().cls];
@@ -221,7 +233,11 @@
       case 'next': { const p = problem(); if (p) return render(p); if (st.i === steps().length - 1) return finish(); st.i++; break; }
       case 'species': if (b().species === v) break; b().species = v; b().skillsSpecies = []; b().originFeat = ''; break;
       case 'cls': if (b().cls === v) break; b().cls = v; b().sub = ''; b().skillsClass = []; b().cantrips = []; b().spells = []; b().kit = 0; if (st.method !== 'manual' && st.method !== 'buy') setPool(st.pool); setBonus(); break;
-      case 'sub': b().sub = v; break;
+      case 'sub': parts().find(p => (CLASSES[p.cls].subclasses || []).includes(v)).src.sub = v; break;
+      case 'sc': st.sc = +v; break;
+      // the level goes to that class: the other classes are as they were before this level-up
+      case 'mcTo': { st.to = v; b().more = JSON.parse(JSON.stringify(st.prev.build.more || []));
+        if (v !== b().cls) { let m = b().more.find(x => x.cls === v); if (!m) b().more.push(m = { cls: v, sub: '', level: 0, cantrips: [], spells: [] }); m.level++; } break; }
       case 'lvl': if (!st.prev) b().level = Math.max(1, Math.min(20, L() + +v)); break;
       case 'bg': if (b().bg === v) break; b().bg = v; b().bgFeat = ''; setBonus(); break;
       case 'method': st.method = v; if (v !== 'manual' && (st.free || st.bonusMode === 'none')) { st.free = false; st.bonusMode = '21'; setBonus(); } if (v === 'array') setPool(B.ARRAY.slice()); if (v === 'roll') setPool(st.rolled || B.ARRAY.slice()); if (v === 'buy') T.ABILS.forEach(k => { b().base[k] = Math.max(8, Math.min(15, b().base[k])); }); break;
@@ -231,19 +247,19 @@
         if (n >= 0 && (+v < 0 || (used < asiPoints() && B.finalScores(b())[a] < 20))) b().asi[a] = n; break; }
       case 'featDel': b().feats = (b().feats || []).filter(n => n !== v); delete (b().featAsi || {})[v]; break;
       case 'bonusMode': st.bonusMode = v; setBonus(); break;
-      case 'skillsClass': toggle('skillsClass', v, C.skillChoices.count); break;
-      case 'skillsSpecies': toggle('skillsSpecies', v, SPECIES[b().species].skillChoice.count); break;
+      case 'skillsClass': toggle(b().skillsClass, v, C.skillChoices.count); break;
+      case 'skillsSpecies': toggle(b().skillsSpecies, v, SPECIES[b().species].skillChoice.count); break;
       case 'pick': b().picks[el.dataset.f] = v; break;
       case 'multi': { const m = B.multiOf(b()).find(x => x.key === el.dataset.k), got = mine(m); b().picks[m.key] = got.includes(v) ? got.filter(x => x !== v) : got.length < m.count ? got.concat(v) : got; break; }
       case 'originFeat': b().originFeat = v; break;
       case 'kit': b().kit = +v; break;
       case 'bgKit': b().bgKit = v; break;
       case 'school': b().schools = (b().schools || []).includes(v) ? b().schools.filter(x => x !== v) : (b().schools || []).concat(v); break;
-      case 'cantrips': toggle('cantrips', v, nC()); break;
-      case 'spells': toggle('spells', v, nS()); break;
-      case 'suggest': { const ok = new Set(B.spellList(b().cls, sub(), B.maxSpellLevel(b().cls, L(), sub()), b().picks['Spell schools'], L()).map(s => s.name)), always = B.alwaysPrepared(b());
-        (B.STAPLES[b().cls] || []).filter(n => ok.has(n) && !always.includes(n)).forEach(n => { const s = E.findSpell(n), key = s.level ? 'spells' : 'cantrips';
-          if (!b()[key].includes(n)) toggle(key, n, s.level ? nS() : nC()); }); break; }
+      case 'cantrips': toggle(sv().src.cantrips, v, nC()); break;
+      case 'spells': toggle(sv().src.spells, v, nS()); break;
+      case 'suggest': { const p = sv(), ok = new Set(B.spellList(p.cls, p.sub, B.maxSpellLevel(p.cls, p.level, p.sub), b().picks['Spell schools'], p.level).map(s => s.name)), always = B.alwaysPrepared(b());
+        (B.STAPLES[p.cls] || []).filter(n => ok.has(n) && !always.includes(n)).forEach(n => { const s = E.findSpell(n), xs = p.src[s.level ? 'spells' : 'cantrips'];
+          if (!xs.includes(n)) toggle(xs, n, s.level ? nS() : nC()); }); break; }
       default: return;
     }
     if (c === 'next' || c === 'back') st.q = '';   // a search belongs to its step
@@ -265,7 +281,7 @@
     render();
   }
   // Improvement points left to hand out: two per Ability Score Improvement level, less two per feat taken instead.
-  const asiPoints = () => Math.max(0, B.asiCount(b().cls, L()) - (b().feats || []).length) * 2;
+  const asiPoints = () => Math.max(0, B.asiTotal(b()) - (b().feats || []).length) * 2;
   function finish() {
     // a sidekick's spells: only the list changes
     const sheet = st.prev && st.prev.sidekick ? Object.assign({}, st.prev, { spells: B.spellRows(b().cantrips.concat(b().spells)), picked: { cantrips: b().cantrips, spells: b().spells } })
@@ -350,7 +366,7 @@
     // A new hero from scratch. onDone(sheet, riders)
     open: onDone => start({ b: fresh(), title: 'New hero', done: 'Create hero', onDone }),
     // Level up a hero the creator made: new level, subclass at 3, improvements, new choices, spells.
-    levelUp: (c, onDone) => { const nb = again(c); nb.level = Math.min(20, +c.level + 1); start({ b: nb, prev: c, title: 'Level up', done: 'Level up', onDone }); },
+    levelUp: (c, onDone) => { const nb = again(c); nb.level = Math.min(20, +c.level + 1); start({ b: nb, prev: c, to: nb.cls, title: 'Level up', done: 'Level up', onDone }); },
     // Change the cantrips and prepared spells only.
     spells: (c, onDone) => start({ b: c.sidekick ? Object.assign(fresh(), { cls: c.className, level: +c.level }, c.picked || {}) : again(c), prev: c, only: ['spells'], title: 'Spells', done: 'Save spells', onDone }),
     sidekick: (level, onDone) => { sk = { cls: B.sidekickClasses()[0], level: level || 1, name: '', q: '', picks: {}, ans: { asi: [], skills: [], expertise: [] }, onDone }; sidekickRender(); $('dlg').showModal(); $('dlg').scrollTop = 0; },

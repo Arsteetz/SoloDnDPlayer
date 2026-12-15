@@ -373,3 +373,32 @@ console.log('interaction fix tests passed');
   assert.ok(Object.keys(SPECIES).every(n => B.speciesInfo(n).traits.every(t => t.text)), 'every trait keeps its text');
   console.log('species card tests passed');
 }
+
+// Multiclassing: b.more holds the classes after the first; each class's features go by its own level.
+{
+  const fw = mk('Fighter', 5, { sub: 'Champion', more: [{ cls: 'Wizard', sub: '', level: 2, cantrips: ['Fire Bolt'], spells: ['Shield'] }] }), s = B.derive(fw), names = s.trackers.map(t => t.name);
+  assert.deepEqual(s.classes, [{ className: 'Fighter', level: 3, subClass: 'Champion' }, { className: 'Wizard', level: 2, subClass: '' }]);
+  assert.ok(names.includes('Action Surge') && names.includes('Improved Critical') && names.includes('Arcane Recovery')); assert.ok(!names.includes('Extra Attack'), 'Fighter 3 has no Extra Attack');
+  const con = T.mod(s.stats.con); assert.equal(+s.maxHp, 10 + con + 2 * (6 + con) + 2 * (4 + con) + 5, 'd10 first level, then each class\'s average (Dwarf +1 a level)');
+  assert.deepEqual([s.spellSlots[1].max, s.spellSlots[2].max], [3, 0]); assert.equal(s.spellAbility, 'int'); assert.ok(s.saves.str && !s.saves.int, 'saves of the first class only');
+  assert.ok(s.spells.some(x => x.name === 'Shield')); assert.equal(F.derive(s).classLevel('Wizard'), 2);
+  assert.equal(B.asiTotal(fw), 0); assert.equal(B.asiTotal({ ...fw, level: 6 }), 1, 'Fighter 4 / Wizard 2');
+  assert.ok(!B.derive(mk('Fighter', 5)).classes, 'one class: no classes list');
+  // two casters: the Multiclass Spellcaster table, and each class's spells with its own ability
+  const cw = B.derive(mk('Cleric', 5, { sub: 'Life Domain', spells: ['Bless'], more: [{ cls: 'Wizard', level: 2, cantrips: [], spells: ['Magic Missile'] }] }));
+  assert.deepEqual([1, 2, 3].map(n => cw.spellSlots[n].max), [4, 3, 2]); assert.equal(cw.spellAbility, 'wis'); assert.equal(cw.spells.find(x => x.name === 'Magic Missile').ability, 'int'); assert.ok(!cw.spells.find(x => x.name === 'Bless').ability);
+  const ws = B.derive(mk('Warlock', 5, { more: [{ cls: 'Sorcerer', level: 3 }] }));
+  assert.deepEqual([ws.spellSlots[1].max, ws.spellSlots[2].max], [6, 2], 'Pact Magic slots join the others'); assert.ok(!ws.pactMagic);
+  // a second class's Fighting Style and Expertise are asked apart; Bard, Ranger and Rogue give one skill
+  const pf = mk('Paladin', 3, { picks: { 'Fighting Style': 'Defense', 'Fighting Style (Fighter)': 'Archery' }, more: [{ cls: 'Fighter', level: 1 }] });
+  assert.deepEqual(B.choicesOf(pf).map(x => x.name).filter(n => /Style/.test(n)), ['Fighting Style', 'Fighting Style (Fighter)']); assert.ok(B.derive(pf).feats.some(f => f.name === 'Archery'));
+  assert.ok(!B.choicesOf(pf).find(x => x.name === 'Fighting Style (Fighter)').options.some(o => o.name === 'Defense'), 'a style is taken once');
+  const rb = mk('Rogue', 3, { more: [{ cls: 'Bard', level: 2 }], picks: { 'Bard multiclass: skills': ['arcana'] } }), keys = B.multiOf(rb).map(m => m.key);
+  assert.ok(keys.includes('Bard multiclass: skills') && keys.includes('Expertise: expertise') && keys.includes('Expertise (Bard): expertise')); assert.ok(B.derive(rb).skills.arcana);
+  assert.equal(B.derive(rb).trackers.find(t => t.name === 'Bardic Inspiration').max, Math.max(1, T.mod(B.finalScores(rb).cha)));
+  assert.deepEqual(B.ridersFor(mk('Fighter', 3, { more: [{ cls: 'Rogue', level: 1 }] })).map(r => r.name).filter(n => n === 'Sneak Attack'), ['Sneak Attack']);
+  // 13 in the primary ability of the classes you have and of the new one
+  const st = (o, cls) => B.multiclassProblem(mk('Fighter', 3, { base: Object.assign({ str: 15, dex: 10, con: 13, int: 10, wis: 10, cha: 10 }, o) }), cls);
+  assert.equal(st({ int: 13 }, 'Wizard'), ''); assert.equal(st({}, 'Wizard'), 'Needs INT 13'); assert.equal(st({ str: 10, dex: 13, wis: 12 }, 'Monk'), 'Needs WIS 13'); assert.equal(st({ str: 10, int: 15 }, 'Wizard'), 'Needs STR or DEX 13');
+  console.log('multiclass tests passed');
+}
