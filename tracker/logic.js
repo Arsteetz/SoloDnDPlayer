@@ -546,7 +546,8 @@
     Flask: 0.02, 'Grappling Hook': 2, "Healer's Kit": 5, 'Holy Water': 25, 'Hunting Trap': 5, Ink: 10, 'Ink Pen': 0.02, Jug: 0.02, Ladder: 0.1, Lamp: 0.5, 'Lantern, Bullseye': 10, 'Lantern, Hooded': 5, Lock: 10, 'Magnifying Glass': 100, Manacles: 2, Map: 1, Mirror: 5, Net: 1, Oil: 0.1,
     Paper: 0.2, Parchment: 0.1, Perfume: 5, 'Poison, Basic': 100, Pole: 0.05, 'Pot, Iron': 2, 'Potion of Healing': 50, Pouch: 0.5, "Priest's Pack": 33, Quiver: 1, 'Ram, Portable': 4, Rations: 0.5, Robe: 1, Rope: 1, Sack: 0.01, "Scholar's Pack": 40, Shovel: 2, 'Signal Whistle': 0.05,
     'Spell Scroll (Cantrip)': 30, 'Spell Scroll (Level 1)': 50, 'Spikes, Iron': 1, Spyglass: 1000, String: 0.1, Tent: 2, Tinderbox: 0.5, Torch: 0.01, Vial: 1, Waterskin: 0.2 };
-  const priceOf = name => { const k = Object.keys(PRICES).find(k => k.toLowerCase() === String(name || '').trim().toLowerCase()); return k ? { name: k, gp: PRICES[k] } : null; };
+  const PRICE_KEYS = new Map(Object.keys(PRICES).map(k => [k.toLowerCase(), k]));   // the Character page looks up every price on each redraw
+  const priceOf = name => { const k = PRICE_KEYS.get(String(name || '').trim().toLowerCase()); return k ? { name: k, gp: PRICES[k] } : null; };
   const coins = gp => `${Math.round(gp * 100) / 100} GP`;   // gold kept to the copper
   // Buying n of an item with gp in the purse: { ok, cost, left }. Selling fetches half the cost.
   const buy = (gp, name, n = 1) => { const p = priceOf(name), cost = p ? Math.round(p.gp * n * 100) / 100 : 0; return { ok: !!p && gp >= cost, cost, left: Math.round((gp - cost) * 100) / 100 }; };
