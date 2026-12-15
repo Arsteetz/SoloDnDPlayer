@@ -95,12 +95,22 @@
     R = { label, bonus, why, kind, o, cond, adv: a && !cond.dis.length ? 'adv' : cond.dis.length && !a ? 'dis' : 'normal', dc: '', extra: '', res: null };
     renderRoll(); if (!$('dlg').open) $('dlg').showModal();
   }
+  // The roll dialog's ability and tool boxes changed: the bonus and what applies to the roll follow.
+  function rollWith(ab, tool) {
+    const p = P(C()), o = R.o, pb = o.tool && o.tool.prof ? p.pb : 0, was = R.bonus - p.mods[o.ability] - pb;   // was: what is not the ability or the tool (skill proficiency, items)
+    if (tool) Object.assign(o.tool, tool); o.ability = ab || o.ability;
+    const why = (o.tool && o.tool.skill ? ['a skill that applies with the tool'] : []).concat(adv(p, 'check_' + o.ability, ...(o.skill ? ['skill_' + o.skill] : [])));
+    const old = R; d20Test(R.label, was + p.mods[o.ability] + (o.tool && o.tool.prof ? p.pb : 0), why, 'check', o);
+    R = Object.assign({}, old, { bonus: R.bonus, why: R.why, cond: R.cond, adv: R.adv }); renderRoll();   // the DC, what follows the roll and the rest stay
+  }
   function renderRoll() {
     const cm = R.cond, b = R.bonus - cm.penalty, dc = parseInt(R.dc, 10), fx = (R.kind === 'save' || R.kind === 'check' ? P(C()).d20Dice(R.kind) : []).concat(extraFx(R.extra));
     const why = [R.why.length && `Advantage from ${R.why.join(', ')}`, cm.adv.length && `Advantage: ${cm.adv.join(', ')}`, cm.dis.length && `Disadvantage: ${cm.dis.join(', ')}`, cm.penalty && `-${cm.penalty} from Exhaustion`].filter(Boolean);
     let h = `<h2>${esc(R.label)}</h2>${cm.autoFail ? `<p class="instr">${esc(cm.autoFail)}.</p>` : ''}
       <label>DC <input id="rollDc" type="number" inputmode="numeric" min="1" max="40" placeholder="optional" value="${esc(R.dc)}"></label>
       <div class="chips">${[5, 10, 15, 20, 25, 30].map(n => `<button class="chip ${dc === n ? 'on' : ''}" data-act="rollDc" data-v="${n}">${n}</button>`).join('')}</div>
+      ${R.kind === 'check' && R.o.ability ? `<div class="row gap wrap small"><label>Ability <select id="rollAbil" title="A skill can go with another ability when the situation calls for it">${T.ABILS.map(a => `<option value="${a}" ${a === R.o.ability ? 'selected' : ''}>${ABN[a]}</option>`).join('')}</select></label>
+        ${R.o.tool ? `<label><input type="checkbox" id="rollToolProf" ${R.o.tool.prof ? 'checked' : ''}> Proficient with the tool</label><label><input type="checkbox" id="rollToolSkill" ${R.o.tool.skill ? 'checked' : ''}> A skill of yours applies too (Advantage)</label>` : ''}</div>` : ''}
       ${advSeg(R.adv)}${extraIn(R.extra)}`;
     if (why.length) h += `<p class="small muted">${esc(why.join('. '))}</p>`;
     if (R.res) h += `<p class="result">${R.res}</p>`;
@@ -554,6 +564,7 @@
         <button class="ghost danger" data-act="removeHero">Remove ${esc(c.name || 'this hero')}</button></div></section>
       <section class="card"><h2>Skills <span class="muted small">tap to roll</span></h2><div class="skills">
         ${Object.keys(T.SKILLS).map(s => `<button data-act="skill" data-s="${s}" class="${c.expertise[s] ? 'exp' : c.skills[s] ? 'prof' : ''}"><span>${T.SKILL_NAMES[s]}${adv(p, 'skill_' + s).length ? ' ▲' : ''}</span><b>${T.sign(skillBonus(c, p, s))}</b></button>`).join('')}
+        <button data-act="toolCheck" title="A check with a tool: your ability modifier, plus your Proficiency Bonus if you are proficient with it"><span>Tool check</span><b>${T.sign(p.mods.dex + p.pb)}</b></button>
       </div></section>
       <section class="card"><div class="row"><h2>Inventory and magic items</h2><span class="muted small">${+((c.currency || {}).gp) || 0} GP</span></div>
         <p class="muted small">Equip a magic item (and attune to it if it asks) and what it does is applied for you: AC, saves, attacks. Items with a use or charges get a button on the Play page. Attuned: ${p.attuned}/${p.attuneMax}.</p>
@@ -824,9 +835,23 @@
   let A = null; // { w | sp, targetId, adv, outcome, picks, dmgDone, ... }
   const targetNow = () => S.enemies.find(e => e.id == A.targetId);
   const picksNow = () => A.picks.map(x => { const r = HERO().riders.find(y => y.id === x.id); return r && { id: x.id, name: r.name, ...r.options[x.i] }; }).filter(Boolean);   // a spent smite is gone
+  // How a weapon is held, for the engine (Versatile: the larger die in two hands, which a Shield rules out).
+  window.Equip = { hands: (d, w) => ({ both: !!w.twoHands && !d.shield }) };
+  const propsOf = wp => ((wp || {}).info || {}).props || [];
+  // A weapon attack leaves the hand: one piece of ammunition gone (counted when the inventory has a line for it), and a Loading weapon has fired for this action.
+  function shoot() {
+    const c = C(), wp = A.w && wpOf(c, P(c), A.w); if (!wp || A.shot) return; A.shot = true;
+    if (S.combat && propsOf(wp).includes('LD')) { const t = turnOf(c); (t.ld = t.ld || {})[A.w.name] = +t.action || 0; }
+    const am = propsOf(wp).includes('A') && T.ammoFor(wp.info.name || A.w.name, c.inventory);
+    if (am && am.item && +am.item.qty > 0) { am.item.qty = +am.item.qty - 1; if (S.combat) (c.ammoUsed = c.ammoUsed || {})[am.item.id] = (c.ammoUsed[am.item.id] || 0) + 1; }
+  }
   function openAttack(w) {
-    const c = C(), snap = ecSnap(c); if (!payTurn(c, 'attack', `attack with ${w.name}`, { light: isLight(w) })) return;
-    const p = P(c), wp = wpOf(c, p, w), targetId = (S.enemies.find(e => e.hp > 0) || {}).id || '';
+    const c = C(), snap = ecSnap(c), p = P(c), wp = wpOf(c, p, w), t0 = S.combat && turnOf(c);
+    const am = propsOf(wp).includes('A') && T.ammoFor(wp.info.name || w.name, c.inventory);
+    if (am && am.item && !(+am.item.qty > 0)) return toast(`<b>${esc(c.name || 'Hero')}</b> has no ${esc(am.kind)} left for the ${esc(w.name)}. Add some to the inventory, or remove the empty line to stop counting.`);
+    if (t0 && myTurn(c) && +t0.attacks > 0 && propsOf(wp).includes('LD') && (t0.ld || {})[w.name] === (+t0.action || 0)) return toast(`<b>${esc(w.name)}</b> has the Loading property: one shot for each action, Bonus Action or Reaction, however many attacks you have.`);
+    if (!payTurn(c, 'attack', `attack with ${w.name}`, { light: isLight(w) })) return;
+    const targetId = (S.enemies.find(e => e.hp > 0) || {}).id || '';
     // the engine's own Advantage (Vex, Steady Aim, Reckless Attack, Grappler) on top of the profile's
     const m = wp ? HS.attackMods(c, p, env(), { wp, target: S.enemies.find(e => e.id == targetId) }) : { adv: [] };
     const why = wp ? [...new Set(adv(p, 'attack_' + wp.ability, 'attack_any').concat(m.adv, foeFxOn(S.enemies.find(e => e.id == targetId), 'attackersAdv')))] : [];   // Faerie Fire on the target
@@ -856,7 +881,8 @@
   const rangedNow = () => (A.sp ? !!(A.def && A.def.attack && A.def.attack !== 'melee') : T.weaponKind(A.w) === 'ranged');
   // The hero's attack on the target now: its features' Advantage (A.why) with the conditions; a hit within 5 ft of a Paralyzed foe is a crit.
   function heroCond() {
-    const c = C(), t = targetNow(), m = A.cond = condMods(heroLooks(c), t ? looks(t, (monOf(t) || {}).senses) : null, rangedNow(), Object.assign({ cover: A.cover, longRange: A.longRange, hostileNearby: A.near, within5: A.w5, ability: A.w ? (wpOf(c, P(c), A.w) || A.w).ability : abOf(c, P(c), A.sp) }, SIGHT[A.sight])), adv = A.why.length || m.adv.length;
+    const c = C(), t = targetNow(), hw = A.w && wpOf(c, P(c), A.w), hv = hw && hw.heavy && P(c).scores[hw.ranged ? 'dex' : 'str'] < 13;
+    const m = A.cond = condMods(heroLooks(c), t ? looks(t, (monOf(t) || {}).senses) : null, rangedNow(), Object.assign({ dis: hv ? `Heavy weapon under ${hw.ranged ? 'Dexterity' : 'Strength'} 13` : undefined, cover: A.cover, longRange: A.longRange, hostileNearby: A.near, within5: A.w5, ability: A.w ? (wpOf(c, P(c), A.w) || A.w).ability : abOf(c, P(c), A.sp) }, SIGHT[A.sight])), adv = A.why.length || m.adv.length;
     A.adv = adv && !m.dis.length ? 'adv' : m.dis.length && !adv ? 'dis' : 'normal';
   }
   // A granted spell's free casts left (row.free {res, used, cost, share}): the feature's or feat's uses it spends (cost each), else once per
@@ -948,7 +974,8 @@
     } else if (!A.outcome) {
       h += advSeg(A.adv) + `<div class="row gap"><label>Cover <select id="atkCover">${[['', 'None'], ['half', 'Half (+2 AC)'], ['three-quarters', 'Three-quarters (+5 AC)'], ['total', 'Total']].map(([v, l]) => `<option value="${v}" ${(A.cover || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`
         + `${rangedNow() ? `<label class="small"><input type="checkbox" id="atkLong" ${A.longRange ? 'checked' : ''}> Long range</label><label class="small"><input type="checkbox" id="atkNear" ${A.near ? 'checked' : ''}> Enemy within 5 ft</label>` : ''}</div>`
-        + sightSel('atkSight', A.sight) + (near5Matters(target) ? near5Box('atkW5', A.w5, rangedNow()) : '') + extraIn(A.extra);
+        + sightSel('atkSight', A.sight) + (near5Matters(target) ? near5Box('atkW5', A.w5, rangedNow()) : '') + extraIn(A.extra)
+        + (vd => (vd && !rangedNow() && !c.sidekick ? `<label class="small"><input type="checkbox" id="atkTwo" ${A.w.twoHands && !c.shield ? 'checked' : ''} ${c.shield ? 'disabled' : ''}> Two hands (Versatile: ${esc(vd.slice(2))})${c.shield ? ', not with a Shield' : ''}</label>` : ''))(A.w && propsOf(wpOf(c, P(c), A.w)).find(x => x.startsWith('V:')));
       const cm = A.cond || {}, ab = n.bonus - (cm.penalty || 0), py = target && T.foeParry(monOf(target)), cw = [A.why.length && `Advantage from ${A.why.join(', ')}`, (cm.adv || []).length && `Advantage: ${cm.adv.join(', ')}`, (cm.dis || []).length && `Disadvantage: ${cm.dis.join(', ')}`, cm.coverAC && `${cm.cover[0].toUpperCase() + cm.cover.slice(1)} cover: +${cm.coverAC} to its AC`, cm.penalty - (cm.coverAC || 0) && `-${cm.penalty - (cm.coverAC || 0)} from Exhaustion`, cm.autoFail,
         cm.autoCrit && 'A hit is a Critical Hit (within 5 ft)', !auto() && py && !(py.melee && rangedNow()) && `${target.name} can use ${py.name} as a Reaction: +${py.n} AC against a hit`].filter(Boolean);
       if (cw.length) h += `<p class="small muted">${esc(cw.join('. '))}</p>`;
@@ -1572,6 +1599,9 @@
     S.roster.forEach(({ char: x }) => { const p = P(x), off = (x.fxOn || []).filter(nm => endsOnOf(p, nm) === 'combat'); x.fxOn = (x.fxOn || []).filter(nm => !off.includes(nm)); delete x.econ; delete x.init;
       if (off.length) log(`<b>${esc(off.join(', '))}</b> ends (${esc(x.name || 'Hero')}).`); });
     S.enemies.forEach(e => { delete e.econ; });
+    // Ammunition: a minute's search after the fight finds half of what was shot (rounded down)
+    S.roster.forEach(({ char: x }) => { Object.entries(x.ammoUsed || {}).forEach(([id, n]) => { const it = (x.inventory || []).find(i => i.id == id), back = Math.floor(n / 2);
+      if (it && back) { it.qty = +it.qty + back; log(`${esc(x.name || 'Hero')} recovers ${back} of ${n} ${esc(it.name)} (1 minute's search).`); } }); delete x.ammoUsed; });
     if (mindsOn()) MI().end();
     S.combat = null; log(`<b>Combat ends</b> after ${n} round${n === 1 ? '' : 's'}.`); toast(`Combat over after ${n} round${n === 1 ? '' : 's'}.`);
   }
@@ -1778,6 +1808,7 @@
       case 'init': { const p = P(c), notes = HS.onInitiative(c, p, env()); if (notes.length) log(`<b>Initiative</b>${noteHtml(notes)}`); return d20Test('Initiative', p.initBonus, adv(p, 'initiative'), 'initiative'); }
       case 'check': { const p = P(c); return d20Test(`${ABN[b.dataset.a]} check`, p.mods[b.dataset.a], adv(p, 'check_' + b.dataset.a), 'check', { ability: b.dataset.a }); }
       case 'save': { const p = P(c), a = b.dataset.a, vs = ($('saveVs') || {}).value || ''; return d20Test(`${ABN[a]} save${vs ? ` vs ${vs}` : ''}`, saveOf(c, p, a), adv(p, 'save_' + a, ...(vs ? ['save_vs_' + vs] : [])), 'save', { ability: a, against: vs }); }
+      case 'toolCheck': { const p = P(c); return d20Test('Tool check', p.mods.dex + p.pb, adv(p, 'check_dex'), 'check', { ability: 'dex', tool: { prof: true, skill: false } }); }
       case 'skill': { const p = P(c), k = b.dataset.s; return d20Test(T.SKILL_NAMES[k], skillBonus(c, p, k), adv(p, 'skill_' + k, 'check_' + T.SKILLS[k]), 'check', { ability: T.SKILLS[k], skill: k, proficient: !!c.skills[k] }); }
       case 'toggle': return toggleFeature(b.dataset.n);
       case 'feat': return useFeature(b.dataset.n, id, b.dataset.o, +b.dataset.up || 0);
@@ -1939,7 +1970,7 @@
       case 'rollDc': R.dc = R.dc == b.dataset.v ? '' : b.dataset.v; return renderRoll();
       case 'rollGo': return rollGo();
       case 'atkRoll': {
-        pay(); unhide(c, 'an attack'); helpUsed(c, 'attack'); const n = atkNow(), bonus = n.bonus - ((A.cond || {}).penalty || 0), r0 = T.rollD20(bonus, A.adv), t = targetNow();   // penalty: Exhaustion and cover
+        pay(); shoot(); unhide(c, 'an attack'); helpUsed(c, 'attack'); const n = atkNow(), bonus = n.bonus - ((A.cond || {}).penalty || 0), r0 = T.rollD20(bonus, A.adv), t = targetNow();   // penalty: Exhaustion and cover
         const fx = fxDice(P(c).d20Dice('attack').concat(extraFx(A.extra))); r0.total += fx.total;   // Bless and the extra modifier go in before the features see the total, as in every roll
         const r = t ? HS.onD20(c, P(c), env(), 'attack', r0, { dc: +t.ac, spell: !!A.sp }) : Object.assign({ note: '' }, r0);   // Peerless Aim, Lucky...
         A.nat = r.nat; A.outcome = r.forceHit && r.nat < n.crit ? 'hit' : T.attackOutcome(r.nat, r.total, t ? t.ac : null, n.crit);
@@ -1952,7 +1983,7 @@
         if (A.outcome === 'miss') graze(); else spellLands();
         return renderAttack();
       }
-      case 'atkSet': pay(); if (['hit', 'miss', 'crit'].includes(b.dataset.v) && (A.w || (A.def && A.def.attack))) { unhide(c, 'an attack'); helpUsed(c, 'attack'); } A.outcome = b.dataset.v; if (A.outcome === 'miss') { log(`<b>${esc((A.w || A.sp).name)}</b> misses.`); graze(); } else spellLands(); return renderAttack();
+      case 'atkSet': pay(); if (['hit', 'miss', 'crit'].includes(b.dataset.v) && (A.w || (A.def && A.def.attack))) { shoot(); unhide(c, 'an attack'); helpUsed(c, 'attack'); } A.outcome = b.dataset.v; if (A.outcome === 'miss') { log(`<b>${esc((A.w || A.sp).name)}</b> misses.`); graze(); } else spellLands(); return renderAttack();
       case 'pick': {   // one option per rider; a rider with multi (Improved Cunning Strike) takes up to that many
         const i = +b.dataset.i, had = A.picks.some(p => p.id == id && p.i === i), r = HERO().riders.find(x => x.id == id) || {};
         const mine = A.picks.filter(p => p.id == id && p.i !== i);
@@ -2117,6 +2148,9 @@
     else if (t.id === 'mindsSel') { S.minds = t.value; save(); }
     else if (t.dataset && t.dataset.act === 'foeScript') { const e = S.enemies.find(x => x.id == t.dataset.id); e.script = t.value; delete e.ask; if (t.value === 'fearless' && S.combat) MI().stay(e.id); render(); }
     else if (t.dataset && t.dataset.act === 'foeIntent') { MI().set(t.dataset.id, t.value); render(); }
+    else if (t.id === 'rollAbil' && R) rollWith(t.value);
+    else if ((t.id === 'rollToolProf' || t.id === 'rollToolSkill') && R) rollWith(null, { [t.id === 'rollToolProf' ? 'prof' : 'skill']: t.checked });
+    else if (t.id === 'atkTwo') { A.w.twoHands = t.checked; renderAttack(); }
     else if (t.id === 'atkW5') { A.w5 = t.checked; heroCond(); renderAttack(); }
     else if (t.id === 'foeW5' || t.id === 'foeSight' || t.id === 'foeCover') { FA[{ foeW5: 'w5', foeSight: 'sight', foeCover: 'cover' }[t.id]] = t.id === 'foeW5' ? t.checked : t.value; foeMode(); renderFoe(); }
     else if (t.id === 'atkNear' || t.id === 'atkSight') { A[t.id === 'atkNear' ? 'near' : 'sight'] = t.id === 'atkNear' ? t.checked : t.value; heroCond(); renderAttack(); }
@@ -2140,7 +2174,7 @@
     if (ev.target.id === 'crQ2' && pickFor) { pickFor.q = ev.target.value; openCreatures(pickFor.kind, pickFor.s); const i = $('crQ2'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
   });
   $('dlg').addEventListener('close', () => {
-    if (A && A.ec && !(A.paid || A.outcome || A.dmgDone)) A.ec.x.econ = A.ec.was;   // closed before anything was rolled: nothing spent
+    if (A && A.ec && !(A.paid || A.shot || A.outcome || A.dmgDone)) A.ec.x.econ = A.ec.was;   // closed before anything was rolled: nothing spent
     if (FA && FA.ec && !FA.paid) FA.ec.x.econ = FA.ec.was;
     if (R && R.ec && !R.res) R.ec.x.econ = R.ec.was;   // an action's check, closed before the roll
     A = null; FA = null; R = null; Q = null; $('dlgBody').innerHTML = ''; render(); });
