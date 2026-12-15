@@ -23,28 +23,37 @@
     spellSlots: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => [n, { max: 0, used: 0 }])),
   });
 
+  // The journal's lines are saved under their own key and only when they change (jDirty): they are most of a long campaign's
+  // save, and the rest is written on every tap. Whatever adds, deletes or replaces lines sets jDirty.
+  const JKEY = 'mobileTracker.journal'; let jDirty = false;
   let S = load();
   function load() {
     try {
       const s = JSON.parse(localStorage.getItem(KEY));
       if (s && s.char) { s.roster = [{ char: s.char, riders: s.riders || [] }]; s.active = 0; delete s.char; delete s.riders; }   // saves from before the party
-      if (s && s.roster && s.roster.length) { if (s.tab === 'log') s.tab = 'fight'; s.journal = s.journal || { day: 1, days: {}, entries: [] }; return s; }
+      if (s && s.roster && s.roster.length) { if (s.tab === 'log') s.tab = 'fight'; s.journal = s.journal || { day: 1, days: {}, entries: [] };
+        // lines inside the main save: an older save or a campaign just imported. They win, and the first save moves them out.
+        if (Array.isArray(s.journal.entries)) jDirty = true; else { let j = null; try { j = JSON.parse(localStorage.getItem(JKEY)); } catch (e) { /* a damaged journal doesn't cost the heroes */ } s.journal.entries = Array.isArray(j) ? j : []; }
+        return s; }
     } catch (e) { /* fall through to a fresh state */ }
+    jDirty = true;   // a fresh start: no older journal is left behind
     return { mode: 'auto', tab: 'fight', roster: [{ char: blankChar(), riders: [] }], active: 0, enemies: [], log: [], round: 1, journal: { day: 1, days: {}, entries: [] } };
   }
   // The campaign is turned into text once per save: the same text is what Undo compares and keeps, with the tab and dice mode put in front for storage.
-  const body = () => JSON.stringify({ ...S, tab: undefined, mode: undefined });
+  const body = () => JSON.stringify({ ...S, tab: undefined, mode: undefined, journal: { ...S.journal, entries: undefined } });
   const save = () => {
-    const t = body(), head = JSON.stringify({ tab: S.tab, mode: S.mode });
-    try { localStorage.setItem(KEY, head === '{}' ? t : `${head.slice(0, -1)},${t.slice(1)}`); } catch (e) { toast('Could not save: storage is full.'); } track(t); };
+    const t = body(), head = JSON.stringify({ tab: S.tab, mode: S.mode }), jd = jDirty;
+    // the journal first: if it doesn't fit, the main save (which may still hold an older save's lines) is left as it was
+    try { if (jd) { localStorage.setItem(JKEY, JSON.stringify(S.journal.entries)); jDirty = false; } localStorage.setItem(KEY, head === '{}' ? t : `${head.slice(0, -1)},${t.slice(1)}`); } catch (e) { toast('Could not save: storage is full.'); } track(t, jd); };
 
   // ---------- undo ----------
   // Every save that changed the campaign (the tracker and the Solo state; not the tab or dice mode) keeps the state before it.
   // shortcut: the steps live in memory only, so a reload starts with none; keep them in storage if that matters.
   const UNDO_MAX = 30, undos = [];
-  let now = null, inDlg = false;   // now: { t: the campaign as text, so: the Solo state as text }; inDlg: a step was already recorded in the dialog that is open
-  function track(t) {
-    const x = { t, so: localStorage.getItem('mobileTracker.solo') }, open = $('dlg').open; if (now && x.t === now.t && x.so === now.so) { if (!open) inDlg = false; return; }
+  let now = null, inDlg = false;   // now: { t: the campaign as text, so: the Solo state as text, j: the journal's lines }; inDlg: a step was already recorded in the dialog that is open
+  function track(t, jd) {
+    const x = { t, so: localStorage.getItem('mobileTracker.solo') }, open = $('dlg').open; if (now && x.t === now.t && x.so === now.so && !jd) { if (!open) inDlg = false; return; }
+    x.j = jd || !now ? S.journal.entries.slice() : now.j;   // a list of the same line objects, not a copy of their text
     // everything done while one dialog stays open (an attack: roll, damage, riders) is one Undo step
     if (now && !(inDlg && open)) { undos.push(now); if (undos.length > UNDO_MAX) undos.shift(); }
     inDlg = open; now = x; const b = $('undoBtn'); if (b) b.disabled = !undos.length;
@@ -52,7 +61,7 @@
   function undo() {
     if (!undos.length) return toast('Nothing to undo.');
     const was = (S.log[0] || {}).text, x = undos.pop();
-    S = Object.assign(JSON.parse(x.t), { tab: S.tab, mode: S.mode });
+    S = Object.assign(JSON.parse(x.t), { tab: S.tab, mode: S.mode }); S.journal.entries = x.j.slice();
     if (x.so == null) localStorage.removeItem('mobileTracker.solo'); else localStorage.setItem('mobileTracker.solo', x.so);
     window.SoloUI.reload();
     if ($('dlg').open) $('dlg').close();   // its own close handler renders
@@ -67,7 +76,7 @@
   // ---------- log + toast ----------
   // Every log line also goes to the journal, on today's in-game day; Clear on the Play page leaves the journal alone.
   function log(text) { S.log.unshift({ t: Date.now(), text }); S.log = S.log.slice(0, 200); jAdd('mech', text); }
-  const jAdd = (kind, text) => S.journal.entries.push({ t: Date.now(), day: S.journal.day, kind, text });
+  const jAdd = (kind, text) => { jDirty = true; S.journal.entries.push({ t: Date.now(), day: S.journal.day, kind, text }); };
   let toastTimer;
   function toast(html) {
     const el = $('toast'); el.innerHTML = html; el.hidden = false; el.onclick = () => { el.hidden = true; };   // tap to dismiss: it covers the page for 6 s
@@ -1150,8 +1159,8 @@
         const have = E.content.packs().map(p => p.name), missing = d.packs.filter(n => !have.includes(n));
         if (!confirm(`Load this campaign? It replaces every hero, enemy, the journal and the Solo state on this phone. Back up first if you want to keep them.${missing.length ? `\n\nIt was saved with content packs that are not loaded here: ${missing.join(', ')}. Its heroes keep their sheets, but what those packs add will not work until you load them.` : ''}`)) return;
         // both records or neither: if the second does not fit, the first goes back as it was
-        const was = [KEY, SOLO_KEY].map(k => localStorage.getItem(k)), back = () => [KEY, SOLO_KEY].forEach((k, i) => { try { if (was[i] == null) localStorage.removeItem(k); else localStorage.setItem(k, was[i]); } catch (e) { /* the old value fitted before */ } });
-        try { localStorage.setItem(KEY, JSON.stringify(d.tracker)); if (d.solo) localStorage.setItem(SOLO_KEY, JSON.stringify(d.solo)); else localStorage.removeItem(SOLO_KEY); }
+        const was = [KEY, SOLO_KEY, JKEY].map(k => localStorage.getItem(k)), back = () => [KEY, SOLO_KEY, JKEY].forEach((k, i) => { try { if (was[i] == null) localStorage.removeItem(k); else localStorage.setItem(k, was[i]); } catch (e) { /* the old value fitted before */ } });
+        try { localStorage.removeItem(JKEY); localStorage.setItem(KEY, JSON.stringify(d.tracker)); /* the file's journal is inside d.tracker: load() takes it from there */ if (d.solo) localStorage.setItem(SOLO_KEY, JSON.stringify(d.solo)); else localStorage.removeItem(SOLO_KEY); }
         catch (e) { back(); return toast('Could not load: storage is full. Nothing on this phone was changed.'); }
         return location.reload();   // every module (the Solo engine too) starts again from the loaded state
       }
@@ -1179,7 +1188,7 @@
   function resetAll() {
     if (!$('resetSure').checked) return;
     const packs = $('resetPacks').checked, go = () => location.reload();
-    [KEY, SOLO_KEY].concat(packs ? ['srd.contentPacks', 'soloDndPacksOn'] : []).forEach(k => localStorage.removeItem(k));
+    [KEY, SOLO_KEY, JKEY].concat(packs ? ['srd.contentPacks', 'soloDndPacksOn'] : []).forEach(k => localStorage.removeItem(k));
     if (packs) { const r = indexedDB.deleteDatabase('trackerPacks'); r.onsuccess = r.onerror = r.onblocked = go; } else go();   // the reload starts from nothing
   }
   function exportCampaign() {
@@ -2057,8 +2066,8 @@
       case 'jNextDay': pass('morning'); break;
       case 'jHour': pass(1); break;
       case 'jKind': jF.kind = b.dataset.k; break;
-      case 'jAddStory': { const t = ($('jStory').value || '').trim(); if (!t) return; S.journal.entries.push({ t: Date.now(), day: jShown, kind: 'story', text: t }); break; }
-      case 'jDel': S.journal.entries.splice(+b.dataset.i, 1); break;
+      case 'jAddStory': { const t = ($('jStory').value || '').trim(); if (!t) return; jDirty = true; S.journal.entries.push({ t: Date.now(), day: jShown, kind: 'story', text: t }); break; }
+      case 'jDel': jDirty = true; S.journal.entries.splice(+b.dataset.i, 1); break;
       case 'jExport': return jExport(!!b.dataset.all);
       default: return;
     }
