@@ -50,7 +50,7 @@
     'martialArts', 'mastery', 'masteryExtra', 'maxHealing', 'minTotal', 'noAdvAgainst', 'pactWeapon', 'passiveBuff', 'reliable', 'resist', 'save', 'saveProf',
     'sense', 'speed', 'spellAtk', 'spellDC', 'toHit', 'twf', 'ignoreResist', 'keepConcentration'];
   // Programmed triggers (engine/features.js rules). A pack can point a feature at one of these.
-  const HOOKS = ['arcaneRecovery', 'archdruid', 'brutalStrike', 'colossusSlayer', 'countercharm', 'cunningStrike', 'cuttingWords', 'darkOnesBlessing',
+  const HOOKS = ['arcaneRecovery', 'archdruid', 'blessedHealer', 'brutalStrike', 'colossusSlayer', 'countercharm', 'cunningStrike', 'cuttingWords', 'darkOnesBlessing',
     'darkOnesLuck', 'deflectAttacks', 'discipleOfLife', 'disciplinedSurvivor', 'divineSmite', 'divineStrike', 'eldritchSmite', 'firesBurn', 'frenzy', 'frostsChill',
     'grappler', 'halflingLuck', 'heroicWarrior', 'hillsTumble', 'holyNimbus', 'hordeBreaker', 'huntersMark',
     'hurlThroughHell', 'improveFate', 'indomitable', 'irresistible', 'lifedrinker', 'martialArts', 'mindlessRage',

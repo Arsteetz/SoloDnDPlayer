@@ -416,7 +416,7 @@
     if (use.save) { const dc = typeof use.save.dc === 'number' ? use.save.dc : 8 + p.pb + (use.save.dc === 'spell' ? (p.mods[spellAbil(c, p)] || 0) + p.spellDC : Math.max(...String(use.save.dc).split('|').map(a => p.mods[a] || 0)));
       parts.push(`${ABN[use.save.abil] || ''} save DC <b>${dc}</b>${use.save.half ? ' (half damage on a success)' : ''}${use.conditions ? `, or ${esc(use.conditions.join(', '))}` : ''}`); }
     if (!use.heal && !use.tempHp && !use.damage && (!opt || d.pick) && d.roll) { const dice = F.dice(d.roll, ctx); parts.push(auto() ? (r => `<b>${r.total}</b> <span class="muted">(${esc(r.text)})</span>`)(T.roll(dice)) : `roll <b>${esc(dice)}</b>`); }
-    const more = HS.postUse(c, p, Object.assign(env(), ask ? yourDice(ask) : {}), x).concat(HS.useExtras(c, use, { round: S.round, label }));   // Arcane Ward, Portent, slots for uses, Temp HP for allies, teleport; an effect on you, uses or a slot back
+    const more = HS.postUse(c, p, Object.assign(env(), ask ? yourDice(ask) : {}), x).concat(HS.useExtras(c, use, { round: S.round, label, allPact: p.has('Eldritch Master') }));   // Arcane Ward, Portent, slots for uses, Temp HP for allies, teleport; an effect on you, uses or a slot back
     const text = (opt && opt.text) || use.text || use.note || (!parts.length && !more.length && ((e.choice && e.choice.text) || d.text)) || '';
     const msg = `<b>${esc(label)}</b>${paidWith ? ` <span class="muted">(paid with ${esc(paidWith)})</span>` : ''}${parts.length ? ': ' + parts.join(', ') : ''}${text ? `<br><span class="small">${esc(text)}</span>` : ''}${noteHtml(more)}`;
     log(msg); toast(msg + alsoOn(p, [e.name, opt && opt.name])); render();
@@ -927,6 +927,9 @@
       const each = d && !d.heal && (d.damage || []).length > 1 ? d.damage.map(x => Object.assign(T.spellDice(Object.assign({}, d, { damage: [x], upcast: d.upcast && die(d.upcast.dice) === die(x.dice) ? d.upcast : undefined }), p.level, slot), { type: x.type })) : [sd];
       const parts = sd.dice ? each.map((x, i) => ({ label: each.length > 1 ? `${A.sp.name} (${x.type})` : A.sp.name, dice: x.dice + (plus && !i ? T.sign(plus) : ''), type: x.type })) : [];
       if (kind !== 'heal') picksNow().forEach(x => { if (x.dice) parts.push({ label: x.name, dice: T.resolveDice(x.dice, c), type: typeOf(x, sd.type) }); });
+      // Supreme Healing: healing dice of a spell or Channel Divinity use their maximum. Disciple of Life: a slot spell heals 2 + slot level more.
+      if (kind === 'heal' && p.of('maxHealing').length && (!A.sp.feature || /^Channel Divinity/.test(A.sp.name))) parts.forEach(x => { x.dice = String(F.diceMax(x.dice)); });
+      if (kind === 'heal' && p.hooks.discipleOfLife && A.slot > 0 && !A.sp.feature) parts.push({ label: 'Disciple of Life', dice: String(2 + A.slot + (A.high ? 1 : 0)), type: '' });
       return { name: A.sp.name, bonus: A.atk != null ? +A.atk : p.pb + p.mods[ab] + (p.spellAtk || 0), dc: A.dc || 8 + p.pb + p.mods[ab] + p.spellDC, parts, type: sd.type, crit: 20, kind, hits: sd.hits, m };
     }
     const wp = wpOf(c, p, A.w);
@@ -1046,6 +1049,8 @@
     if (n.kind === 'heal') {
       const ch = (S.roster[A.ally] || HERO()).char; if (+ch.hp === 0) ch.deathSaves = { successes: 0, failures: 0 };
       HS.heal(ch, P(ch), total); msg = `<b>${esc(n.name)}</b> heals ${esc(ch.name || 'hero')} for <b>${total}</b>${note} → ${ch.hp}/${HS.maxHp(ch, P(ch))} HP`;
+      // Blessed Healer: a slot spell that heals someone else heals you for 2 + slot level
+      const me = C(); if (A.slot > 0 && !A.sp.feature && ch !== me && P(me).hooks.blessedHealer) { const k = 2 + A.slot + (A.high ? 1 : 0); HS.heal(me, P(me), k); msg += `<br>${esc(me.name || 'You')}: <b>${k}</b> HP back (Blessed Healer) → ${me.hp}/${HS.maxHp(me, P(me))} HP`; }
     } else {
       let parts = typed || [{ amount: total, type: n.type }];
       if (A.outcome === 'saved') { total = Math.floor(total / 2); parts = parts.length === 1 ? [{ amount: total, type: parts[0].type }] : parts.map(x => ({ amount: Math.floor(x.amount / 2), type: x.type })); }
