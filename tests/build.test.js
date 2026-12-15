@@ -357,3 +357,9 @@ console.log('interaction fix tests passed');
   C.unregister('ranger-rider');
   console.log('ranger rider test passed');
 }
+// A pack monster can't take the name of a loaded monster under another key; loading the same pack again is not its own twin.
+{ const C = globalThis.SRDEngine.content, m = name => ({ name, cr: '0', ac: 10, hp: 1, abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, actions: [{ name: 'Hit', text: 'x' }] });
+  const twins = () => C.register({ id: 'test-twin', name: 'Test twin', version: 1, monsters: { 'Ogre Two': m('Ogre'), 'Own Beast': m('Own Beast') } }).problems.filter(x => x.level === 'error').map(x => `${x.entry}: ${x.message}`);
+  assert.deepEqual(twins().map(x => x.slice(0, 38)), ['Ogre Two: monster: the monster "ogre" ']); assert.equal(twins().length, 1, 'registered again');
+  C.unregister('test-twin');
+}

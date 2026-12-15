@@ -32,29 +32,32 @@
     } catch (e) { /* fall through to a fresh state */ }
     return { mode: 'auto', tab: 'fight', roster: [{ char: blankChar(), riders: [] }], active: 0, enemies: [], log: [], round: 1, journal: { day: 1, days: {}, entries: [] } };
   }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Could not save: storage is full.'); } track(); };
+  // The campaign is turned into text once per save: the same text is what Undo compares and keeps, with the tab and dice mode put in front for storage.
+  const body = () => JSON.stringify({ ...S, tab: undefined, mode: undefined });
+  const save = () => {
+    const t = body(), head = JSON.stringify({ tab: S.tab, mode: S.mode });
+    try { localStorage.setItem(KEY, head === '{}' ? t : `${head.slice(0, -1)},${t.slice(1)}`); } catch (e) { toast('Could not save: storage is full.'); } track(t); };
 
   // ---------- undo ----------
   // Every save that changed the campaign (the tracker and the Solo state; not the tab or dice mode) keeps the state before it.
   // shortcut: the steps live in memory only, so a reload starts with none; keep them in storage if that matters.
   const UNDO_MAX = 30, undos = [];
-  const snap = () => JSON.stringify({ t: { ...S, tab: undefined, mode: undefined }, so: localStorage.getItem('mobileTracker.solo') });
-  let now = null, inDlg = false;   // inDlg: a step was already recorded in the dialog that is open
-  function track() {
-    const x = snap(), open = $('dlg').open; if (x === now) { if (!open) inDlg = false; return; }
+  let now = null, inDlg = false;   // now: { t: the campaign as text, so: the Solo state as text }; inDlg: a step was already recorded in the dialog that is open
+  function track(t) {
+    const x = { t, so: localStorage.getItem('mobileTracker.solo') }, open = $('dlg').open; if (now && x.t === now.t && x.so === now.so) { if (!open) inDlg = false; return; }
     // everything done while one dialog stays open (an attack: roll, damage, riders) is one Undo step
     if (now && !(inDlg && open)) { undos.push(now); if (undos.length > UNDO_MAX) undos.shift(); }
     inDlg = open; now = x; const b = $('undoBtn'); if (b) b.disabled = !undos.length;
   }
   function undo() {
     if (!undos.length) return toast('Nothing to undo.');
-    const was = (S.log[0] || {}).text, x = JSON.parse(undos.pop());
-    S = Object.assign(x.t, { tab: S.tab, mode: S.mode });
+    const was = (S.log[0] || {}).text, x = undos.pop();
+    S = Object.assign(JSON.parse(x.t), { tab: S.tab, mode: S.mode });
     if (x.so == null) localStorage.removeItem('mobileTracker.solo'); else localStorage.setItem('mobileTracker.solo', x.so);
     window.SoloUI.reload();
     if ($('dlg').open) $('dlg').close();   // its own close handler renders
     jAdd('mech', `↩ Undone${was && was !== (S.log[0] || {}).text ? `: ${was}` : ''}`);   // journal only, so the step stays readable
-    inDlg = false; now = snap(); render(); toast('Undone.');
+    inDlg = false; now = null; render(); toast('Undone.');   // now = null: the save in render starts from here without recording a step
   }
   const hid = c => c.id || (c.id = uid());   // a sheet's own id, given the first time something needs to point at it
   const HERO = () => S.roster[S.active] || S.roster[0];   // the hero (or sidekick) on screen

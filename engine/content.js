@@ -507,8 +507,10 @@
         if (!s) return rep.error('monster: the name needs letters or digits');
         if (E.MONSTERS && E.MONSTERS[s] && !E.MONSTERS[s].pack) rep.error(`monster: "${s}" is an SRD monster; a pack can't replace it`);
         if (d.name !== undefined && (typeof d.name !== 'string' || !d.name.trim())) rep.error('monster: name must be text');
-        const nm = String(d.name || name).toLowerCase(), twin = Object.entries(E.MONSTERS || {}).find(([k, m]) => k !== s && String(m.name).toLowerCase() === nm);
-        if (twin) rep.error(`monster: the monster "${twin[0]}" already has the name "${d.name || name}"; the enemy list finds monsters by name`);
+        // the names of the loaded monsters, listed once per pack: a scan of every monster for each new one made a big bundle slow to load
+        if (!pending.monNames) { pending.monNames = new Map(); Object.entries(E.MONSTERS || {}).forEach(([k, m]) => { const n = String(m.name).toLowerCase(); pending.monNames.set(n, (pending.monNames.get(n) || []).concat(k)); }); }
+        const twin = (pending.monNames.get(String(d.name || name).toLowerCase()) || []).find(k => k !== s);
+        if (twin) rep.error(`monster: the monster "${twin}" already has the name "${d.name || name}"; the enemy list finds monsters by name`);
         if (!CR_OK(d.cr)) rep.error("monster: cr must be '0', '1/8', '1/4', '1/2' or 1-30");
         if (!(Number.isInteger(d.ac) && d.ac > 0)) rep.error('monster: ac must be a whole number');
         if (!(Number.isInteger(d.hp) && d.hp > 0)) rep.error('monster: hp must be a whole number above 0');
