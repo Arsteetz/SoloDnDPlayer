@@ -37,6 +37,9 @@
       if (!t) out.push(`No ${r.res} to restore.`); else { const n = r.dice ? T.roll(String(r.dice)).total : +r.n || 1, was = +t.used || 0; t.used = Math.max(0, was - n); out.push(`${t.name}: ${was - t.used} back.`); } }
     if (sb) { const ss = c.spellSlots || {}, lv = Object.keys(ss).map(Number).filter(l => l <= sb && +ss[l].used > 0).sort((a, b) => b - a)[0];
       if (lv) { ss[lv].used = +ss[lv].used - 1; out.push(`A level ${lv} spell slot comes back.`); } else out.push(`No spent spell slot of level ${sb} or lower.`); }
+    // Magical Cunning (use.pactRecover): half the Pact slots back, rounded up (all with o.allPact: Eldritch Master). Warlock-only slots.
+    if (use.pactRecover) { const ss = c.spellSlots || {}, s = ss[Object.keys(ss).find(l => +ss[l].max > 0)];
+      if (!c.pactMagic || !s) out.push('Take your Pact slots back by hand.'); else { const was = +s.used || 0; s.used = o.allPact ? 0 : Math.max(0, was - Math.ceil(+s.max / 2)); out.push(`Pact slots: ${was - s.used} back.`); } }
     return out;
   }
   // c: the sheet. p: F.derive(c). env: { enemies, roster (sheets), round, monsters, log(text), saveOf(sheet, ab), rollD20(bonus, adv) }

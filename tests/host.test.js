@@ -117,6 +117,9 @@ const wz = make({ species: 'Human', cls: 'Wizard', level: 5 }); wz.spellSlots[3]
 wz.trackers.push({ id: 9, name: 'Test Pool', max: 3, used: 3 });
 const notes = H.useExtras(wz, { self: { name: 'Flying', mods: { flySpeed: 30 }, rounds: 600 }, restore: { res: 'Test Pool', n: 2 }, slotBack: 3 }, { round: 4 });
 assert.equal(wz.spellFx[0].until, 604); assert.equal(wz.trackers.find(t => t.name === 'Test Pool').used, 1); assert.equal(wz.spellSlots[3].used, 0); assert.equal(notes.length, 3);
+// Magical Cunning: half the Pact slots back (rounded up), all of them with Eldritch Master
+const wl = make({ species: 'Human', cls: 'Warlock', level: 11 }); const pl = Object.values(wl.spellSlots).find(s => +s.max > 0); assert.ok(wl.pactMagic && pl.max === 3); pl.used = 3;
+H.useExtras(wl, { pactRecover: true }); assert.equal(pl.used, 1); pl.used = 3; H.useExtras(wl, { pactRecover: true }, { allPact: true }); assert.equal(pl.used, 0);
 // ignoreResist
 F.addFeats({ 'Test Adept2': { text: 'x', fx: [{ type: 'ignoreResist', value: ['Fire'] }] } }, { source: 'test' }); wz.feats = [{ name: 'Test Adept2' }];
 assert.deepEqual(F.derive(wz).ignoreResist, ['fire']);

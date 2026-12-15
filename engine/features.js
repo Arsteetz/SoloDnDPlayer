@@ -443,11 +443,11 @@
     Warlock: [
       { name: 'Eldritch Invocations', level: 1, text: 'Gain Invocations (1 at level 1, 3 at 2, 5 at 5, 6 at 7, 7 at 9, 8 at 12, 9 at 15, 10 at 18).', invocations: { 1: 1, 2: 3, 5: 5, 7: 6, 9: 7, 12: 8, 15: 9, 18: 10 } },
       { name: 'Pact Magic', level: 1, text: 'Your spell slots are all the same level and come back on a Short Rest.' },
-      { name: 'Magical Cunning', level: 2, uses: 1, recharge: 'long', act: 'free', text: '1-minute rite: regain up to half your Pact slots, rounded up (all of them at level 20).', use: { pactRecover: true } },
+      { name: 'Magical Cunning', level: 2, uses: 1, recharge: 'long', act: 'free', text: '1-minute rite: regain up to half your Pact slots, rounded up (all of them at level 20). Applied when you press Use.', use: { pactRecover: true } },
       { name: 'Contact Patron', level: 9, uses: 1, recharge: 'long', text: 'Cast Contact Other Plane without a slot to reach your patron; you succeed on its save. Press the card to cast it.', spells: { 9: ['Contact Other Plane'] }, spellsCard: true, use: { cast: 'Contact Other Plane' } },
       { name: 'Mystic Arcanum', level: 11, text: 'One spell each of level 6 (11), 7 (13), 8 (15) and 9 (17), each castable once per Long Rest without a slot.', spellsFree: true,
         spellPick: [[6, 11], [7, 13], [8, 15], [9, 17]].map(([level, from]) => ({ count: 1, level, lists: ['Warlock'], from })) },
-      { name: 'Eldritch Master', level: 20, text: 'Magical Cunning restores all your Pact slots.' }
+      { name: 'Eldritch Master', level: 20, text: 'Magical Cunning restores all your Pact slots. Applied automatically.' }
     ],
     Wizard: [
       { name: 'Ritual Adept', level: 1, text: 'Cast any ritual spell in your spellbook as a ritual without preparing it.' },
@@ -476,9 +476,9 @@
     'Life Domain': { cls: 'Cleric', features: [
       { name: 'Life Domain Spells', level: 3, text: 'Always prepared: Aid, Bless, Cure Wounds, Lesser Restoration (3); Mass Healing Word, Revivify (5); Aura of Life, Death Ward (7); Greater Restoration, Mass Cure Wounds (9).',
         spells: { 3: ['Aid', 'Bless', 'Cure Wounds', 'Lesser Restoration'], 5: ['Mass Healing Word', 'Revivify'], 7: ['Aura of Life', 'Death Ward'], 9: ['Greater Restoration', 'Mass Cure Wounds'] } },
-      { name: 'Disciple of Life', level: 3, text: 'Healing spells cast with a slot restore 2 + slot level extra HP.', hook: 'discipleOfLife' },
+      { name: 'Disciple of Life', level: 3, text: 'Healing spells cast with a slot restore 2 + slot level extra HP. Applied automatically.', hook: 'discipleOfLife' },
       { name: 'Preserve Life', level: 3, text: 'Channel Divinity: split 5 x Cleric level HP among Bloodied creatures (up to half their Max HP).', cdOption: { name: 'Preserve Life', use: { heal: '5*LEVEL', ally: true, capHalf: true } } },
-      { name: 'Blessed Healer', level: 6, text: 'When a slot spell heals someone else, you regain 2 + slot level HP.' },
+      { name: 'Blessed Healer', level: 6, text: 'When a slot spell heals someone else, you regain 2 + slot level HP. Applied automatically.', hook: 'blessedHealer' },
       { name: 'Supreme Healing', level: 17, text: 'Healing dice from spells and Channel Divinity use their maximum. Applied automatically.', fx: [{ type: 'maxHealing' }] }] },
     'Circle of the Land': { cls: 'Druid', features: [
       { name: 'Circle of the Land Spells', level: 3, text: 'Choose a land (arid, polar, temperate, tropical) after each Long Rest; its spells are always prepared.', choices: [
