@@ -614,14 +614,23 @@
   const armorOf = name => Object.keys(ARMOR).sort((a, b) => b.length - a.length).map(k => ARMOR[k])
     .find(a => new RegExp('\\b' + a.name.replace(/ Armor$/, '') + '\\b', 'i').test(String(name || ''))) || null;
   const isShield = name => /\bshield\b/i.test(String(name || ''));
-  // What a hero wears: the item they put on (c.armorName; '' is none). A sheet from before that wore the best armor it carries.
-  const wornArmor = c => (c.armorName != null ? armorOf(c.armorName)
+  // The armor an inventory line is: the kind you chose for it (it.armorBase), the one its pack entry names (def.armor: 'Plate Armor', or
+  // { base, quiet, dex }), else the kind in its name. quiet (mithral): no Disadvantage on Stealth and no Strength requirement; dex: the most
+  // Dexterity it takes, when not the kind's own (Serpent Scale Armor: 99, all of it). null: not known yet.
+  const tweak = (a, x) => (a && x && (x.quiet || x.dex != null) ? Object.assign({}, a, x.quiet ? { noisy: false, str: 0, quiet: true } : null, x.dex != null ? { dex: x.dex, dexOwn: x.dex } : null) : a);
+  function armorItem(it, def) {
+    const d = def && def.armor;
+    return tweak(armorOf(it.armorBase || (d && (d.base || (typeof d === 'string' ? d : ''))) || it.name), d);
+  }
+  // What a hero wears: c.armorIs { base, quiet } set when they put it on (c.armorName is the item; '' is none). A sheet from before
+  // that wore the armor its item's name says, or the best armor it carries.
+  const wornArmor = c => (c.armorIs ? tweak(ARMOR[c.armorIs.base], c.armorIs) : c.armorName != null ? armorOf(c.armorName)
     : c.armor && c.armor !== 'none' ? (c.inventory || []).map(i => armorOf(i.name)).filter(Boolean).sort((x, y) => y.base - x.base)[0] || null : null);
-  // Put armor on or take it off (item: an inventory name, '' for none) and pick up or put down the Shield: the sheet's AC box follows.
-  // What features and magic add (Unarmored Defense, Defense, +1 armor) is the engine's, on top of the box.
-  function dress(c, dexMod, item, shield) {
-    const a = armorOf(item);
-    Object.assign(c, { armorName: a ? item : '', armor: a ? a.kind : 'none', shield: !!shield, ac: String((a ? a.base + Math.min(dexMod, a.dex) : 10 + dexMod) + (shield ? 2 : 0)) });
+  // Put armor on or take it off (item: an inventory name, '' for none; a: the armor it is, when the name doesn't say) and pick up or put
+  // down the Shield: the sheet's AC box follows. What features and magic add (Unarmored Defense, Defense, +1 armor) is the engine's, on top of the box.
+  function dress(c, dexMod, item, shield, a) {
+    a = item ? a || armorOf(item) : null;
+    Object.assign(c, { armorName: a ? item : '', armorIs: a ? Object.assign({ base: a.name, quiet: !!a.quiet }, a.dexOwn != null ? { dex: a.dexOwn } : null) : null, armor: a ? a.kind : 'none', shield: !!shield, ac: String((a ? a.base + Math.min(dexMod, a.dex) : 10 + dexMod) + (shield ? 2 : 0)) });
     return a;
   }
 
@@ -630,7 +639,7 @@
   // The ammunition a weapon uses from an inventory: { kind, item (the line that has some left, else an empty one, else undefined: not counted) }.
   function ammoFor(weaponName, inventory) {
     const a = AMMO.find(x => x[0].test(String(weaponName || ''))); if (!a) return null;
-    const mine = (inventory || []).filter(i => a[2].test(i.name || '') && !/^(case|quiver)\b/i.test(i.name || ''));
+    const mine = (inventory || []).filter(i => (a[2].test(i.name || '') || /\bammunition\b/i.test(i.name || '')) && !/^(case|quiver)\b/i.test(i.name || ''));   // "Walloping Ammunition" fits any of them
     return { kind: a[1], item: mine.find(i => +i.qty > 0) || mine[0] };
   }
 
@@ -639,5 +648,5 @@
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
     foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, checksIn, leaning, diceRoll, reroll, condAdd, condDrop, condTick, DEFEAT, balanceWarnings, roundDamage, TRAPS, trapAt, trapsFor,
-    freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs, ammoFor, ARMOR, armorOf, isShield, wornArmor, dress };
+    freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs, ammoFor, ARMOR, armorOf, armorItem, isShield, wornArmor, dress };
 })(typeof window !== 'undefined' ? window : globalThis);

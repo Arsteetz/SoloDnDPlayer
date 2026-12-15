@@ -517,29 +517,36 @@
   function armorLine(c, p) {
     const a = T.wornArmor(c), bad = [a && a.noisy && 'Disadvantage on Stealth', a && a.str && p.scores.str < a.str && `needs Strength ${a.str}: Speed −10 ft`,
       p.armorUntrained && 'no training in it: Disadvantage on Strength and Dexterity d20 Tests, and no spellcasting', c.shield && p.training && !p.training.shield && 'no Shield training: no AC from the Shield'].filter(Boolean);
-    return `<b>Wearing:</b> ${a ? esc(c.armorName) : 'no armor'}${c.shield ? ' and a Shield' : ''} · AC ${p.ac}${bad.length ? ` · ${bad.join('; ')}` : ''}`;
+    return `<b>Wearing:</b> ${a ? `${esc(c.armorName)}${c.armorName.includes(a.name.replace(/ Armor$/, '')) ? '' : ` (${esc(a.name)})`}` : 'no armor'}${c.shield ? ` and ${c.shieldName && c.shieldName !== 'Shield' ? esc(c.shieldName) : 'a Shield'}` : ''} · AC ${p.ac}${bad.length ? ` · ${bad.join('; ')}` : ''}`;
   }
-  const wearing = (c, it) => (T.isShield(it.name) ? !!c.shield : c.armorName === it.name);
+  // Armor and shields in the inventory: by the pack entry's type or the name. A magic armor that can be any kind asks which (it.armorBase).
+  const shieldIt = it => (itemDef(it) || {}).type === 'shield' || T.isShield(it.name), armorIt = it => !shieldIt(it) && ((itemDef(it) || {}).type === 'armor' || !!T.armorOf(it.name));
+  const wearing = (c, it) => (shieldIt(it) ? !!c.shield && (c.shieldName == null || c.shieldName === it.name) : c.armorName === it.name);
+  // Only what is on counts: the engine leaves out an item marked worn: false (a +1 armor in the pack adds nothing).
+  const syncWorn = c => (c.inventory || []).forEach(i => { if (shieldIt(i) || armorIt(i)) i.worn = wearing(c, i); });
   // Armor or a Shield that left the inventory (sold, removed) comes off.
   function undress(c) {
-    const has = f => (c.inventory || []).some(i => f(i.name)), a = !!c.armorName && !has(n => n === c.armorName), sh = !!c.shield && !has(T.isShield);
-    if (a || sh) T.dress(c, P(c).mods.dex, a ? '' : c.armorName, c.shield && !sh);
+    const has = n => (c.inventory || []).some(i => i.name === n), a = !!c.armorName && !has(c.armorName), sh = !!c.shield && !(c.shieldName == null ? (c.inventory || []).some(shieldIt) : has(c.shieldName));
+    if (a || sh) { T.dress(c, P(c).mods.dex, a ? '' : c.armorName, c.shield && !sh, a ? null : T.wornArmor(c)); syncWorn(c); }
   }
   // Wear or take off armor, hold or put down a Shield: the AC follows, and the log says how long it takes.
   function wear(c, it) {
-    const p = P(c), sh = T.isShield(it.name), cur = T.wornArmor(c), on = !wearing(c, it);
+    const p = P(c), sh = shieldIt(it), cur = T.wornArmor(c), on = !wearing(c, it), mine = !sh && on && T.armorItem(it, itemDef(it));
+    if (!sh && on && !mine) return toast(`Pick which armor ${esc(it.name)} is first.`);
     if (sh && !payTurn(c, 'action', `${on ? 'don' : 'doff'} a Shield`)) return;
-    const a = T.dress(c, p.mods.dex, sh ? c.armorName : on ? it.name : '', sh ? on : !!c.shield), was = on ? a : cur;
-    log(`<b>${esc(c.name || 'Hero')}</b> ${sh ? `${on ? 'takes up' : 'puts down'} a Shield (the Utilize action)` : `${on ? 'puts on' : 'takes off'} ${esc(it.name)} (${on ? was.don : was.doff} minute${(on ? was.don : was.doff) > 1 ? 's' : ''})`}: AC ${P(c).ac}.${!sh && S.combat ? ' That is longer than a fight lasts: yours to rule.' : ''}`);
+    if (sh) c.shieldName = on ? it.name : null;
+    const a = T.dress(c, p.mods.dex, sh ? c.armorName : on ? it.name : '', sh ? on : !!c.shield, sh ? cur : mine), was = on ? a : cur; syncWorn(c);
+    log(`<b>${esc(c.name || 'Hero')}</b> ${sh ? `${on ? 'takes up' : 'puts down'} ${esc(it.name)} (the Utilize action)` : `${on ? 'puts on' : 'takes off'} ${esc(it.name)} (${on ? was.don : was.doff} minute${(on ? was.don : was.doff) > 1 ? 's' : ''})`}: AC ${P(c).ac}.${!sh && S.combat ? ' That is longer than a fight lasts: yours to rule.' : ''}`);
   }
   function itemRow(c, it) {
     const d = itemDef(it), magic = (d && !(d.use || {}).consumable) || /\+[1-3]\b/.test(it.name), off = it.equipped === false;
     return `<div class="res wrap"><div><b>${esc(it.name)}</b>${+it.qty > 1 ? ` × ${esc(it.qty)}` : ''}${d ? ` <small class="muted">${esc(d.rarity || '')}${d.attune ? ' · needs attunement' : ''}</small>` : ''}
         ${d && d.text ? `<details><summary class="small muted">What it does</summary><p class="small">${esc(d.text)}</p></details>` : ''}
         ${d && Array.isArray(d.choices) ? `<label class="small">Which one<select data-ichoice="${it.id}"><option value="">Pick…</option>${d.choices.map(o => `<option ${o.name === it.choice ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label>` : ''}
+        ${!c.sidekick && armorIt(it) && !T.armorItem(Object.assign({}, it, { armorBase: '' }), d) ? `<label class="small">Which armor<select data-abase="${it.id}" ${wearing(c, it) ? 'disabled' : ''}><option value="">Pick…</option>${Object.keys(T.ARMOR).map(n => `<option ${n === it.armorBase ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
         ${d && d.type === 'weapon' ? `<div class="row gap" style="margin:4px 0 0"><input id="base-${it.id}" list="weaponList" value="${esc((d.weapon || {}).base || '')}" placeholder="Which weapon? e.g. Longsword" aria-label="Base weapon for ${esc(it.name)}"><button class="small" data-act="itemAttack" data-id="${it.id}">Add attack</button></div>` : ''}
         ${packControls(c, it).map((x, i) => `<label class="small">${esc(x.shown || x.label)}${Array.isArray(x.options) ? `<select data-pctl="${i}" data-id="${it.id}"><option value="">None</option>${x.options.map(o => `<option ${String(o) === String(x.value) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : `<input data-pctl="${i}" data-id="${it.id}" value="${esc(x.value == null ? '' : x.value)}">`}</label>`).join('')}</div>
-      <div class="row gap" style="margin:0">${!c.sidekick && (T.isShield(it.name) || T.armorOf(it.name)) ? (on => `<button class="small ${on ? 'primary' : 'ghost'}" data-act="wear" data-id="${it.id}" aria-pressed="${on}">${T.isShield(it.name) ? (on ? 'Held' : 'Hold') : on ? 'Worn' : 'Wear'}</button>`)(wearing(c, it)) : ''}${magic ? `<button class="small ${off ? 'ghost' : 'primary'}" data-act="equip" data-id="${it.id}" aria-pressed="${!off}">${off ? 'Stowed' : 'Equipped'}</button>` : ''}
+      <div class="row gap" style="margin:0">${!c.sidekick && (shieldIt(it) || armorIt(it)) ? (on => `<button class="small ${on ? 'primary' : 'ghost'}" data-act="wear" data-id="${it.id}" aria-pressed="${on}">${shieldIt(it) ? (on ? 'Held' : 'Hold') : on ? 'Worn' : 'Wear'}</button>`)(wearing(c, it)) : ''}${magic ? `<button class="small ${off ? 'ghost' : 'primary'}" data-act="equip" data-id="${it.id}" aria-pressed="${!off}">${off ? 'Stowed' : 'Equipped'}</button>` : ''}
         ${d && d.attune ? `<button class="small ${it.attuned ? 'primary' : 'ghost'}" data-act="attune" data-id="${it.id}" aria-pressed="${!!it.attuned}">${it.attuned ? 'Attuned' : 'Attune'}</button>` : ''}
         ${!d && T.sellFor(it.name) ? `<button class="small" data-act="itemSell" data-id="${it.id}" title="Equipment sells for half its cost">Sell 1: ${T.coins(T.sellFor(it.name))}</button>` : ''}
         <button class="small ghost" data-act="itemDel" data-id="${it.id}" aria-label="Remove ${esc(it.name)}">✕</button></div></div>`;
@@ -838,16 +845,18 @@
   // How a weapon is held, for the engine (Versatile: the larger die in two hands, which a Shield rules out).
   window.Equip = { hands: (d, w) => ({ both: !!w.twoHands && !d.shield }) };
   const propsOf = wp => ((wp || {}).info || {}).props || [];
+  // Does this weapon use up ammunition? Not a magic one whose pack entry says weapon.noAmmo (an Energy Bow makes its own).
+  const usesAmmo = wp => propsOf(wp).includes('A') && !((Object.values(E.ITEMS || {}).find(d => d.name === wp.item) || {}).weapon || {}).noAmmo;
   // A weapon attack leaves the hand: one piece of ammunition gone (counted when the inventory has a line for it), and a Loading weapon has fired for this action.
   function shoot() {
     const c = C(), wp = A.w && wpOf(c, P(c), A.w); if (!wp || A.shot) return; A.shot = true;
     if (S.combat && propsOf(wp).includes('LD')) { const t = turnOf(c); (t.ld = t.ld || {})[A.w.name] = +t.action || 0; }
-    const am = propsOf(wp).includes('A') && T.ammoFor(wp.info.name || A.w.name, c.inventory);
+    const am = usesAmmo(wp) && T.ammoFor(wp.info.name || A.w.name, c.inventory);
     if (am && am.item && +am.item.qty > 0) { am.item.qty = +am.item.qty - 1; if (S.combat) (c.ammoUsed = c.ammoUsed || {})[am.item.id] = (c.ammoUsed[am.item.id] || 0) + 1; }
   }
   function openAttack(w) {
     const c = C(), snap = ecSnap(c), p = P(c), wp = wpOf(c, p, w), t0 = S.combat && turnOf(c);
-    const am = propsOf(wp).includes('A') && T.ammoFor(wp.info.name || w.name, c.inventory);
+    const am = usesAmmo(wp) && T.ammoFor(wp.info.name || w.name, c.inventory);
     if (am && am.item && !(+am.item.qty > 0)) return toast(`<b>${esc(c.name || 'Hero')}</b> has no ${esc(am.kind)} left for the ${esc(w.name)}. Add some to the inventory, or remove the empty line to stop counting.`);
     if (t0 && myTurn(c) && +t0.attacks > 0 && propsOf(wp).includes('LD') && (t0.ld || {})[w.name] === (+t0.action || 0)) return toast(`<b>${esc(w.name)}</b> has the Loading property: one shot for each action, Bonus Action or Reaction, however many attacks you have.`);
     if (!payTurn(c, 'attack', `attack with ${w.name}`, { light: isLight(w) })) return;
@@ -2152,6 +2161,7 @@
     else if (t.id === 'mindsSel') { S.minds = t.value; save(); }
     else if (t.dataset && t.dataset.act === 'foeScript') { const e = S.enemies.find(x => x.id == t.dataset.id); e.script = t.value; delete e.ask; if (t.value === 'fearless' && S.combat) MI().stay(e.id); render(); }
     else if (t.dataset && t.dataset.act === 'foeIntent') { MI().set(t.dataset.id, t.value); render(); }
+    else if (t.dataset && t.dataset.abase) { const it = (C().inventory || []).find(i => i.id == t.dataset.abase); if (it) { it.armorBase = t.value; render(); } }
     else if (t.id === 'rollAbil' && R) rollWith(t.value);
     else if ((t.id === 'rollToolProf' || t.id === 'rollToolSkill') && R) rollWith(null, { [t.id === 'rollToolProf' ? 'prof' : 'skill']: t.checked });
     else if (t.id === 'atkTwo') { A.w.twoHands = t.checked; renderAttack(); }
