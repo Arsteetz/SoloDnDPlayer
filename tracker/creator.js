@@ -165,8 +165,13 @@
       const every = B.spellList(cls, sub(), maxL, b().picks['Spell schools'], L()), SCH = [...new Set(every.map(s => s.school).filter(Boolean))].sort(), lim = (b().schools || []).filter(x => SCH.includes(x));
       const all = lim.length ? every.filter(s => lim.includes(s.school) || v.src.cantrips.includes(s.name) || v.src.spells.includes(s.name)) : every, q = (st.q || '').toLowerCase(), always = B.alwaysPrepared(b());
       const list = lv => all.filter(s => s.level === lv && (!q || s.name.toLowerCase().includes(q)));
-      const grp = (lv, key, title) => { const xs = list(lv); return xs.length ? `<details data-d="lv${lv}" ${q ? 'data-q' : ''} ${q || (st.open['lv' + lv] ?? lv <= 1) ? 'open' : ''}><summary>${title} <span class="muted small">(${xs.filter(s => v.src[key].includes(s.name)).length} picked)</span></summary><div class="chips">${
-        xs.map(s => always.includes(s.name) ? chip('', s.name, true, s.name + ' ✓', 'disabled') : chip(key, s.name, v.src[key].includes(s.name), s.name, `title="${esc(s.text || '')}"`)).join('')}</div></details>` : ''; };
+      // ⓘ beside each spell opens its card (what it does) right below it; a phone has no hover for a title tooltip
+      const info = s => `<button class="chip info" data-c="spInfo" data-v="${esc(s.name)}" aria-pressed="${st.info === s.name}" aria-label="What ${esc(s.name)} does">ⓘ</button>`;
+      const card = s => `<div class="spellCard"><div class="row"><b>${esc(s.name)}</b><button class="ghost small" data-c="spInfo" data-v="${esc(s.name)}">Close</button></div>
+        <p class="small muted">${[s.level ? `Level ${s.level}` : 'Cantrip', s.school, s.castTimeText, s.range, s.components, (s.concentration ? 'Concentration, ' : '') + (s.duration || ''), s.ritual && 'Ritual'].filter(Boolean).map(esc).join(' · ')}</p>
+        <p class="small">${esc(s.text || 'This spell has no description.')}</p></div>`;
+      const grp = (lv, key, title) => { const xs = list(lv), open = xs.find(s => s.name === st.info); return xs.length ? `<details data-d="lv${lv}" ${q ? 'data-q' : ''} ${q || open || (st.open['lv' + lv] ?? lv <= 1) ? 'open' : ''}><summary>${title} <span class="muted small">(${xs.filter(s => v.src[key].includes(s.name)).length} picked)</span></summary><div class="chips">${
+        xs.map(s => `<span class="pick">${always.includes(s.name) ? chip('', s.name, true, s.name + ' ✓', 'disabled') : chip(key, s.name, v.src[key].includes(s.name), s.name)}${info(s)}</span>${s === open ? card(s) : ''}`).join('')}</div></details>` : ''; };
       return (cs.length > 1 ? `<div class="seg" role="group" aria-label="Whose spells">${cs.map((x, i) => `<button data-c="sc" data-v="${i}" aria-pressed="${x.cls === cls}">${esc(x.cls)} ${x.level}</button>`).join('')}</div>` : '') +
         `<p class="small">${nC() ? `Cantrips: <b>${v.src.cantrips.length}/${nC()}</b> · ` : ''}Prepared spells: <b>${v.src.spells.length}/${nS()}</b>${always.length ? ` · Always prepared (✓): ${always.length}` : ''}</p>
         <div class="row gap"><input id="crQ" placeholder="Search spells" value="${esc(st.q || '')}" data-in="q" aria-label="Search spells"><button class="small" data-c="suggest">Suggest</button></div>
@@ -266,6 +271,7 @@
       case 'school': b().schools = (b().schools || []).includes(v) ? b().schools.filter(x => x !== v) : (b().schools || []).concat(v); break;
       case 'cantrips': toggle(sv().src.cantrips, v, nC()); break;
       case 'spells': toggle(sv().src.spells, v, nS()); break;
+      case 'spInfo': st.info = st.info === v ? '' : v; break;
       case 'suggest': { const p = sv(), ok = new Set(B.spellList(p.cls, p.sub, B.maxSpellLevel(p.cls, p.level, p.sub), b().picks['Spell schools'], p.level).map(s => s.name)), always = B.alwaysPrepared(b());
         (B.STAPLES[p.cls] || []).filter(n => ok.has(n) && !always.includes(n)).forEach(n => { const s = E.findSpell(n), xs = p.src[s.level ? 'spells' : 'cantrips'];
           if (!xs.includes(n)) toggle(xs, n, s.level ? nS() : nC()); }); break; }
