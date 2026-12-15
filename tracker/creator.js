@@ -28,6 +28,10 @@
   const askChoices = () => B.choicesOf(b()).filter(c => ask() || (!c.fixed && !c.options.some(o => o.name === before()[c.name])));
   const askMulti = () => B.multiOf(b()).filter(m => ask() || [].concat(before()[m.key] || []).filter(x => m.options.some(o => o.name === x)).length < m.count);
   const askHuman = () => b().species === 'Human' && (ask() || !st.prev.build.originFeat);
+  // The Features step asks one feature at a time: its pages are the feature names (a feature's several picks share one page), then Human Versatile.
+  const VERSATILE = 'Versatile';
+  const fPages = () => [...new Set(askChoices().map(c => c.name).concat(askMulti().map(m => m.name)))].concat(askHuman() ? [VERSATILE] : []);
+  const fPage = () => { const ps = fPages(); st.fi = Math.max(0, Math.min(st.fi || 0, ps.length - 1)); return ps[st.fi]; };
   const hidden = () => !!st.prev && !st.all && (B.choicesOf(b()).some(c => !c.fixed) || B.multiOf(b()).length > 0) && !askChoices().length && !askMulti().length;
 
   // ---------- which steps apply ----------
@@ -136,14 +140,15 @@
         group('skillsClass', C.skillChoices.count, C.skillChoices.options, b().cls) + (sp ? group('skillsSpecies', sp.count, sp.options, sp.label) : '');
     },
 
-    features: () => (st.prev && !st.all ? `<p class="small muted">Only this level's new choices. <button class="small" data-c="all">Change earlier choices</button></p>` : '') + askChoices().map(c => `<h3>${esc(c.name)} <span class="muted small">${esc(c.source || '')}</span></h3>` + (c.fixed
+    features: () => { const pg = fPage(), n = fPages().length; return (n > 1 ? `<p class="small muted">Feature ${st.fi + 1} of ${n}</p>` : '') +
+      (st.prev && !st.all ? `<p class="small muted">Only this level's new choices. <button class="small" data-c="all">Change earlier choices</button></p>` : '') + askChoices().filter(c => c.name === pg).map(c => `<h3>${esc(c.name)} <span class="muted small">${esc(c.source || '')}</span></h3>` + (c.fixed
       ? `<p class="small">${c.options.length ? `<b>${esc(c.options[0].name)}</b>: ${esc(c.options[0].text || '')} ` : ''}<span class="muted">Your ${B.ordinal((c.from.index || 0) + 1)} pick in ${esc(c.from.key)}.</span></p>` :
         c.options.map(o => `<button class="pickcard" data-c="pick" data-f="${esc(c.name)}" data-v="${esc(o.name)}" aria-pressed="${b().picks[c.name] === o.name}"><b>${esc(o.name)}</b><span>${esc(o.text || '')}</span></button>`).join(''))).join('') +
-      askMulti().map(m => { const got = mine(m); return `<h3>${esc(/: expertise$/.test(m.key) ? (m.name === 'Expertise' ? m.name : m.name + ': Expertise') : m.key)}: pick ${m.count} <span class="muted small">(${got.length} picked) ${esc(m.source || '')}</span></h3>` + (m.ordered ? '<p class="small muted">In order: the 1st you tap is your primary, then 2nd, 3rd…</p>' : '') +
+      askMulti().filter(m => m.name === pg).map(m => { const got = mine(m); return `<h3>${esc(/: expertise$/.test(m.key) ? (m.name === 'Expertise' ? m.name : m.name + ': Expertise') : m.key)}: pick ${m.count} <span class="muted small">(${got.length} picked) ${esc(m.source || '')}</span></h3>` + (m.ordered ? '<p class="small muted">In order: the 1st you tap is your primary, then 2nd, 3rd…</p>' : '') +
         (m.options[0].label ? `<div class="chips">${m.options.map(o => `<button class="chip ${got.includes(o.name) ? 'on' : ''}" data-c="multi" data-k="${esc(m.key)}" data-v="${esc(o.name)}" aria-pressed="${got.includes(o.name)}">${esc(o.label)}${m.ordered && got.includes(o.name) ? ` (${B.ordinal(got.indexOf(o.name) + 1)})` : ''}</button>`).join('')}</div>`
           : m.options.map(o => `<button class="pickcard" data-c="multi" data-k="${esc(m.key)}" data-v="${esc(o.name)}" aria-pressed="${got.includes(o.name)}"><b>${esc(o.name)}</b><span>${esc(o.text || '')}</span></button>`).join('')); }).join('') +
-      (askHuman() ? `<h3>Versatile <span class="muted small">Human: an Origin feat</span></h3>` + Object.keys(F.FEATS).filter(k => F.FEATS[k].cat === 'origin' && B.featAllowed(b(), k))
-        .map(k => card('originFeat', k, b().originFeat === k, k, F.FEATS[k].text)).join('') : ''),
+      (pg === VERSATILE ? `<h3>Versatile <span class="muted small">Human: an Origin feat</span></h3>` + Object.keys(F.FEATS).filter(k => F.FEATS[k].cat === 'origin' && B.featAllowed(b(), k))
+        .map(k => card('originFeat', k, b().originFeat === k, k, F.FEATS[k].text)).join('') : ''); },
 
     equipment: () => {
       const kits = B.kitsOf(b().cls), bg = BACKGROUNDS[b().bg];
@@ -195,8 +200,10 @@
       if (b().skillsClass.length !== C.skillChoices.count) return `Pick ${C.skillChoices.count} ${b().cls} skills.`;
       if (sp && b().skillsSpecies.length !== sp.count) return `Pick ${sp.count} skill for ${sp.label}.`;
     }
-    if (s === 'features') { const miss = B.choicesOf(b()).find(c => !c.fixed && !b().picks[c.name]); if (miss) return `Choose an option for ${miss.name}.`; const few = B.multiOf(b()).find(m => mine(m).length < m.count); if (few) return `Pick ${few.count} for ${/: expertise$/.test(few.key) || !few.key.startsWith(few.name) ? few.name : few.key} (${mine(few).length} picked).`;
-      if (b().species === 'Human' && !b().originFeat) return 'Choose an Origin feat.'; }
+    // a feature page checks its own picks; the last page checks them all
+    if (s === 'features') { const pg = fPage(), on = x => st.fi === fPages().length - 1 || x.name === pg;
+      const miss = B.choicesOf(b()).find(c => on(c) && !c.fixed && !b().picks[c.name]); if (miss) return `Choose an option for ${miss.name}.`; const few = B.multiOf(b()).find(m => on(m) && mine(m).length < m.count); if (few) return `Pick ${few.count} for ${/: expertise$/.test(few.key) || !few.key.startsWith(few.name) ? few.name : few.key} (${mine(few).length} picked).`;
+      if (on({ name: VERSATILE }) && b().species === 'Human' && !b().originFeat) return 'Choose an Origin feat.'; }
     if (s === 'spells') { const cs = casters().length ? casters() : [sv()], of = p => (cs.length > 1 ? p.cls + ' ' : '');
       for (const p of cs) { if (p.src.cantrips.length > nC(p)) return `Too many ${of(p)}cantrips.`; if (p.src.spells.length > nS(p)) return `Too many ${of(p)}prepared spells.`; } }
     return '';
@@ -205,13 +212,13 @@
   function render(msg) {
     // the sections the person opened or closed stay that way (not those a search opened)
     $('dlgBody').querySelectorAll('[data-creator] details[data-d]:not([data-q])').forEach(d => { st.open[d.dataset.d] = d.open; });
-    const all = steps(); st.i = Math.min(st.i, all.length - 1); const s = step(), last = st.i === all.length - 1;
+    const all = steps(); st.i = Math.min(st.i, all.length - 1); const s = step(), last = st.i === all.length - 1 && !(s === 'features' && fPage() !== fPages().slice(-1)[0]);
     $('dlgBody').innerHTML = `<div class="creator" data-creator>
       <div class="row"><h2>${st.title}: ${STEPS[s]}</h2><span class="muted small">${st.i + 1}/${all.length}</span></div>
       <div class="bar"><span style="width:${(st.i + 1) / all.length * 100}%"></span></div>
       <div class="crBody">${screens[s]()}</div>
       <p class="miss" role="alert">${esc(msg || '')}</p>
-      <div class="row crNav"><button class="ghost" data-c="cancel">Cancel</button><span class="row gap" style="margin:0">${st.i ? '<button data-c="back">Back</button>' : ''}<button class="primary" data-c="next">${last ? st.done : 'Next'}</button></span></div></div>`;
+      <div class="row crNav"><button class="ghost" data-c="cancel">Cancel</button><span class="row gap" style="margin:0">${st.i || (s === 'features' && st.fi) ? '<button data-c="back">Back</button>' : ''}<button class="primary" data-c="next">${last ? st.done : 'Next'}</button></span></div></div>`;
   }
 
   function setBonus() {   // default background bonus: +2 / +1 to the class's most important of the three
@@ -230,9 +237,9 @@
     const c = el.dataset.c, v = el.dataset.v, a = el.dataset.a, C = CLASSES[b().cls];
     switch (c) {
       case 'cancel': $('dlg').close(); return;
-      case 'back': st.i--; break;
+      case 'back': if (step() === 'features' && st.fi > 0) { st.fi--; break; } st.i--; if (step() === 'features') st.fi = fPages().length - 1; break;
       case 'all': st.all = true; break;
-      case 'next': { const p = problem(); if (p) return render(p); if (st.i === steps().length - 1) return finish(); st.i++; break; }
+      case 'next': { const p = problem(); if (p) return render(p); if (step() === 'features' && st.fi < fPages().length - 1) { st.fi++; break; } if (st.i === steps().length - 1) return finish(); st.i++; st.fi = 0; break; }
       case 'species': if (b().species === v) break; b().species = v; b().skillsSpecies = []; b().originFeat = ''; break;
       case 'cls': if (b().cls === v) break; b().cls = v; b().sub = ''; b().skillsClass = []; b().cantrips = []; b().spells = []; b().kit = 0; if (st.method !== 'manual' && st.method !== 'buy') setPool(st.pool); setBonus(); break;
       case 'sub': parts().find(p => (CLASSES[p.cls].subclasses || []).includes(v)).src.sub = v; break;
