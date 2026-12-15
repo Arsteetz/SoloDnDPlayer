@@ -827,9 +827,10 @@
     else if (n.kind !== 'util' || (ef && ef.who === 'foes' && !A.paid && live.length)) h += `<label>Target <select id="atkTarget">${live.map(e => `<option value="${e.id}" ${e.id == A.targetId ? 'selected' : ''}>${esc(e.name)} (AC ${esc(e.ac)}, ${e.hp} HP)</option>`).join('')}<option value="" ${!target ? 'selected' : ''}>No target</option></select></label>`;
     if (cs && !A.paid) h += `<label>${esc(cs.key)} <select id="castChoice">${cs.options.map(o => `<option value="${esc(o)}" ${o === A.choice ? 'selected' : ''}>${esc(ABN[o] || o)}</option>`).join('')}</select></label>`;
     if (A.sp && A.lvl && !A.paid && A.sp.atWill) h += '<p class="small">At will: no slot.</p>';
-    else if (A.sp && A.lvl && !A.paid) h += `<label>Spell slot <select id="castSlot">${A.slots.map(l => `<option value="${l}" ${l === A.slot ? 'selected' : ''}>Level ${l} (${c.spellSlots[l].max - c.spellSlots[l].used} left)</option>`).join('')}${freeLeft(c, A.sp) > 0 ? `<option value="free" ${A.free ? 'selected' : ''}>${esc(freeLabel(c, A.sp))}</option>` : ''}${(A.def || {}).ritual && !S.combat ? `<option value="ritual" ${A.ritual ? 'selected' : ''}>Ritual: 10 minutes longer, no slot</option>` : ''}<option value="0" ${!A.slot && !A.free && !A.ritual ? 'selected' : ''}>${A.slots.length ? 'No slot (item, free casting)' : 'No slots left: cast without one'}</option></select></label>`;
+    else if (A.sp && A.lvl && !A.paid) h += `<label>Spell slot <select id="castSlot">${A.slots.map(l => `<option value="${l}" ${l === A.slot ? 'selected' : ''}>Level ${l} (${c.spellSlots[l].max - c.spellSlots[l].used} left)</option>`).join('')}${freeLeft(c, A.sp) > 0 ? `<option value="free" ${A.free ? 'selected' : ''}>${esc(freeLabel(c, A.sp))}</option>` : ''}${(A.def || {}).ritual && !S.combat ? `<option value="ritual" ${A.ritual ? 'selected' : ''}>Ritual: 10 minutes longer, no slot</option>` : ''}<option value="0" ${!A.slot && !A.free && !A.ritual ? 'selected' : ''}>${A.slots.length ? 'No slot: your ruling (an item, homebrew)' : 'No slots left: cast without one (your ruling)'}</option></select></label>`;
     if (A.sp && !A.paid && (A.def || {}).components) h += `<p class="small muted">Components: ${esc(A.def.components)}${/V/.test(A.def.components) ? '. Verbal: not while silenced or gagged' : ''}${/M/.test(A.def.components) ? '. Material: a focus or component pouch in a free hand, unless it lists a cost' : ''}.</p>`;
-    if (A.sp && A.slot && !A.paid && S.combat && c.slotTurn === turnKey()) h += `<p class="instr">You have already spent a spell slot on this turn${myTurn(c) ? '' : ` (${esc((fighters().find(f => f.k === S.combat.cur) || {}).name || 'this creature')}'s)`}. The rules allow one spell slot per turn, a Reaction spell included. Without a slot is fine: a cantrip, a scroll or wand, a feat's or species' free casting.</p>`;
+    if (A.sp && A.slot && !A.paid && slotBlocked(c)) { h += `<p class="instr">You have already spent a spell slot on this turn${myTurn(c) ? '' : ` (${esc((fighters().find(f => f.k === S.combat.cur) || {}).name || 'this creature')}'s)`}. The rules allow one spell slot per turn, a Reaction spell included. Without a slot is fine: a cantrip, a scroll or wand, a feat's or species' free casting.</p>`;
+      if (!A.force) { $('dlgBody').innerHTML = h + '<div class="row end gap"><button class="ghost danger small" data-act="slotForce">Cast anyway (your ruling)</button><button class="ghost" data-act="close">Cancel</button></div>'; return; } }
     // slotBoost: true on a feature with uses (a pack's): spend a use and the spell's slot counts one level higher
     const sb = (P(c).list.find(e => e.def && e.def.slotBoost) || {}).name, oc = sb && tracked(c, sb);
     if (A.sp && A.slot && !A.paid && oc && left(oc) > 0) h += `<label class="small"><input type="checkbox" id="castHigh" data-res="${esc(sb)}" ${A.high ? 'checked' : ''}> ${esc(sb)}: the slot counts as level ${A.slot + 1} (1 use)</label>`;
@@ -879,7 +880,7 @@
     const heal = n.kind === 'heal', crit = A.outcome === 'crit', half = A.outcome === 'saved';
     const riders = heal ? [] : T.ridersFor(HERO().riders, A.sp ? { spell: true } : A.w).filter(r => (!r.whenOn || isOn(c, r.whenOn)) && (!r.cost || !tracked(c, r.cost.res) || left(tracked(c, r.cost.res)) >= r.cost.n));
     let h = riders.length ? `<h3>On this hit…</h3>` + riders.map(r => `<fieldset class="rider"><legend>${esc(r.name)}</legend><p class="small muted">${esc(r.ask)}</p><div class="chips">
-      ${r.options.map((o, i) => slotOf(o) && !slotOpen(c, slotOf(o)) ? '' : `<button class="chip ${A.picks.some(x => x.id === r.id && x.i === i) ? 'on' : ''}" data-act="pick" data-id="${r.id}" data-i="${i}">${esc(o.label.replace(/HALFLVL|PB/g, t => t === 'PB' ? T.prof(c) : Math.ceil(T.level(c) / 2)))}</button>`).join('')}
+      ${r.options.map((o, i) => slotOf(o) && (!slotOpen(c, slotOf(o)) || (slotBlocked(c) && !A.force && !(slotOf(o) === 1 && freeSmite(c)))) ? '' : `<button class="chip ${A.picks.some(x => x.id === r.id && x.i === i) ? 'on' : ''}" data-act="pick" data-id="${r.id}" data-i="${i}">${esc(o.label.replace(/HALFLVL|PB/g, t => t === 'PB' ? T.prof(c) : Math.ceil(T.level(c) / 2)))}</button>`).join('')}
       </div></fieldset>`).join('') : '';
     const who = heal ? (S.roster[A.ally] || HERO()).char.name || 'hero' : target && target.name;
     if (auto()) h += `<button class="primary wide" data-act="dmgRoll">Roll ${heal ? 'healing' : 'damage'}${who ? ` ${heal ? 'for' : 'on'} ${esc(who)}` : ''} (${n.parts.map(x => T.diceLabel(x.dice, crit)).join(' + ')})</button>`;
@@ -910,7 +911,7 @@
       HERO().riders = HERO().riders.filter(r => !(r.temp && r.temp.once && picks.some(x => x.id === r.id)));   // a smite is spent
       picks.filter(x => slotOf(x)).forEach(x => {   // Divine Smite: the free cast first, else the slot (or the lowest higher one)
         const c = C(), free = slotOf(x) === 1 && freeSmite(c), lv = Object.keys(c.spellSlots || {}).map(Number).sort((a, b) => a - b).find(l => l >= slotOf(x) && +c.spellSlots[l].max - (+c.spellSlots[l].used || 0) > 0);
-        if (free) { free.used = (+free.used || 0) + 1; log(`${esc(x.name)}: free cast (Paladin's Smite).`); } else if (lv) { c.spellSlots[lv].used = (+c.spellSlots[lv].used || 0) + 1; log(`${esc(x.name)}: a level ${lv} slot is spent.`); }
+        if (free) { free.used = (+free.used || 0) + 1; log(`${esc(x.name)}: free cast (Paladin's Smite).`); } else if (lv) { c.spellSlots[lv].used = (+c.spellSlots[lv].used || 0) + 1; if (S.combat) c.slotTurn = turnKey(); log(`${esc(x.name)}: a level ${lv} slot is spent.`); }
       });
       picks.forEach(x => { const r = HERO().riders.find(y => y.id === x.id), t = r && r.cost && tracked(C(), r.cost.res); if (t) t.used = (+t.used || 0) + r.cost.n; });
       const notes = picks.filter(x => x.note).map(x => `${x.name}: ${x.note}`);
@@ -1311,6 +1312,8 @@
   const myTurn = x => !!S.combat && S.combat.cur === keyOf(x);
   // One spell slot per turn, anyone's turn: a hero's c.slotTurn is the turn (round and whose) on which they last spent a slot.
   const turnKey = () => `${S.round}:${S.combat.cur}`;
+  // true when the rule forbids another slot now; every way of spending one asks here (the cast dialog, Divine Smite)
+  const slotBlocked = c => !!S.combat && c.slotTurn === turnKey();
   const combatRound = () => S.round - S.combat.start + 1;
   const attacksOf = c => Math.max(+P(c).attacks || 1, (c.sidekick && +c.sidekick.multi) || 0);
   const isLight = w => (((F.WEAPONS || {})[w.name] || (F.WEAPONS || {})[w.base] || {}).props || []).includes('L');
@@ -1774,6 +1777,7 @@
         A.outcome = 'multi'; A.rollText = `DC ${n.dc}<br>${lines.join('<br>')}`; log(`<b>${esc(n.name)}</b>: ${A.rollText}`); spellLands(); return renderAttack();
       }
       case 'castAgain': { const sp = (c.spells || []).find(x => x.name === c.concentrating); if (!sp) return; openCast(sp); if (!A) return; A.paid = true; A.slot = +c.concSlot || A.lvl; A.free = false; A.choice = c.concChoice || A.choice; log(`<b>${esc(sp.name)}</b> again (no slot: it is still going).`); return renderAttack(); }
+      case 'slotForce': A.force = true; log(`${esc(c.name || 'Hero')} spends a second spell slot this turn (your ruling).`); return renderAttack();
       case 'nextHit': A.hit++; A.outcome = null; A.dmgDone = false; A.rollText = ''; return renderAttack();
       case 'saveRoll': {
         pay(); const n = atkNow(), ab = A.def.save, bonus = (n.m.saves || {})[ab] != null ? n.m.saves[ab] : T.mod(n.m.abilities[ab]);
