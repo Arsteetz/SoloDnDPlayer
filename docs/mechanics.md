@@ -30,8 +30,8 @@ Most features are covered by fields the app already knows (see the top of `engin
 | Extra damage on a hit | `"rider": { "dice": "1d6", "type": "fire", "once": "turn" }` |
 | A choice that grants things | `"choices": [{ "name": "Attacker", "fx": [...] }, ...]` (one) or `"pick": { "key": "Maneuvers", "count": 3 }` with `"options"` (several) |
 | Spells it gives | `"spells": { "3": ["Bless"] }` |
-| A pick of any loaded subclass's spells (Vestige Spells: "choose a Cleric domain") | `"domains": "Cleric"`: its choices are every loaded Cleric subclass, each giving that subclass's spells |
-| The same pick as another feature, not asked again | `"choiceFrom": { "key": "Vestige Companion" }` with `choices` of the same names |
+| A pick of any loaded subclass's spells ("choose a Cleric domain") | `"domains": "Cleric"`: its choices are every loaded Cleric subclass, each giving that subclass's spells |
+| The same pick as another feature, not asked again | `"choiceFrom": { "key": "Spirit Bond" }` with `choices` of the same names |
 | A button that makes an attack roll with your spell attack modifier | `"use": { "attack": "ranged", "damage": { "dice": "1d6+3+CHA", "type": "Fire" } }` (`"melee"` for a melee one) |
 | A button that brings the feature's creature (section 4) | `"use": { "summon": true }` |
 | Armor or weapon training | `"training": "light shield"` (words: `simple martial light medium heavy shield`) |
@@ -171,7 +171,7 @@ List the creature under `monsters`, then tie it to the spell or feature under `s
 ```
 
 - A **spell** named in `summons` (yours, another pack's or an SRD spell) opens its creatures when it is cast, and adds the creature at once when there is only one. A **feature** (`"feature": true`) gets a button in the Party list of whoever has it. Several names mean a choice (one entry per form: "Ember Wisp (Blue)", "Ember Wisp (Red)").
-- On a feature's entry, `"choice": "Vestige Companion"` offers only the creatures whose type is the option picked for that feature (a Dragon vestige: `"type": "Dragon"`), and `"slot": "LEVEL/2"` with `"level": "Warlock"` is the spell level its stat block is made at (half the Warlock level, at most 9).
+- On a feature's entry, `"choice": "Spirit Bond"` offers only the creatures whose type is the option picked for that feature (an option named "Dragon" keeps creatures of type Dragon), and `"slot": "LEVEL/2"` with `"level": "Warlock"` is the spell level its stat block is made at (half that class's level, at most 9).
 - `summoned` is for a stat block that depends on its summoner. `ac`, `hp`, `multiattack`, `toHit` and `dc` are sums; under `damage`, each action gets its dice, one per damage part, with the sum in `{ }`. The words: `SLOT` (the spell slot's level), `ATK` and `DC` (the summoner's spell attack bonus and save DC), `MOD` (their spellcasting modifier), `PB`, and `LEVEL` (their level; with `"level": "Ranger"`, their level in that class). The plain numbers on the stat block are what it shows when nobody summoned it.
 - The creature joins as a Companion: its own sheet, at its stat block, and it leaves with your Concentration when the spell needs it.
 

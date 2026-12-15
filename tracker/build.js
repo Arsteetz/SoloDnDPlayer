@@ -510,7 +510,7 @@
     .filter(M => !M.summoned && sidekickFits(M, cls)).sort((a, b) => crNum(b.cr) - crNum(a.cr) || a.name.localeCompare(b.name));
 
   // What a summoned stat block reads from its summoner (engine/content.js summoned): the slot, their spell attack, DC, modifier, PB, level.
-  // slot: a number, or a sum for a feature's summons ("LEVEL/2": Semblance of Life); lvCls: the class whose level LEVEL is (the summons entry's level)
+  // slot: a number, or a sum for a feature's summons ("LEVEL/2": half that class's level); lvCls: the class whose level LEVEL is (the summons entry's level)
   function summonVars(c, slot, M, lvCls) {
     const p = F.derive(c), MOD = p.mods[c.spellAbility] || 0, cls = lvCls || ((M || {}).summoned || {}).level;
     const v = { SLOT: 0, MOD, PB: p.pb, ATK: p.pb + MOD, DC: 8 + p.pb + MOD, LEVEL: (cls && F.classLevelOf(p, cls)) || clampL(c.level) };

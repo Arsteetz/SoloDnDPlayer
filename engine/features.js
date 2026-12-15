@@ -633,7 +633,7 @@
   // ------------------------------------------------------------------
   // LOOKUPS
   // ------------------------------------------------------------------
-  // domains: 'Cleric': the feature's choices are every loaded subclass of that class, each giving its subclass's spells (Vestige Spells).
+  // domains: 'Cleric': the feature's choices are every loaded subclass of that class, each giving its subclass's spells.
   const domainChoices = cls => Object.entries(SUBCLASSES).filter(([, s]) => s.cls === cls).map(([n, s]) => ({ n, s, sp: (s.features || []).find(f => f.spells && typeof f.spells === 'object') }))
     .filter(x => x.sp).map(x => ({ name: x.n.replace(/ Domain$/, ''), text: `${x.n} spells.`, spellsFree: false, spells: x.sp.spells }));
   const tag = (list, src) => list.map(f => Object.assign({}, f, src, f.domains ? { choices: domainChoices(f.domains) } : {}));

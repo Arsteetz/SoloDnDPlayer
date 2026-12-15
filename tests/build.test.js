@@ -84,7 +84,7 @@ assert.equal(B.kindOf(B.sidekick('wolf', { any: true, cls: 'Companion', level: 1
   // a feature's summons with its own slot ("LEVEL/2") and the class whose level LEVEL is
   assert.equal(B.summonVars(wz, 'LEVEL/2', null, 'Wizard').SLOT, 4); assert.equal(B.sidekick('test-spirit', { any: true, cls: 'Companion', level: 1, by: wz, slot: 'LEVEL/2', lvCls: 'Wizard' }).ac, '16');
   C.unregister('test-summon'); assert.ok(!E.SUMMONS['Find Steed']); }
-// domains: 'Cleric': the feature offers every loaded Cleric subclass, each with its domain spells (Vestige Spells)
+// domains: 'Cleric': the feature offers every loaded Cleric subclass, each with its domain spells
 { const C = globalThis.SRDEngine.content;
   C.register({ id: 'test-dom', name: 'Test domains', version: 1, subclasses: {
     'Storm Domain': { cls: 'Cleric', features: [{ name: 'Storm Domain Spells', level: 3, text: 'x', spells: { 3: ['Thunderwave'] } }] },

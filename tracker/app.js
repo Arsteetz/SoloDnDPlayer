@@ -386,7 +386,7 @@
         else log(`<b>${esc(it.name)}</b>: last charge, d20 ${r}: it holds.`);
       }
     }
-    payTurn(c, ak, label); if (use.summon) { log(`<b>${esc(label)}</b>${paidWith ? ` <span class="muted">(paid with ${esc(paidWith)})</span>` : ''}.`); return featSummon(e.name); }   // a feature that brings its creature (Vestige Companion, Semblance of Life)
+    payTurn(c, ak, label); if (use.summon) { log(`<b>${esc(label)}</b>${paidWith ? ` <span class="muted">(paid with ${esc(paidWith)})</span>` : ''}.`); return featSummon(e.name); }   // a feature that brings its creature
     if (use.extraAction && S.combat) { turnOf(c).extra++; turnOf(c).attacks = 0; }   // Action Surge: one more action
     if (it && (e.itemDef.use || {}).consumable) { it.qty = (+it.qty || 1) - 1; if (it.qty <= 0) c.inventory = c.inventory.filter(x => x !== it); }
     // a spell from an item (a wand's Fireball, a Spell Scroll): the cast dialog with the item's DC, attack and level, and no slot
@@ -1144,7 +1144,7 @@
   // ---------- a creature for the party: a companion (familiar, Primal Companion, summon) or a Wild Shape form ----------
   let pickFor = null;   // { kind: 'companion' | 'wild', q, s }; s: a spell's summon or shape ({ spell, conc, monster, filter, count, type, maxCr, not })
   const castCreature = () => { const d = A.def; openCreatures(d.shape ? 'wild' : 'companion', Object.assign({ spell: d.name, conc: d.concentration ? concKey(C()) : '', slot: A.slot || A.lvl }, d.shape || (E.SUMMONS || {})[d.name] || d.summon)); };
-  // A feature's summons entry. choice: 'Vestige Companion' keeps the creatures whose type is the option picked for that feature.
+  // A feature's summons entry. choice: 'Spirit Bond' keeps the creatures whose type is the option picked for that feature.
   function featSummon(k) {
     const x = E.SUMMONS[k], ch = x.choice && (C().choices || {})[x.choice];
     return openCreatures('companion', Object.assign({ spell: k, slot: 0 }, x, ch ? { type: `^${ch}` } : {}));
