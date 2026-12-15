@@ -41,6 +41,7 @@ The site's own code holds only the free SRD rules. Everything else about a class
 | On | Write |
 | --- | --- |
 | A class or subclass | `"desc": "One line for the creator's card."` |
+| A class or species | `"icon": "🧪"`: the emoji on its creator card. Without one, a class gets ✨ (it casts spells) or ⚔️, and a species 👤. |
 | A class or subclass whose list is "every spell of the schools you chose" | `"spellSchools": { "count": { "1": 2, "3": 3 }, "also": ["Prestidigitation"] }` (how many schools by level, and cantrips any of them may take) |
 | A subclass that casts as a one-third caster | `"caster": { "type": "third", "ability": "int", "list": "Wizard" }` |
 | A spell that gives its caster Temporary HP | `"onCast": { "tempHp": "5", "up": 5, "note": "..." }` (`up`: more per slot level above the spell's) |

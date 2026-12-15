@@ -534,6 +534,21 @@
     c.maxHp = String(Math.max(1, +c.maxHp + d * per)); c.hp = String(Math.max(0, Math.min(+c.maxHp, +c.hp + d * per))); c.level = String(clampL(L)); sidekickApply(c, o);
   }
 
-  root.Build = { wildShape, wildShapeCR, wildShapeRule, crNum, SCHOOLS, schoolList, ARRAY, PB_COST, PB_BUDGET, PRIORITY, kitsOf, STAPLES, sidekickClasses, spellRows, asiCount, casterOf, maxSpellLevel, cantripCount, preparedCount, spellList, multiOf,
+  // The species picker's card (tracker/creator.js): the facts as short labels, then the traits one by one.
+  function speciesInfo(n) {
+    const sp = SPECIES[n] || {}, known = (F.SPECIES[n] || []).concat(sp.trackers || []).map(t => t.name), seen = new Set();
+    const clean = s => String(s || '').replace(/\s*\(pp?\. [^)]*\)/g, '').trim();   // page numbers stay on the sheet
+    const traits = sp.pack ? (F.SPECIES[n] || []).map(t => ({ name: t.name, text: clean(t.text), level: t.level, options: (t.choices || []).map(c => c.name) }))
+      // an SRD species is one line of text: a sentence per trait, named by the trait it starts with or by its "Name:"
+      : String(sp.traits || '').split(/(?<=\.)\s+(?=[A-Z])/).filter(Boolean).map(s => {
+        const i = s.indexOf(':'), name = known.find(k => s.startsWith(k)) || (i > 0 && i < 30 && !s.slice(0, i).includes('(') ? s.slice(0, i) : '');
+        return { name, text: s.slice(name.length).replace(/^:?\s*/, ''), options: [] }; });
+    // the same list of options (Variable Trait 1st, 2nd, 3rd) is shown once
+    traits.forEach(t => { const k = t.options.join('|'); if (seen.has(k)) t.options = []; seen.add(k); });
+    const intro = traits[0] && traits[0].name === n ? traits.shift().text : '';
+    return { facts: [sp.size, sp.speed && `Speed ${sp.speed}`, sp.senses].filter(Boolean), intro, traits };
+  }
+
+  root.Build = { speciesInfo, wildShape, wildShapeCR, wildShapeRule, crNum, SCHOOLS, schoolList, ARRAY, PB_COST, PB_BUDGET, PRIORITY, kitsOf, STAPLES, sidekickClasses, spellRows, asiCount, casterOf, maxSpellLevel, cantripCount, preparedCount, spellList, multiOf,
     alwaysPrepared, grantedSpells, featuresOf, choicesOf, featAllowed, ordinal, priorityOf, pointBuyCost, suggestScores, finalScores, derive, ridersFor, kindOf, summonVars, sidekickCreatures, sidekickRule, sidekickChoices, sidekick, sidekickLevel, sidekickAsks, sidekickApply };
 })(typeof window !== 'undefined' ? window : globalThis);

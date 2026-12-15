@@ -100,6 +100,8 @@ dialog { background:var(--card); color:var(--text); border:1px solid var(--edge)
 /* Character Creator */
 .pickcard { width:100%; flex-direction:column; align-items:flex-start; text-align:left; margin:8px 0; font-weight:500; border-radius:var(--r-md); padding:12px; }
 .pickcard span { color:var(--muted); font-size:.8125rem; font-weight:400; } .pickcard[aria-pressed=true] { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); background:rgba(251,191,36,.08); }
+.rich .facts { display:flex; flex-wrap:wrap; gap:4px; margin:6px 0 4px; } .rich i { font-style:normal; } .rich .pill { font-size:.75rem; padding:1px 8px; }
+.rich .trait { width:100%; margin-top:8px; padding-top:8px; border-top:1px solid var(--line); line-height:1.45; } .rich .trait b { color:var(--text); font-weight:600; } .rich em { display:block; font-style:normal; margin-top:2px; opacity:.8; }
 .stepper { display:inline-flex; align-items:center; gap:8px; } .stepper button { min-height:40px; width:40px; padding:0; } .stepper b { min-width:1.6em; text-align:center; color:var(--text); font-size:1.125rem; }
 .creator .seg { margin:8px 0; } .creator .seg button { padding:6px 4px; }
 .seg.surprise { flex:1 1 100%; } .seg.surprise button { padding:6px 4px; white-space:normal; }

@@ -9,6 +9,8 @@
   const ABN = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
   const ICON = { Barbarian: '🪓', Bard: '🎻', Cleric: '✝️', Druid: '🌿', Fighter: '⚔️', Monk: '👊', Paladin: '🛡️', Ranger: '🏹', Rogue: '🗡️', Sorcerer: '🔥', Warlock: '👁️', Wizard: '📘',
     Dragonborn: '🐉', Dwarf: '⛏️', Elf: '🧝', Gnome: '🔧', Goliath: '🗻', Halfling: '🍀', Human: '🧑', Orc: '💪', Tiefling: '😈', Acolyte: '🙏', Criminal: '🦹', Sage: '📜', Soldier: '🎖️' };
+  // a pack's class or species names its own emoji ("icon"); without one, a caster gets ✨, another class ⚔️, a species 👤
+  const icon = n => { const C = CLASSES[n], S = SPECIES[n]; return ICON[n] || (C || S || {}).icon || (C ? (C.caster ? '✨' : '⚔️') : S ? '👤' : ''); };
   const STEPS = { species: 'Species', class: 'Class', background: 'Background', abilities: 'Abilities', skills: 'Skills', features: 'Features', equipment: 'Equipment', spells: 'Spells', name: 'Name' };
 
   let st = null;   // { b: the build, prev: sheet being levelled up (or null), steps, i, pool, assign, method, bonusMode, done }
@@ -36,13 +38,24 @@
   }
   const step = () => steps()[Math.min(st.i, steps().length - 1)];
 
-  const card = (act, val, on, title, sub) => `<button class="pickcard" data-c="${act}" data-v="${esc(val)}" aria-pressed="${!!on}"><b>${ICON[val] ? ICON[val] + ' ' : ''}${esc(title || val)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</button>`;
+  const card = (act, val, on, title, sub) => `<button class="pickcard" data-c="${act}" data-v="${esc(val)}" aria-pressed="${!!on}"><b>${icon(val) ? esc(icon(val)) + ' ' : ''}${esc(title || val)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</button>`;
+  // A species: its facts as labels and its trait names; the one picked opens to the traits in full.
+  const speciesCard = n => { const i = B.speciesInfo(n), on = b().species === n, pill = f => `<i class="pill">${esc(f)}</i>`;
+    return `<button class="pickcard rich" data-c="species" data-v="${esc(n)}" aria-pressed="${on}" aria-expanded="${on}"><b>${esc(icon(n))} ${esc(n)}</b><span class="facts">${i.facts.map(pill).join('')}</span>` +
+      (on ? (i.intro ? `<span>${esc(i.intro)}</span>` : '') + i.traits.map(t => `<span class="trait">${t.name ? `<b>${esc(t.name)}</b> ` : ''}${t.level > 1 ? pill('Level ' + t.level) + ' ' : ''}${esc(t.text)}${t.options.length ? `<em>Options: ${esc(t.options.join(', '))}</em>` : ''}</span>`).join('')
+        : `<span>${esc(i.traits.map(t => t.name).filter(Boolean).join(' · '))}</span>`) + `</button>`; };
   const chip = (act, val, on, label, extra = '') => `<button class="chip ${on ? 'on' : ''}" data-c="${act}" data-v="${esc(val)}" aria-pressed="${!!on}" ${extra}>${esc(label || val)}</button>`;
 
   // ---------- the screens ----------
   const screens = {
-    species: () => `<p class="muted small">Your species sets Speed, senses and a few traits.</p>` +
-      Object.keys(SPECIES).map(n => card('species', n, b().species === n, n, SPECIES[n].traits)).join(''),
+    species: () => {
+      const all = Object.keys(SPECIES), q = (st.q || '').toLowerCase(), groups = {};
+      all.filter(n => !q || `${n} ${SPECIES[n].traits} ${SPECIES[n].senses}`.toLowerCase().includes(q)).forEach(n => { (groups[SPECIES[n].pack || ''] = groups[SPECIES[n].pack || ''] || []).push(n); });
+      const gs = Object.keys(groups);
+      return `<p class="muted small">Your species sets Speed, senses and a few traits. Tap one to read its traits.</p>` +
+        (all.length > 12 ? `<input id="crQ" placeholder="Search species or traits" value="${esc(st.q || '')}" data-in="q" aria-label="Search species or traits">` : '') +
+        (gs.map(g => (g || gs.length > 1 ? `<h3>${esc(g || 'Basic rules (SRD)')}</h3>` : '') + groups[g].map(speciesCard).join('')).join('') || `<p class="muted">No species match.</p>`);
+    },
 
     class: () => {
       const C = CLASSES[b().cls], subs = C ? C.subclasses || [] : [];
@@ -53,7 +66,10 @@
     },
 
     background: () => `<p class="muted small">Your background gives two skills, an Origin feat, a tool and ability score increases.</p>` +
-      Object.keys(BACKGROUNDS).map(n => { const g = BACKGROUNDS[n]; return card('bg', n, b().bg === n, n, `${g.skills.map(s => T.SKILL_NAMES[s]).join(', ')} · ${g.feat} · ${g.tool}`); }).join(''),
+      Object.keys(BACKGROUNDS).map(n => { const g = BACKGROUNDS[n], on = b().bg === n, ft = F.FEATS[g.feat] || F.FEATS[String(g.feat).replace(/ \(.*\)$/, '')] || {};   // "Magic Initiate (Cleric)" is Magic Initiate
+        return `<button class="pickcard rich" data-c="bg" data-v="${esc(n)}" aria-pressed="${on}"><b>${icon(n) ? esc(icon(n)) + ' ' : ''}${esc(n)}</b><span class="facts">${g.skills.map(k => T.SKILL_NAMES[k]).concat(g.tool || []).map(f => `<i class="pill">${esc(f)}</i>`).join('')}</span>` +
+          `<span>Ability scores: ${esc(g.abilities.map(a => ABN[a]).join(', '))}</span>` +
+          (g.feat ? `<span class="trait"><b>${esc(g.feat)}</b> <i class="pill">Origin feat</i> ${esc(String(ft.text || '').replace(/\s*\(pp?\. [^)]*\)/g, ''))}</span>` : '') + `</button>`; }).join(''),
 
     abilities: () => {
       const fin = B.finalScores(b()), bg = BACKGROUNDS[b().bg] || { abilities: [] }, feats = b().feats || [], asiMax = asiPoints();
@@ -226,6 +242,7 @@
           if (!b()[key].includes(n)) toggle(key, n, s.level ? nS() : nC()); }); break; }
       default: return;
     }
+    if (c === 'next' || c === 'back') st.q = '';   // a search belongs to its step
     const y = $('dlg').scrollTop; render(); $('dlg').scrollTop = c === 'next' || c === 'back' ? 0 : y;
   }
   function change(el) {
