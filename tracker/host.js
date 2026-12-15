@@ -99,6 +99,24 @@
     const x = F.rules.onD20(host(c, p, env), kind, { d20: r.nat, total: r.total }, o);
     return x ? { nat: x.d20, total: x.total, note: x.note, forceHit: x.forceHit } : { nat: r.nat, total: r.total, note: '' };
   }
+  // A d20 test's extra dice from effects (Bless +1d4, Bane -1d4), rolled: { total, text }
+  const fxDice = list => { const rs = list.map(x => { const neg = /^-/.test(x.dice), r = T.roll(String(x.dice).replace(/^[+-]/, '')); return { n: neg ? -r.total : r.total, src: x.src }; });
+    return { total: rs.reduce((s, r) => s + r.n, 0), text: rs.map(r => `${T.sign(r.n)} ${r.src}`).join(', ') }; };
+  // Every save the app rolls for a hero goes through here, whatever asked for it (a trap, an enemy, Concentration, a condition):
+  // the bonus (with party auras: env.saveOf), Exhaustion, conditions (automatic failure, Disadvantage), features' Advantage, then
+  // Bless and Bane, and only then the features that answer a failed roll. o: { vs: [conditions it would cause], against, plus }.
+  // Returns { total, ok, auto (why it fails with no roll), bonus, mode, text, note }; o.dry: no roll, just bonus and mode.
+  function save(c, p, env, ab, dc, o = {}) {
+    const why = [...new Set(['save_' + ab].concat([].concat(o.vs || []).map(k => 'save_vs_' + k)).flatMap(k => p.advFor(k)))];
+    const cm = E.rules.d20Modifiers('save', { name: c.name, conditions: c.conditions || {}, effects: c.effects || [], exhaustion: +c.exhaustion || 0 }, { ability: ab, against: o.against, reasons: why });
+    const bonus = (env.saveOf ? env.saveOf(c, ab) : p.saveBonus(ab)) - cm.penalty + (+o.plus || 0), mode = cm.mode;   // o.plus: cover on a DEX save
+    if (cm.autoFail) return { total: -Infinity, ok: false, auto: cm.autoFail, bonus, mode, text: cm.autoFail, note: '' };
+    if (o.dry) return { bonus, mode };
+    const r0 = T.rollD20(bonus, mode), fx = fxDice(p.d20Dice('save')); r0.total += fx.total;
+    const r = onD20(c, p, env, 'save', r0, { ability: ab, dc, against: o.against });
+    const text = `d20 ${r0.rolls.join('/')} ${T.sign(bonus)}${fx.text ? ', ' + fx.text : ''}${cm.adv.length ? ', Advantage: ' + cm.adv.join(', ') : ''}${cm.dis.length ? ', Disadvantage: ' + cm.dis.join(', ') : ''}`;
+    return { total: r.total, ok: r.total >= dc, bonus, mode, text, note: r.note };
+  }
   // Damage coming in: reactions and reductions, then what keeps you up at 0 HP. parts: [{ amount, type }].
   // Returns { total, notes } and applies it (temp HP first).
   function takeDamage(c, p, env, parts, ctx = {}) {
@@ -116,7 +134,7 @@
   }
   const run = (fn, c, p, env, ...a) => { const h = host(c, p, env), out = fn(h, ...a) || []; return h.notes.concat(out); };
   const told = (ev, c, x) => { const out = []; if (E.content) E.content.emit(ev, Object.assign({ hero: c, say: t => out.push(String(t)) }, x)); return out; };   // packs' own code (on.turnStart, on.rest)
-  root.TrackerHost = { host, targetOf, onHit, onD20, takeDamage, RIDER_HOOKS, maxHp, heal, useExtras,
+  root.TrackerHost = { host, targetOf, onHit, onD20, save, fxDice, takeDamage, RIDER_HOOKS, maxHp, heal, useExtras,
     onMiss: (c, p, env, o) => { const h = host(c, p, env); return Object.assign(F.rules.onMiss(h, { target: targetOf(o.target, env.monsters), wp: o.wp }) || [], { notes: h.notes }); },
     attackMods: (c, p, env, o) => F.rules.attackMods(host(c, p, env), { wp: o.wp, target: targetOf(o.target, env.monsters), spell: !!o.spell }),
     onInitiative: (c, p, env) => run(F.rules.onInitiative, c, p, env),

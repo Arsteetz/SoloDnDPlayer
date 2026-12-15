@@ -174,9 +174,10 @@
     if (c.build && !c.choices) Object.assign(c, window.Build.derive(c.build, c));   // heroes built before the engine applied effects
     return F.derive(c);
   }
-  // Party auras (Aura of Protection, Aura of Courage): another party member who is up counts as close enough (the app has no map).
-  function auraOf(c) {
-    const out = { save: 0, from: '', condImmune: [] };
+  // Party auras (Aura of Protection, Aura of Courage): another party member who is up counts as close enough (the app has no map),
+  // c.auraOut: you said this hero is too far from the others for their auras (10 ft; 30 ft from Paladin level 18). any: ignore that, to offer the switch.
+  function auraOf(c, any) {
+    const out = { save: 0, from: '', condImmune: [] }; if (c.auraOut && !any) return out;
     S.roster.forEach(({ char: x }) => { if (x === c || !(+x.hp > 0)) return; const q = P(x);
       q.list.forEach(e => { const a = e.def.aura; if (!a) return;
         if (a.save) { const v = Math.max(1, F.scale(a.save, e.ctx || q.ctx) || 0); if (v > out.save) { out.save = v; out.from = `${x.name || 'Ally'}'s ${e.name}`; } }
@@ -196,23 +197,23 @@
   const spellDef = sp => (E.findSpell && E.findSpell(sp.name)) || (sp.custom ? { name: sp.name, level: +sp.level || 0, cantripScale: !+sp.level, castTimeText: 'Your own spell', text: sp.custom.text || '',
     attack: sp.custom.kind === 'attack' ? 'ranged' : undefined, save: T.ABILS.includes(sp.custom.kind) ? sp.custom.kind : undefined, saveHalf: !!sp.custom.half, concentration: !!sp.custom.conc,
     damage: sp.custom.dice ? [{ dice: sp.custom.dice, type: sp.custom.type || '' }] : [] } : null);
-  // Concentration ends: a new Concentration spell, a failed save, 0 HP, a rest, or you drop it.
+  // Concentration ends: a new Concentration spell, a failed save, 0 HP or Incapacitated (render checks), its duration, sleep, or you drop it.
   function endConcentration(c, why) {
     if (!c.concentrating) return; const k = concKey(c), gone = dropFx(f => f.conc === k);
     S.roster.filter(h => h.conc === k).forEach(h => { const i = S.roster.indexOf(h); gone.push(h.char.name);   // its summons leave, its forms end
       if (h.formOf != null) { S.active = i; leaveForm(); } else { S.roster.splice(i, 1); if (S.active > i || S.active >= S.roster.length) S.active = Math.max(0, S.active - 1); } });
-    log(`Concentration on <b>${esc(c.concentrating)}</b> ends${why ? ` (${why})` : ''}.${gone.length ? ` It ends for ${esc(gone.join(', '))}.` : ''}`); c.concentrating = ''; c.concSlot = 0;
+    log(`Concentration on <b>${esc(c.concentrating)}</b> ends${why ? ` (${why})` : ''}.${gone.length ? ` It ends for ${esc(gone.join(', '))}.` : ''}`); c.concentrating = ''; c.concSlot = 0; c.concUntil = 0;
   }
   // Damage while concentrating: a CON save (the engine's DC, Advantage from War Caster and the like), rolled in Auto mode.
   function concentrationSave(c, damage) {
     if (!c.concentrating) return;
     if (+c.hp === 0) return endConcentration(c, '0 HP');
     const keep = P(c).of('keepConcentration')[0]; if (keep) return log(`${esc(c.name || 'Hero')} keeps Concentration (${esc(keep.src || 'a feature')}).`);
-    const p = P(c), dc = E.rules.concentrationDC(damage), bonus = saveOf(c, p, 'con') - exh(c), why = adv(p, 'save_vs_concentration', 'save_con');
-    if (!auto()) return toast(`<b>Concentration (${esc(c.concentrating)})</b>: roll a CON save, <b>${why.length ? '2d20, keep higher,' : 'd20'} ${T.sign(bonus)}</b> against DC ${dc}. If it fails, tap ✕ next to the spell.`);
-    const r0 = T.rollD20(bonus, why.length ? 'adv' : 'normal'), r = HS.onD20(c, p, env(), 'save', r0, { ability: 'con', dc, against: 'concentration' }), fx = fxDice(p.d20Dice('save')); r.total += fx.total; const ok = r.total >= dc;
-    const msg = `<b>Concentration save</b> (${esc(c.concentrating)}): ${r.total} <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(bonus)}${why.length ? ', Advantage: ' + esc(why.join(', ')) : ''})</span> vs DC ${dc}: <b>${ok ? 'kept' : 'lost'}</b>${noteHtml([r.note])}`;
-    log(msg); toast(msg); if (!ok) endConcentration(c);
+    const dc = E.rules.concentrationDC(damage), o = { vs: ['concentration'], against: 'concentration' };
+    if (!auto()) { const d = HS.save(c, P(c), env(), 'con', dc, Object.assign({ dry: true }, o)); return toast(`<b>Concentration (${esc(c.concentrating)})</b>: roll a CON save, <b>${d.mode === 'normal' ? 'd20' : `2d20, keep ${d.mode === 'adv' ? 'higher' : 'lower'},`} ${T.sign(d.bonus)}</b>${fxHint(P(c).d20Dice('save'))} against DC ${dc}. If it fails, tap ✕ next to the spell.`); }
+    const r = HS.save(c, P(c), env(), 'con', dc, o);
+    const msg = `<b>Concentration save</b> (${esc(c.concentrating)}): ${r.total} <span class="muted">(${esc(r.text)})</span> vs DC ${dc}: <b>${r.ok ? 'kept' : 'lost'}</b>${noteHtml([r.note])}`;
+    log(msg); toast(msg); if (!r.ok) endConcentration(c);
   }
   const spellAbil = (c, p) => c.spellAbility || ['int', 'wis', 'cha'].sort((x, y) => p.mods[y] - p.mods[x])[0];
   const abOf = (c, p, sp) => (sp && sp.ability) || spellAbil(c, p);   // a granted spell's own ability (a feat's, a species', a non-caster's feature)
@@ -401,6 +402,8 @@
 
   // ---------- render ----------
   function render() {
+    // Incapacitated (Stunned, Paralyzed, Petrified, Unconscious) ends Concentration, whatever set the condition
+    S.roster.map(h => h.char).forEach(x => { const k = x.concentrating && T.CONDITIONS.find(k => (x.conditions || {})[k] && ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'].includes(k)); if (k) endConcentration(x, k); });
     document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode)));
     document.querySelectorAll('nav.bottom button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === S.tab ? 'page' : 'false'));
     ['sheet', 'fight', 'journal', 'solo'].forEach(t => { $('tab-' + t).hidden = S.tab !== t; });
@@ -504,7 +507,7 @@
         : `<span class="pill">${Math.max(0, lft)}/${l.n}${l.per === 'rest' ? ' per rest' : ' a day'}</span>`;
       const btn = a.name === 'Multiattack' ? `<button class="small" data-act="foeMulti" data-id="${e.id}">Multiattack</button>`
         : !out && !/^Legendary Resistance/.test(a.name) && (attackish(a) || cost || l || ref) ? `<button class="small ghost" data-act="foeUse" data-id="${e.id}" data-sec="${sec}" data-i="${i}">${attackish(a) || ref ? 'Roll' : 'Use'}${cost > 1 ? ` (${cost})` : ''}</button>` : '';
-      const casts = /^Spellcasting/.test(a.name) ? T.castGroups(a.text).map((g, gi) => `<div class="chips small"><span>${esc(g.label)}${g.n ? ` (${Math.max(0, g.n - foeUsed(e, `${k}g${gi}`))} left)` : ''}:</span>${g.spells.map(s => `<button class="chip" data-act="foeCast" data-id="${e.id}" data-k="${k}" data-g="${gi}" data-s="${esc(s)}">${esc(s)}</button>`).join('')}</div>`).join('') : '';
+      const casts = /^Spellcasting/.test(a.name) ? T.castGroups(a.text).map((g, gi) => `<div class="chips small"><span>${esc(g.label)}:</span>${g.spells.map(s => { const lft = g.n ? g.n - foeUsed(e, castKey(k, gi, s)) : 1; return `<button class="chip" data-act="foeCast" data-id="${e.id}" data-k="${k}" data-g="${gi}" data-s="${esc(s)}" ${lft > 0 ? '' : 'disabled'}>${esc(s)}${g.n ? ` <span class="muted">${Math.max(0, lft)}/${g.n}</span>` : ''}</button>`; }).join('')}</div>`).join('') : '';
       return `<p class="${out ? 'muted' : ''}"><b>${esc(a.name)}.</b> ${pill} ${esc(a.text)} ${btn}</p>${casts}`;
     };
     const list = sec => m[sec] && m[sec].length ? `<h4>${SECS[sec]}${sec === 'legendaryActions' && m.legendaryUses ? ` <span class="pill">${legendLeft(e)}/${m.legendaryUses}</span>` : ''}</h4>${m[sec].map((a, i) => entry(sec, a, i)).join('')}` : '';
@@ -539,8 +542,11 @@
   // ---------- active effects: spells and potions working on a creature for a while (Bless, Shield, Mage Armor, Bane, Hex...) ----------
   // A hero's c.spellFx and an enemy's e.spellFx: [{ name, mods, until, turns, conc }]. The engine's profile reads a hero's.
   // conc: "caster|spell", so the effect ends with that Concentration; until: the round it runs out (1 minute = 10 rounds).
+  // A spell's duration in rounds ("1 minute" 10, "1 hour" 600); 0 when its text names none (Until dispelled, Instantaneous).
+  const durRounds = d => { const m = /(\d+)\s*(round|minute|hour|day)/i.exec((d || {}).duration || ''); return m ? +m[1] * { round: 1, minute: 10, hour: 600, day: 14400 }[m[2].toLowerCase()] : 0; };
+  const fxTurns = d => (d.effect || {}).turns || durRounds(d) || 10;
   const concKey = c => `${c.name || 'Hero'}|${c.concentrating || ''}`;
-  const fxOf = d => ({ name: d.name + (d.choose && A && A.choice ? ` (${ABN[A.choice] || A.choice})` : ''), mods: (d.effect || {}).mods || {}, turns: (d.effect || {}).turns || 10, until: S.round + ((d.effect || {}).turns || 10), conc: d.concentration ? concKey(C()) : '' });
+  const fxOf = d => ({ name: d.name + (d.choose && A && A.choice ? ` (${ABN[A.choice] || A.choice})` : ''), mods: (d.effect || {}).mods || {}, turns: fxTurns(d), until: S.round + fxTurns(d), conc: d.concentration ? concKey(C()) : '' });
   function addFx(x, f) { x.spellFx = (x.spellFx || []).filter(g => g.name !== f.name).concat(Object.assign({}, f)); }
   // Ends the effects (and the riders, holds and conditions they made) that pass test; returns who lost one.
   function dropFx(test) {
@@ -551,9 +557,7 @@
       (e.holds || []).filter(test).forEach(hd => { hd.cond.forEach(k => { if (e.conditions) delete e.conditions[k]; }); out.push(e.name); }); e.holds = (e.holds || []).filter(hd => !test(hd)); });
     return [...new Set(out)];
   }
-  // A d20 test's extra dice from effects (Bless +1d4, Bane -1d4), rolled: { total, text }
-  const fxDice = list => { const rs = list.map(x => { const neg = /^-/.test(x.dice), r = T.roll(String(x.dice).replace(/^[+-]/, '')); return { n: neg ? -r.total : r.total, src: x.src }; });
-    return { total: rs.reduce((s, r) => s + r.n, 0), text: rs.map(r => `${T.sign(r.n)} ${r.src}`).join(', ') }; };
+  const fxDice = HS.fxDice;   // a d20 test's extra dice from effects (Bless +1d4, Bane -1d4), rolled: { total, text }
   const fxHint = list => list.length ? ` <span class="muted">${esc(list.map(x => `${/^-/.test(x.dice) ? '' : '+'}${x.dice} ${x.src}`).join(', '))}</span>` : '';
   const foeFx = (e, k) => [].concat(...((e && e.spellFx) || []).map(f => (f.mods || {})[k] ? [{ dice: f.mods[k], src: f.name }] : []));
   const foeFxOn = (e, k) => ((e && e.spellFx) || []).filter(f => (f.mods || {})[k]).map(f => f.name);
@@ -566,7 +570,19 @@
   // At the end of a turn: effects that ran out, and enemies held by a spell repeat their save. In combat each part comes at its moment:
   // effects run out as a round ends, Heroism at its hero's turn start, a held enemy saves at the end of its own turn.
   const fxTick = () => fxExpire().concat(...S.roster.map(h => heroTemp(h.char)), ...S.enemies.map(holdSaves));
-  function fxExpire() { const gone = dropFx(f => f.until && f.until <= S.round); return gone.length ? [`Effects ended: ${gone.join(', ')}`] : []; }
+  function fxExpire() {
+    S.roster.map(h => h.char).filter(x => x.concentrating && x.concUntil && x.concUntil <= S.round).forEach(x => endConcentration(x, 'its duration ran out'));
+    const gone = dropFx(f => f.until && f.until <= S.round); return gone.length ? [`Effects ended: ${gone.join(', ')}`] : [];
+  }
+  // Time passes on the campaign clock (a rest, travel, an hour in the Journal): everything timed is that much closer to its end.
+  // Durations are kept in rounds (10 a minute), so the clock's hours come off them here.
+  // shortcut: a fight's own rounds do not move the clock (it counts whole hours), add an hour in the Journal after a long one.
+  function ageFx(rounds) {
+    if (!(rounds > 0)) return; const age = f => { if (f && f.until) f.until -= rounds; };
+    S.roster.forEach(h => { (h.char.spellFx || []).forEach(age); (h.riders || []).forEach(r => age(r.temp)); if (h.char.concUntil) h.char.concUntil -= rounds; });
+    S.enemies.forEach(e => { (e.spellFx || []).forEach(age); (e.holds || []).forEach(age); });
+    const notes = fxExpire(); if (notes.length) log(esc(notes.join('; ')) + '.');
+  }
   // Heroism: Temporary HP each turn
   const heroTemp = x => [].concat(...(x.spellFx || []).map(f => { const v = +(f.mods || {}).tempHpEachTurn || 0; if (v > (+x.tempHp || 0)) { x.tempHp = v; return [`${x.name || 'Hero'} has ${v} Temporary HP (${f.name})`]; } return []; }));
   function holdSaves(e) {
@@ -602,12 +618,12 @@
     if (x.tempHp) { const ch = (S.roster[(A.fxTo || [S.active])[0]] || HERO()).char, dice = x.tempHp + (up && x.up ? `+${up * x.up}` : '');
       if (auto() || !/d/.test(dice)) { const r = T.roll(dice); ch.tempHp = Math.max(+ch.tempHp || 0, r.total); out.push(`${ch.name || 'Hero'} has ${r.total} Temporary HP (${r.text})`); }
       else out.push(`Roll ${dice} and add it with the Temp button`); if (x.note) out.push(x.note); }
-    const temp = { conc: d.concentration ? concKey(c) : '', until: S.round + 10 }, oh = d.onHit;
+    const temp = { conc: d.concentration ? concKey(c) : '', until: S.round + fxTurns(d) }, oh = d.onHit;
     // a rider while the spell lasts (Hex, Hunter's Mark: Foe Slayer's die); it replaces an older one of the same name (the old Hunter's Mark preset)
     if (oh) { const p = P(c), dice = String(F.dice(Object.entries(oh.diceIf || {}).reduce((v, [f, x]) => (p.has(f) ? x : v), oh.dice), p.ctx)), t = String(oh.type || '').toLowerCase();
       HERO().riders = HERO().riders.filter(r => !sameName(r.name, d.name));
       if (dice) { HERO().riders.push({ id: uid(), name: d.name, appliesTo: oh.appliesTo === 'weapon' ? 'any' : oh.appliesTo || 'all', limit: oh.once === 'turn' ? 'turn' : 'none', ask: oh.ask || `While ${d.name} lasts.`,
-        temp: Object.assign({ once: oh.once === 'hit' || undefined }, temp, { until: S.round + (oh.turns || (d.effect || {}).turns || 10) }), options: [{ label: `+${dice} ${oh.type || ''}`.trim(), dice, type: t }] });
+        temp: Object.assign({ once: oh.once === 'hit' || undefined }, temp, { until: S.round + (oh.turns || fxTurns(d)) }), options: [{ label: `+${dice} ${oh.type || ''}`.trim(), dice, type: t }] });
         out.push(`${d.name} is offered on your hits while it lasts (+${dice} ${t})`); } }
     if (smite(d)) { const sd = T.spellDice(d, P(c).level, A.slot || A.lvl), dc = atkNow().dc;
       HERO().riders = HERO().riders.filter(r => r.name !== d.name).concat({ id: uid(), name: d.name, appliesTo: 'melee', limit: 'none', ask: 'Your next melee hit while it lasts.', temp: Object.assign({ once: true }, temp),
@@ -624,7 +640,7 @@
     const c = C(), p = P(c), pb = p.pb;
     const slots = Object.entries(c.spellSlots || {}).filter(([, s]) => +s.max > 0);
     const caster = (c.spells || []).length || ((c.build || c.sidekick) && c.spellAbility);
-    const au = auraOf(c), hd = heroDef(c), defenses = [['Resist', [...new Set(hd.resist)]], ['Vulnerable', hd.vuln], ['Immune', [...new Set(hd.immune.concat(heroCondImmune(c)))]]].filter(x => x[1].length).map(([l, v]) => `<b>${l}</b> ${esc(v.join(', '))}`).join(' · ')
+    const au = auraOf(c), auAny = auraOf(c, true), hd = heroDef(c), defenses = [['Resist', [...new Set(hd.resist)]], ['Vulnerable', hd.vuln], ['Immune', [...new Set(hd.immune.concat(heroCondImmune(c)))]]].filter(x => x[1].length).map(([l, v]) => `<b>${l}</b> ${esc(v.join(', '))}`).join(' · ')
       + (au.save ? `${defenses0(hd) ? ' · ' : ''}<b>Saves +${au.save}</b> ${esc(au.from)}` : '');
     const rows = actionRows(c, p), ab = spellAbil(c, p);
     const attackRow = w => { const wp = wpOf(c, p, w); return `<button class="attack" data-act="attack" data-id="${w.id}"><b>${esc(w.name)}</b><span>${T.sign(toHit(c, w, wp, p))} to hit · ${esc(T.damageParts(c, w, [], wp).map(x => x.dice).join(' + '))} ${esc((wp || w).dmgType || '')}</span></button>`; };
@@ -644,7 +660,8 @@
         ${c.concentrating ? `<p class="small"><span class="pill">Concentrating: ${esc(c.concentrating)}</span>${(sp => sp && (spellDef(sp) || {}).damage && spellDef(sp).damage.length ? ' <button class="small" data-act="castAgain">Use again</button>' : '')((c.spells || []).find(x => x.name === c.concentrating))} <button class="small ghost" data-act="concEnd" aria-label="Stop concentrating on ${esc(c.concentrating)}">✕</button></p>` : ''}
         ${(c.spellFx || []).length ? `<p class="small">${c.spellFx.map(f => `<span class="pill" title="${f.until ? `until round ${f.until}` : ''}">✨ ${esc(f.name)}</span>`).join(' ')}</p>` : ''}
         ${(t => t ? `<p class="small"><b>Senses</b> ${esc(t)}</p>` : '')(senseList([c.senses].concat(p.senses || [])).join(', '))}
-        ${p.acWhy.length ? `<p class="small muted">AC includes ${esc(p.acWhy.join(', '))}</p>` : ''}${defenses ? `<p class="small">${defenses}</p>` : ''}</section>
+        ${p.acWhy.length ? `<p class="small muted">AC includes ${esc(p.acWhy.join(', '))}</p>` : ''}${defenses ? `<p class="small">${defenses}</p>` : ''}
+        ${auAny.save || auAny.condImmune.length ? `<p class="small"><button class="chip ${c.auraOut ? '' : 'on'}" data-act="auraOut" aria-pressed="${!c.auraOut}" title="Auras reach 10 ft (30 ft from Paladin level 18). Tap when this hero is out of reach, and again when back.">${c.auraOut ? 'Out of reach of the party\'s auras' : `In reach of the party's auras${auAny.from ? ` (${esc(auAny.from)})` : ''}`}</button></p>` : ''}</section>
       ${!c.name && !c.className ? '<section class="card"><p>No hero yet. Make one on the Character page.</p><button class="primary" data-tab="sheet">Go to Character</button></section>' : ''}
       ${hpCard(c)}
       <section class="card"><div class="row"><h2>Attacks</h2><span class="row gap" style="margin:0">${(c.sidekick && c.sidekick.multi > p.attacks) ? `<span class="pill" title="Multiattack and Extra Attack don't stack">Multiattack: ${c.sidekick.multi}</span>` : p.attacks > 1 ? `<span class="pill">${p.attacks} per Attack action</span>` : ''}${caster ? '' : '<button class="ghost small" data-act="addSpell">Add spell</button>'}<button class="ghost small" data-act="edit">Edit</button></span></div>
@@ -742,11 +759,18 @@
   }
   // Conditions on both sides (Prone, Poisoned, Restrained, Blinded, Invisible, Paralyzed...): the rules engine's attack modifiers.
   const looks = (x, senses) => ({ name: x.name, conditions: x.conditions || {}, effects: x.effects || [], senses: [].concat(x.senses || [], senses || []).join(', ') });
-  const condMods = (att, tgt, ranged, o = {}) => E.rules.d20Modifiers('attack', att, Object.assign({ target: tgt, ranged, within5: !ranged }, o));
+  // within5 matters only against a Prone, Paralyzed or Unconscious target: melee is taken as within 5 ft and ranged as not, until you say otherwise (a reach weapon, a bow at arm's length).
+  const condMods = (att, tgt, ranged, o = {}) => E.rules.d20Modifiers('attack', att, Object.assign({ target: tgt, ranged }, o, { within5: o.within5 == null ? !ranged : o.within5 }));
+  const near5Matters = x => !!x && ['prone', 'paralyzed', 'unconscious'].some(k => (x.conditions || {})[k]);
+  const SIGHT = { blind: { dis: "can't see the target" }, unseen: { adv: "the target can't see the attacker" }, both: { dis: "can't see the target", adv: "the target can't see the attacker" } };
+  const sightSel = (id, v) => `<label>Sight <select id="${id}">${[['', 'They see each other'], ['blind', 'Attacker can\'t see the target'], ['unseen', 'Target can\'t see the attacker'], ['both', 'Neither sees the other']].map(([k, l]) => `<option value="${k}" ${(v || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+  const near5Box = (id, v, ranged) => `<label class="small"><input type="checkbox" id="${id}" ${(v == null ? !ranged : v) ? 'checked' : ''}> Attacking from within 5 ft</label>`;
+  const coverSel = (id, v, what) => `<label>${what} <select id="${id}">${[['', 'None'], ['half', 'Half (+2)'], ['three-quarters', 'Three-quarters (+5)'], ['total', 'Total']].map(([k, l]) => `<option value="${k}" ${(v || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+  const COVER = { half: 2, 'three-quarters': 5 };
   const rangedNow = () => (A.sp ? !!(A.def && A.def.attack && A.def.attack !== 'melee') : T.weaponKind(A.w) === 'ranged');
   // The hero's attack on the target now: its features' Advantage (A.why) with the conditions; a hit within 5 ft of a Paralyzed foe is a crit.
   function heroCond() {
-    const c = C(), t = targetNow(), m = A.cond = condMods(heroLooks(c), t ? looks(t, (monOf(t) || {}).senses) : null, rangedNow(), { cover: A.cover, longRange: A.longRange, hostileNearby: A.near, dis: A.sight === 'blind' && "can't see the target", adv: A.sight === 'unseen' && "the target can't see you" }), adv = A.why.length || m.adv.length;
+    const c = C(), t = targetNow(), m = A.cond = condMods(heroLooks(c), t ? looks(t, (monOf(t) || {}).senses) : null, rangedNow(), Object.assign({ cover: A.cover, longRange: A.longRange, hostileNearby: A.near, within5: A.w5 }, SIGHT[A.sight])), adv = A.why.length || m.adv.length;
     A.adv = adv && !m.dis.length ? 'adv' : m.dis.length && !adv ? 'dis' : 'normal';
   }
   // A granted spell's free casts left (row.free {res, used, cost, share}): the feature's or feat's uses it spends (cost each), else once per
@@ -789,7 +813,7 @@
     if (A.slot) { C().spellSlots[A.slot].used++; if (S.combat) C().slotTurn = turnKey(); }
     else if (A.free) { const f = A.sp.free, t = f.res && tracked(C(), f.res.replace(/^Feat: /, '')); if (t) t.used = (+t.used || 0) + (+f.cost || 1); else f.used = 1; }
     if (A.high) { const t = tracked(C(), A.high); if (t) t.used = (+t.used || 0) + 1; }
-    if (A.def && A.def.concentration) { endConcentration(C(), `casting ${A.sp.name}`); C().concentrating = A.sp.name; C().concSlot = A.slot || A.lvl; C().concChoice = A.choice || ''; }
+    if (A.def && A.def.concentration) { endConcentration(C(), `casting ${A.sp.name}`); C().concentrating = A.sp.name; C().concUntil = durRounds(A.def) ? S.round + durRounds(A.def) : 0; C().concSlot = A.slot || A.lvl; C().concChoice = A.choice || ''; }
     log(`Casts <b>${esc(A.sp.name)}</b>${A.choice ? ` (${esc(ABN[A.choice] || A.choice)})` : ''}${A.slot ? ` with a level ${A.slot} slot` : A.ritual ? ' as a ritual (10 minutes longer, no slot)' : A.free ? ' (free cast)' : A.sp.atWill && A.lvl ? ' (at will)' : ''}${A.high ? ` (${esc(A.high)}: one level higher)` : ''}${A.def && A.def.concentration ? ' (Concentration)' : ''}.`);
     // packs' rules that answer a cast ("when you cast a spell with a slot..."); a feature's own roll is not a spell
     if (!A.sp.feature) { const d = A.def || A.raw || {}, xs = HS.onCast(C(), P(C()), env(), { name: A.sp.name, level: +d.level || 0, slot: A.slot ? A.slot + (A.high ? 1 : 0) : 0, school: d.school || '', cls: A.sp.cls || '', classes: d.classes || [] }); if (xs.length) log(esc(xs.join('; '))); }
@@ -812,9 +836,10 @@
     else if (n.kind !== 'util' || (ef && ef.who === 'foes' && !A.paid && live.length)) h += `<label>Target <select id="atkTarget">${live.map(e => `<option value="${e.id}" ${e.id == A.targetId ? 'selected' : ''}>${esc(e.name)} (AC ${esc(e.ac)}, ${e.hp} HP)</option>`).join('')}<option value="" ${!target ? 'selected' : ''}>No target</option></select></label>`;
     if (cs && !A.paid) h += `<label>${esc(cs.key)} <select id="castChoice">${cs.options.map(o => `<option value="${esc(o)}" ${o === A.choice ? 'selected' : ''}>${esc(ABN[o] || o)}</option>`).join('')}</select></label>`;
     if (A.sp && A.lvl && !A.paid && A.sp.atWill) h += '<p class="small">At will: no slot.</p>';
-    else if (A.sp && A.lvl && !A.paid) h += `<label>Spell slot <select id="castSlot">${A.slots.map(l => `<option value="${l}" ${l === A.slot ? 'selected' : ''}>Level ${l} (${c.spellSlots[l].max - c.spellSlots[l].used} left)</option>`).join('')}${freeLeft(c, A.sp) > 0 ? `<option value="free" ${A.free ? 'selected' : ''}>${esc(freeLabel(c, A.sp))}</option>` : ''}${(A.def || {}).ritual && !S.combat ? `<option value="ritual" ${A.ritual ? 'selected' : ''}>Ritual: 10 minutes longer, no slot</option>` : ''}<option value="0" ${!A.slot && !A.free && !A.ritual ? 'selected' : ''}>${A.slots.length ? 'No slot (item, free casting)' : 'No slots left: cast without one'}</option></select></label>`;
+    else if (A.sp && A.lvl && !A.paid) h += `<label>Spell slot <select id="castSlot">${A.slots.map(l => `<option value="${l}" ${l === A.slot ? 'selected' : ''}>Level ${l} (${c.spellSlots[l].max - c.spellSlots[l].used} left)</option>`).join('')}${freeLeft(c, A.sp) > 0 ? `<option value="free" ${A.free ? 'selected' : ''}>${esc(freeLabel(c, A.sp))}</option>` : ''}${(A.def || {}).ritual && !S.combat ? `<option value="ritual" ${A.ritual ? 'selected' : ''}>Ritual: 10 minutes longer, no slot</option>` : ''}<option value="0" ${!A.slot && !A.free && !A.ritual ? 'selected' : ''}>${A.slots.length ? 'No slot: your ruling (an item, homebrew)' : 'No slots left: cast without one (your ruling)'}</option></select></label>`;
     if (A.sp && !A.paid && (A.def || {}).components) h += `<p class="small muted">Components: ${esc(A.def.components)}${/V/.test(A.def.components) ? '. Verbal: not while silenced or gagged' : ''}${/M/.test(A.def.components) ? '. Material: a focus or component pouch in a free hand, unless it lists a cost' : ''}.</p>`;
-    if (A.sp && A.slot && !A.paid && S.combat && c.slotTurn === turnKey()) h += `<p class="instr">You have already spent a spell slot on this turn${myTurn(c) ? '' : ` (${esc((fighters().find(f => f.k === S.combat.cur) || {}).name || 'this creature')}'s)`}. The rules allow one spell slot per turn, a Reaction spell included. Without a slot is fine: a cantrip, a scroll or wand, a feat's or species' free casting.</p>`;
+    if (A.sp && A.slot && !A.paid && slotBlocked(c)) { h += `<p class="instr">You have already spent a spell slot on this turn${myTurn(c) ? '' : ` (${esc((fighters().find(f => f.k === S.combat.cur) || {}).name || 'this creature')}'s)`}. The rules allow one spell slot per turn, a Reaction spell included. Without a slot is fine: a cantrip, a scroll or wand, a feat's or species' free casting.</p>`;
+      if (!A.force) { $('dlgBody').innerHTML = h + '<div class="row end gap"><button class="ghost danger small" data-act="slotForce">Cast anyway (your ruling)</button><button class="ghost" data-act="close">Cancel</button></div>'; return; } }
     // slotBoost: true on a feature with uses (a pack's): spend a use and the spell's slot counts one level higher
     const sb = (P(c).list.find(e => e.def && e.def.slotBoost) || {}).name, oc = sb && tracked(c, sb);
     if (A.sp && A.slot && !A.paid && oc && left(oc) > 0) h += `<label class="small"><input type="checkbox" id="castHigh" data-res="${esc(sb)}" ${A.high ? 'checked' : ''}> ${esc(sb)}: the slot counts as level ${A.slot + 1} (1 use)</label>`;
@@ -825,18 +850,18 @@
     if (n.kind === 'util') { h += A.paid ? `<p class="result">${A.castDone || '<b class="hit">Cast.</b>'}</p>` : '<button class="primary wide" data-act="castNow">Cast</button>'; }
     else if (n.kind === 'heal' || n.kind === 'auto') { if (!A.dmgDone) h += damageStep(c, n, target); }
     else if (!A.outcome && n.kind === 'save' && multi && A.multi.length > 1) {
-      h += `<p class="instr">Each target makes a <b>${ABN[d.save]} save against DC ${n.dc}</b>${d.saveHalf ? ' (half damage on a success)' : ''}.</p>${auto() ? '<button class="primary wide" data-act="saveAll">Roll their saves</button>' : ''}`
+      h += `<p class="instr">Each target makes a <b>${ABN[d.save]} save against DC ${n.dc}</b>${d.saveHalf ? ' (half damage on a success)' : ''}.</p>${d.save === 'dex' ? coverSel('atkCover', A.cover, 'Their cover (adds to DEX saves)') : ''}${auto() ? '<button class="primary wide" data-act="saveAll">Roll their saves</button>' : ''}`
         + A.multi.map(id => { const e = S.enemies.find(x => x.id == id) || {}; return `<div class="row gap"><span>${esc(e.name)}</span><button class="small ${A.msaves[id] === 'fail' ? 'primary' : 'ghost'}" data-act="msv" data-id="${id}" data-v="fail">Failed</button><button class="small ${A.msaves[id] === 'saved' ? 'primary' : 'ghost'}" data-act="msv" data-id="${id}" data-v="saved">Saved</button></div>`; }).join('')
         + `<button class="primary wide" data-act="atkSet" data-v="multi" ${A.multi.every(id => A.msaves[id]) ? '' : 'disabled'}>Done</button>`;
     }
     else if (!A.outcome && n.kind === 'save') {
-      h += `<p class="instr">The target makes a <b>${ABN[d.save]} save against DC ${n.dc}</b>${d.saveHalf ? ' (half damage if it saves)' : ''}.</p>
+      h += `<p class="instr">The target makes a <b>${ABN[d.save]} save against DC ${n.dc}</b>${d.saveHalf ? ' (half damage if it saves)' : ''}.</p>${d.save === 'dex' ? coverSel('atkCover', A.cover, 'Its cover (adds to its DEX save)') : ''}
         ${auto() && n.m ? '<button class="primary wide" data-act="saveRoll">Roll its save</button>' : ''}
         <div class="row gap"><button class="primary" data-act="atkSet" data-v="fail">It failed</button><button class="danger" data-act="atkSet" data-v="saved">It saved</button></div>`;
     } else if (!A.outcome) {
       h += advSeg(A.adv) + `<div class="row gap"><label>Cover <select id="atkCover">${[['', 'None'], ['half', 'Half (+2 AC)'], ['three-quarters', 'Three-quarters (+5 AC)'], ['total', 'Total']].map(([v, l]) => `<option value="${v}" ${(A.cover || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`
         + `${rangedNow() ? `<label class="small"><input type="checkbox" id="atkLong" ${A.longRange ? 'checked' : ''}> Long range</label><label class="small"><input type="checkbox" id="atkNear" ${A.near ? 'checked' : ''}> Enemy within 5 ft</label>` : ''}</div>`
-        + `<label>Sight <select id="atkSight">${[['', 'You see each other'], ['blind', 'You can\'t see the target'], ['unseen', 'The target can\'t see you']].map(([v, l]) => `<option value="${v}" ${(A.sight || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>${extraIn(A.extra)}`;
+        + sightSel('atkSight', A.sight) + (near5Matters(target) ? near5Box('atkW5', A.w5, rangedNow()) : '') + extraIn(A.extra);
       const cm = A.cond || {}, ab = n.bonus - (cm.penalty || 0), py = target && T.foeParry(monOf(target)), cw = [A.why.length && `Advantage from ${A.why.join(', ')}`, (cm.adv || []).length && `Advantage: ${cm.adv.join(', ')}`, (cm.dis || []).length && `Disadvantage: ${cm.dis.join(', ')}`, cm.coverAC && `${cm.cover[0].toUpperCase() + cm.cover.slice(1)} cover: +${cm.coverAC} to its AC`, cm.penalty - (cm.coverAC || 0) && `-${cm.penalty - (cm.coverAC || 0)} from Exhaustion`, cm.autoFail,
         cm.autoCrit && 'A hit is a Critical Hit (within 5 ft)', !auto() && py && !(py.melee && rangedNow()) && `${target.name} can use ${py.name} as a Reaction: +${py.n} AC against a hit`].filter(Boolean);
       if (cw.length) h += `<p class="small muted">${esc(cw.join('. '))}</p>`;
@@ -864,7 +889,7 @@
     const heal = n.kind === 'heal', crit = A.outcome === 'crit', half = A.outcome === 'saved';
     const riders = heal ? [] : T.ridersFor(HERO().riders, A.sp ? { spell: true } : A.w).filter(r => (!r.whenOn || isOn(c, r.whenOn)) && (!r.cost || !tracked(c, r.cost.res) || left(tracked(c, r.cost.res)) >= r.cost.n));
     let h = riders.length ? `<h3>On this hit…</h3>` + riders.map(r => `<fieldset class="rider"><legend>${esc(r.name)}</legend><p class="small muted">${esc(r.ask)}</p><div class="chips">
-      ${r.options.map((o, i) => slotOf(o) && !slotOpen(c, slotOf(o)) ? '' : `<button class="chip ${A.picks.some(x => x.id === r.id && x.i === i) ? 'on' : ''}" data-act="pick" data-id="${r.id}" data-i="${i}">${esc(o.label.replace(/HALFLVL|PB/g, t => t === 'PB' ? T.prof(c) : Math.ceil(T.level(c) / 2)))}</button>`).join('')}
+      ${r.options.map((o, i) => slotOf(o) && (!slotOpen(c, slotOf(o)) || (slotBlocked(c) && !A.force && !(slotOf(o) === 1 && freeSmite(c)))) ? '' : `<button class="chip ${A.picks.some(x => x.id === r.id && x.i === i) ? 'on' : ''}" data-act="pick" data-id="${r.id}" data-i="${i}">${esc(o.label.replace(/HALFLVL|PB/g, t => t === 'PB' ? T.prof(c) : Math.ceil(T.level(c) / 2)))}</button>`).join('')}
       </div></fieldset>`).join('') : '';
     const who = heal ? (S.roster[A.ally] || HERO()).char.name || 'hero' : target && target.name;
     if (auto()) h += `<button class="primary wide" data-act="dmgRoll">Roll ${heal ? 'healing' : 'damage'}${who ? ` ${heal ? 'for' : 'on'} ${esc(who)}` : ''} (${n.parts.map(x => T.diceLabel(x.dice, crit)).join(' + ')})</button>`;
@@ -895,7 +920,7 @@
       HERO().riders = HERO().riders.filter(r => !(r.temp && r.temp.once && picks.some(x => x.id === r.id)));   // a smite is spent
       picks.filter(x => slotOf(x)).forEach(x => {   // Divine Smite: the free cast first, else the slot (or the lowest higher one)
         const c = C(), free = slotOf(x) === 1 && freeSmite(c), lv = Object.keys(c.spellSlots || {}).map(Number).sort((a, b) => a - b).find(l => l >= slotOf(x) && +c.spellSlots[l].max - (+c.spellSlots[l].used || 0) > 0);
-        if (free) { free.used = (+free.used || 0) + 1; log(`${esc(x.name)}: free cast (Paladin's Smite).`); } else if (lv) { c.spellSlots[lv].used = (+c.spellSlots[lv].used || 0) + 1; log(`${esc(x.name)}: a level ${lv} slot is spent.`); }
+        if (free) { free.used = (+free.used || 0) + 1; log(`${esc(x.name)}: free cast (Paladin's Smite).`); } else if (lv) { c.spellSlots[lv].used = (+c.spellSlots[lv].used || 0) + 1; if (S.combat) c.slotTurn = turnKey(); log(`${esc(x.name)}: a level ${lv} slot is spent.`); }
       });
       picks.forEach(x => { const r = HERO().riders.find(y => y.id === x.id), t = r && r.cost && tracked(C(), r.cost.res); if (t) t.used = (+t.used || 0) + r.cost.n; });
       const notes = picks.filter(x => x.note).map(x => `${x.name}: ${x.note}`);
@@ -1065,10 +1090,14 @@
     rd.onload = () => {
       let d; try { d = T.readSave(JSON.parse(rd.result)); } catch (e) { d = null; }
       if (!d) return toast('That file is not a character or campaign save.');
+      if (d.kind === 'bad') return toast(`That campaign file can't be loaded: ${esc(d.why)}. Nothing on this phone was changed.`);
       if (d.kind === 'campaign') {
-        if (!confirm('Load this campaign? It replaces every hero, enemy, the journal and the Solo state on this phone. Back up first if you want to keep them.')) return;
+        const have = E.content.packs().map(p => p.name), missing = d.packs.filter(n => !have.includes(n));
+        if (!confirm(`Load this campaign? It replaces every hero, enemy, the journal and the Solo state on this phone. Back up first if you want to keep them.${missing.length ? `\n\nIt was saved with content packs that are not loaded here: ${missing.join(', ')}. Its heroes keep their sheets, but what those packs add will not work until you load them.` : ''}`)) return;
+        // both records or neither: if the second does not fit, the first goes back as it was
+        const was = [KEY, SOLO_KEY].map(k => localStorage.getItem(k)), back = () => [KEY, SOLO_KEY].forEach((k, i) => { try { if (was[i] == null) localStorage.removeItem(k); else localStorage.setItem(k, was[i]); } catch (e) { /* the old value fitted before */ } });
         try { localStorage.setItem(KEY, JSON.stringify(d.tracker)); if (d.solo) localStorage.setItem(SOLO_KEY, JSON.stringify(d.solo)); else localStorage.removeItem(SOLO_KEY); }
-        catch (e) { return toast('Could not load: storage is full.'); }
+        catch (e) { back(); return toast('Could not load: storage is full. Nothing on this phone was changed.'); }
         return location.reload();   // every module (the Solo engine too) starts again from the loaded state
       }
       addHero(d.char, []);
@@ -1100,7 +1129,7 @@
   }
   function exportCampaign() {
     let solo = null; try { solo = JSON.parse(localStorage.getItem(SOLO_KEY)); } catch (e) { /* none yet */ }
-    download(T.campaignFile(S, solo), `Campaign ${new Date().toISOString().slice(0, 10)}.json`);
+    download(T.campaignFile(S, solo, E.content.packs().map(p => p.name)), `Campaign ${new Date().toISOString().slice(0, 10)}.json`);
   }
 
   // Hit Point Dice: the pool from the class levels, c.hdUsed = { 8: 2 } spent of each size
@@ -1115,24 +1144,24 @@
     const r = T.roll(`1d${die}${con ? T.sign(con) : ''}`), n = Math.max(1, r.total);
     HS.heal(c, P(c), n); log(`Hit Die: heal <b>${n}</b> <span class="muted">(${esc(r.text)})</span> → ${c.hp}/${HS.maxHp(c, P(c))} HP`);
   }
-  // Concentration lasts its spell's duration; a rest (60 or 480 minutes) ends it only if that runs out. Unknown: it goes on.
-  const concMinutes = c => { const d = spellDef({ name: c.concentrating }) || {}, m = /(\d+)\s*(round|minute|hour|day)/i.exec(d.duration || '');
-    return m ? +m[1] * { round: 0.1, minute: 1, hour: 60, day: 1440 }[m[2].toLowerCase()] : Infinity; };
   // Items that regain charges "at dawn" (recharge 'dawn', none given, or dice): the Dawn button, not every Long Rest.
   const atDawn = rc => !rc || rc === 'dawn' || /\d*d\d/.test(rc);
   function dawn() {
-    const c = C();
-    (c.inventory || []).forEach(it => { const rc = (itemDef(it) || {}).recharge;   // "regains 1d6+1 charges at dawn" is rolled; the rest come back in full
+    const J = S.journal;
+    if (J.dawnDay === J.day && !confirm(`Dawn was already marked on day ${J.day}. Recharge the items again?`)) return;
+    J.dawnDay = J.day;
+    S.roster.forEach(({ char: c }) => (c.inventory || []).forEach(it => { const rc = (itemDef(it) || {}).recharge;   // "regains 1d6+1 charges at dawn" is rolled; the rest come back in full
       if (rc && /\d*d\d/.test(rc) && +it.used) { const r = T.roll(rc), was = +it.used; it.used = Math.max(0, was - r.total); log(`${esc(it.name)} regains ${was - it.used} charges <span class="muted">(${esc(r.text)})</span>.`); }
       else if (atDawn(rc)) it.used = 0;
-      if (it.optUsed) { const os = (itemDef(it) || {}).options || []; Object.keys(it.optUsed).forEach(n => { if (atDawn((os.find(o => o.name === n) || {}).recharge)) delete it.optUsed[n]; }); } });
-    log('<b>Dawn.</b> Items that recharge at dawn are back.'); toast('Dawn: items recharged.');
+      if (it.optUsed) { const os = (itemDef(it) || {}).options || []; Object.keys(it.optUsed).forEach(n => { if (atDawn((os.find(o => o.name === n) || {}).recharge)) delete it.optUsed[n]; }); } }));
+    log('<b>Dawn.</b> The party\'s items that recharge at dawn are back.'); toast('Dawn: items recharged.');
   }
 
   // The one campaign clock (the journal's day, plus an hour). hours: a number, or 'morning' for the next 8:00.
   function pass(hours) {
-    const J = S.journal, was = J.day;
+    const J = S.journal, was = J.day, wasH = J.hour ?? 8;
     Object.assign(J, hours === 'morning' ? T.clockMorning(J) : T.clockAdd(J, hours));
+    ageFx(((J.day - was) * 24 + (J.hour ?? 8) - wasH) * 600);
     for (let day = was + 1; day <= J.day; day++) {
       jShown = day; log(`📅 <b>Day ${day} begins.</b>`);
       const sup = S.supplies || {}, r = T.eatDay(sup, S.roster.length), went = [r.short.food && `${r.short.food} without food (Half rations or Starving)`, r.short.water && `${r.short.water} without water (No water today)`].filter(Boolean);
@@ -1148,13 +1177,19 @@
     log(`💰 <b>${esc(c.name || 'Hero')}</b> takes ${gp.toLocaleString('en-US')} GP${names.length ? ' and ' + names.map(esc).join(', ') : ''}. Now ${c.currency.gp.toLocaleString('en-US')} GP.`); save(); render();
   }
   // The whole party rests at once (a night's camp on the Solo page). The night's hours are already on the clock.
+  // The clock in hours since day 0, and how long a hero must still wait for a Long Rest (16 hours after the last one ended).
+  const clockNow = () => S.journal.day * 24 + (S.journal.hour ?? 8);
+  const lrWait = c => (c.lrEnd == null ? 0 : Math.max(0, 16 - (clockNow() - c.lrEnd)));
+  const lrAsk = cs => { const w = cs.filter(c => lrWait(c) > 0); return !w.length || confirm(`${w.map(c => `${c.name || 'Hero'} finished a Long Rest ${clockNow() - c.lrEnd} hours ago`).join('; ')}. The rules ask for 16 hours before the next one. Rest anyway?`); };
   function restParty(kind) {
-    const J = S.journal, a = S.active; J.restEnd = `${kind}:${J.day}:${J.hour}`;
-    S.roster.forEach((h, i) => { S.active = i; rest(kind); }); S.active = a; save(); render();
+    const a = S.active, up = S.roster.map(h => h.char).filter(c => +c.hp >= 1); if (kind === 'long' && !lrAsk(up)) return;
+    S.roster.forEach((h, i) => { S.active = i; rest(kind, true); }); S.active = a; save(); render();
   }
-  function rest(kind) {
+  // party: the night's hours are already on the clock (a camp), and the 16-hour question has been asked
+  function rest(kind, party) {
     const c = C();
     if (+c.hp < 1) return toast(`You need at least 1 HP to take a ${kind === 'long' ? 'Long' : 'Short'} Rest.`);
+    if (kind === 'long' && !party && !lrAsk([c])) return;
     (c.trackers || []).forEach(t => {
       if (t.recharge === 'empty') { if (kind === 'long') t.used = +t.max || 0; }   // a pool you fill during play: a Long Rest empties it
       else if (kind === 'long' || t.recharge === 'short') t.used = 0;
@@ -1168,11 +1203,12 @@
       Object.values(c.spellSlots || {}).forEach(s => { s.used = 0; if (s.extra) { s.max -= s.extra; s.extra = 0; } });   // slots made with Font of Magic vanish
     }
     const mins = kind === 'long' ? 480 : 60;
-    // the rest takes its time once: when the rest of the party then rests too, the clock has not moved since, so it stays
-    // shortcut: two rests of the same kind back to back count as one, add the hour in the Journal if you mean both
-    { const J = S.journal, at = () => `${kind}:${J.day}:${J.hour}`; if (J.restEnd !== at()) { pass(mins / 60); J.restEnd = at(); } }
-    c.fxOn = []; if (c.concentrating && concMinutes(c) <= mins) endConcentration(c, 'its duration ran out');
-    dropFx(f => (f.turns || 10) <= mins * 10);   // effects shorter than the rest end
+    // The rest takes its time once for the party: a hero who rests right after another joins that rest, and the clock stays.
+    // The same hero resting again is a new rest, so the same benefits never come twice at one hour.
+    { const J = S.journal, at = () => `${kind}:${J.day}:${J.hour}`; if (!party && (J.restEnd !== at() || c.restAt === at())) pass(mins / 60); J.restEnd = c.restAt = at(); }
+    if (kind === 'long') c.lrEnd = clockNow();
+    c.fxOn = [];   // what ran out during the rest ended as the clock moved (ageFx)
+    if (kind === 'long' && !P(c).has('Trance')) endConcentration(c, 'asleep: an Unconscious creature can\'t concentrate');
     (c.inventory || []).forEach(it => { const rc = (itemDef(it) || {}).recharge;
       if (rc === 'short' || (kind === 'long' && rc === 'long')) it.used = 0;
       if (it.optUsed) { const os = (itemDef(it) || {}).options || []; Object.keys(it.optUsed).forEach(n => { const orc = (os.find(o => o.name === n) || {}).recharge; if (orc === 'short' || (kind === 'long' && orc === 'long')) delete it.optUsed[n]; }); } });   // an option's own uses
@@ -1188,6 +1224,8 @@
   const SECS = { traits: 'Traits', actions: 'Actions', bonusActions: 'Bonus actions', reactions: 'Reactions', legendaryActions: 'Legendary actions' };
   const hasTrait = (m, n) => !!(m && (m.traits || []).find(t => t.name.toLowerCase().startsWith(n.toLowerCase())));
   const attackish = a => a.toHit != null || !!a.save || !!(a.damage && a.damage.length);
+  const castKey = (k, g, spell) => `${k}g${g}:${spell}`;   // "2/Day Each": each spell of the group has its own uses
+  const foeSpent = (e, a, k) => { const l = T.foeLimit(a); return !!l && foeUsed(e, k) >= l.n; };   // a recharge not back yet, a daily use gone
   const foeUsed = (e, k) => +((e.uses || {})[k]) || 0;
   const foeSpend = (e, k, n = 1) => { e.uses = e.uses || {}; e.uses[k] = foeUsed(e, k) + n; };
   const legendLeft = e => { const m = monOf(e); return m && m.legendaryUses ? +m.legendaryUses - (+e.legendUsed || 0) : 0; };
@@ -1247,7 +1285,7 @@
   // What it does this turn: attack (which, at whom), Dodge, hold, flee or surrender. Fleeing and surrendering take it out of the fight.
   function suggest(e) {
     if (e.script === 'scripted') return;
-    const m = monOf(e) || {}, atks = (m.actions || []).filter(a => a.name !== 'Multiattack' && attackish(a));
+    const m = monOf(e) || {}, atks = (m.actions || []).filter((a, i) => a.name !== 'Multiattack' && attackish(a) && !foeSpent(e, a, 'actions' + i));   // what it can use now
     const heroes = S.roster.map((h, i) => ({ id: i, name: h.char.name || 'Hero', hp: +h.char.hp, maxHp: HS.maxHp(h.char, P(h.char)) }));
     const plan = MI().turn(mindView(e), { hp: +e.hp, maxHp: +e.maxHp, humanoid: /humanoid/i.test(m.type || ''), allies: S.enemies.filter(x => x !== e && x.hp > 0 && !x.out).length, targets: heroes, fearless: e.script === 'fearless',
       attacks: atks.map(a => ({ name: a.name, avg: (a.damage || []).reduce((n, d) => n + (+d.avg || 0), 0), ranged: a.kind === 'ranged', recharge: !!(T.foeLimit(a) || {}).min })) });
@@ -1298,6 +1336,8 @@
   const myTurn = x => !!S.combat && S.combat.cur === keyOf(x);
   // One spell slot per turn, anyone's turn: a hero's c.slotTurn is the turn (round and whose) on which they last spent a slot.
   const turnKey = () => `${S.round}:${S.combat.cur}`;
+  // true when the rule forbids another slot now; every way of spending one asks here (the cast dialog, Divine Smite)
+  const slotBlocked = c => !!S.combat && c.slotTurn === turnKey();
   const combatRound = () => S.round - S.combat.start + 1;
   const attacksOf = c => Math.max(+P(c).attacks || 1, (c.sidekick && +c.sidekick.multi) || 0);
   const isLight = w => (((F.WEAPONS || {})[w.name] || (F.WEAPONS || {})[w.base] || {}).props || []).includes('L');
@@ -1342,12 +1382,7 @@
   const condPills = c => (c.condFx || []).length ? `<div class="chips cond-fx">${c.condFx.map(x => `<span class="pill">${esc(x.k)}${x.src ? ` · ${esc(x.src)}` : ''}${x.rounds ? ` · ${x.rounds} rnd` : ''}${x.dc ? ` · ${ABN[x.abil] || ''} DC ${x.dc}` : ''}<button class="ghost small" data-act="condEnd" data-id="${x.id}" aria-label="End ${esc(x.k)}${x.src ? ' from ' + esc(x.src) : ''}">✕</button></span>`).join('')}</div>` : '';
   // End of a hero's turn: their save-ends conditions roll, timed ones count down.
   // A save the app rolls for a hero: their bonus, their features' Advantage, their conditions and Exhaustion. Returns the total.
-  function autoSave(ch, ab, dc, vs) {
-    const p = P(ch), why = adv(p, 'save_' + ab, ...(vs ? ['save_vs_' + vs] : [])), cm = E.rules.d20Modifiers('save', heroLooks(ch), { ability: ab });
-    if (cm.autoFail) return -Infinity;
-    const mode = (why.length || cm.adv.length) && !cm.dis.length ? 'adv' : cm.dis.length && !(why.length || cm.adv.length) ? 'dis' : 'normal';
-    return HS.onD20(ch, p, env(), 'save', T.rollD20(saveOf(ch, p, ab) - cm.penalty, mode), { ability: ab, dc }).total;
-  }
+  const autoSave = (ch, ab, dc, vs) => HS.save(ch, P(ch), env(), ab, dc, { vs: vs ? [vs] : [] }).total;   // -Infinity: a condition fails it outright
   function condEndOfTurn(ch) {
     return T.condTick(ch, (ab, dc, x) => auto() ? autoSave(ch, ab, dc, x.k) >= dc : null).map(n => `${esc(ch.name || 'Hero')}: ${esc(n)}`);
   }
@@ -1434,11 +1469,14 @@
       ${+t.attacks > 0 ? `<span class="pill">${t.attacks} more attack${t.attacks > 1 ? 's' : ''} in this Attack action</span>` : ''}</div></div>`;
   }
   // Advice on the enemies in front of the party (the 2024 XP budget and what a lone hero should worry about). S.noBalance hides it.
+  // Who the XP budget is for: the heroes. A familiar, a summon, a steed, a sidekick or a Wild Shape form (its druid is already
+  // counted) adds no budget of its own; a party of only such creatures counts them all, so there is always a budget.
+  const budgetParty = () => { const hs = S.roster.filter(h => h.formOf == null && window.Build.kindOf(h.char) === 'hero'); return (hs.length ? hs : S.roster).map(h => ({ name: h.char.name || 'Hero', level: T.level(h.char) })); };
   function balanceCard() {
     const foes = S.enemies.filter(e => e.hp > 0 && !e.out).map(e => monOf(e)).filter(Boolean); if (!foes.length) return '';
     const party = S.roster.map(h => ({ name: h.char.name || 'Hero', level: T.level(h.char), hp: +h.char.hp || 0, maxHp: HS.maxHp(h.char, P(h.char)) }));
-    const diff = E.rules.encounterDifficulty(party.map(h => h.level), foes.map(m => m.cr)), warn = S.noBalance ? [] : T.balanceWarnings(party, foes, diff);
-    return `<p class="small" style="margin:8px 0 0"><b>${diff.rating}</b> <span class="muted">${diff.xp} XP · budget ${diff.budget.low} / ${diff.budget.moderate} / ${diff.budget.high}</span>
+    const bp = budgetParty(), diff = E.rules.encounterDifficulty(bp.map(h => h.level), foes.map(m => m.cr)), warn = S.noBalance ? [] : T.balanceWarnings(party, foes, diff);
+    return `<p class="small" style="margin:8px 0 0"><b>${diff.rating}</b> <span class="muted">${diff.xp} XP · budget ${diff.budget.low} / ${diff.budget.moderate} / ${diff.budget.high}${bp.length < S.roster.length ? `, for ${bp.length} hero${bp.length > 1 ? 'es' : ''} (companions add none)` : ''}</span>
       <button class="ghost small" data-act="balance" aria-pressed="${!S.noBalance}">${S.noBalance ? 'Show warnings' : 'Hide warnings'}</button></p>${warn.length ? `<ul class="small instr" style="margin:4px 0 0;padding-left:18px">${warn.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}`;
   }
   function combatCard() {
@@ -1460,7 +1498,7 @@
   const OPEN = new Set();   // enemy sections left open stay open when the page redraws
   document.addEventListener('toggle', ev => { const k = ev.target.dataset && ev.target.dataset.keep; if (k) { if (ev.target.open) OPEN.add(k); else OPEN.delete(k); } }, true);
   const foeNow = () => S.enemies.find(x => x.id == FA.e);
-  const party = () => S.roster.map((x, i) => [x.char, i]).filter(([ch]) => +ch.hp > 0 || S.roster.length === 1);
+  const party = () => S.roster.map((x, i) => [x.char, i]).filter(([ch]) => !((ch.deathSaves || {}).failures >= 3) || S.roster.length === 1);   // a hero at 0 HP can still be hit (a failed death save); a dead one is left alone
   const chOf = i => S.roster[i].char;
   function openFoe(e, a, o = {}) {
     FA = Object.assign({ e: e.id, a, to: [S.active], adv: 'normal', extra: [], trx: [], alt: false, outcome: null, saves: {}, ohs: {}, dmg: false, text: '' }, o);
@@ -1469,12 +1507,12 @@
   }
   // Advantage on its attack: the target's effects (Blur), features (Reckless Attack, Multiattack Defense) and conditions on both sides.
   function foeMode() {
-    const e = foeNow(), c = chOf(FA.to[0]), p = P(c), m = condMods(looks(e, (monOf(e) || {}).senses), looks(c, p.senses), FA.a.kind === 'ranged');
+    const e = foeNow(), c = chOf(FA.to[0]), p = P(c), m = condMods(looks(e, (monOf(e) || {}).senses), looks(c, p.senses), FA.a.kind === 'ranged', Object.assign({ within5: FA.w5, cover: FA.cover }, SIGHT[FA.sight]));
     const d = F.rules.defenseMods(HS.host(c, p, env()), { attackerId: e.id, incapacitated: !!(c.conditions || {}).incapacitated });
     const adv = m.adv.concat(d.adv, p.attackers.filter(x => x.mode !== 'dis').map(x => x.src)), dis = m.dis.concat(d.dis, p.attackers.filter(x => x.mode === 'dis').map(x => x.src));
     if (d.noAdv && adv.length) { adv.length = 0; dis.push(`${d.noAdv} (no Advantage against it)`); }
-    FA.adv = adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal'; FA.autoCrit = m.autoCrit;
-    FA.advWhy = [adv.length && `Advantage: ${adv.join(', ')}`, dis.length && `Disadvantage: ${dis.join(', ')}`, m.autoCrit && 'a hit is a Critical Hit (within 5 ft)'].filter(Boolean);
+    FA.adv = adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal'; FA.autoCrit = m.autoCrit; FA.autoFail = m.autoFail;
+    FA.advWhy = [adv.length && `Advantage: ${adv.join(', ')}`, dis.length && `Disadvantage: ${dis.join(', ')}`, m.autoCrit && 'a hit is a Critical Hit (within 5 ft)', m.autoFail].filter(Boolean);
   }
   function foeCommit() {
     if (FA.paid) return; FA.paid = true; const e = foeNow();
@@ -1494,21 +1532,21 @@
     const e = foeNow(), m = monOf(e), a = FA.a, atk = a.toHit != null, sv = !!a.save, crit = FA.outcome === 'crit';
     const dm = foeParts(), ptxt = dm.map(d => `${T.diceLabel(d.dice, crit)} ${d.type}`).join(' + ');
     let h = `<h2>${esc(e.name)}: ${esc(a.name)}</h2>`;
-    if (FA.plan) h += `<p class="small">${FA.plan.length > 1 ? `Multiattack: attack ${FA.k + 1} of ${FA.plan.length}` : 'Which attack'}</p>${FA.outcome ? '' : `<div class="chips">${m.actions.map((x, i) => x.name !== 'Multiattack' && attackish(x) ? `<button class="chip ${x === a ? 'on' : ''}" data-act="foeSwap" data-i="${i}">${esc(x.name)}</button>` : '').join('')}</div>${swapCasts(e, m)}`}`;
+    if (FA.plan) h += `<p class="small">${FA.plan.length > 1 ? `Multiattack: attack ${FA.k + 1} of ${FA.plan.length}` : 'Which attack'}</p>${FA.outcome ? '' : `<div class="chips">${m.actions.map((x, i) => x.name !== 'Multiattack' && attackish(x) && (x === a || !foeSpent(e, x, 'actions' + i)) ? `<button class="chip ${x === a ? 'on' : ''}" data-act="foeSwap" data-i="${i}">${esc(x.name)}</button>` : '').join('')}</div>${swapCasts(e, m)}`}`;
     h += `<details><summary class="small muted">Stat block text</summary><p class="small">${esc(a.text || '')}</p></details>`;
     if (!FA.outcome) {
       const live = party();
       if (sv) h += `<fieldset><legend>Who makes the save</legend>${live.map(([c, i]) => `<label class="small"><input type="checkbox" data-act="foeTo" data-t="${i}" ${FA.to.includes(i) ? 'checked' : ''}> ${esc(c.name || 'Hero')}</label>`).join(' ')}</fieldset>`;
-      else if (dm.length || atk) h += `<label>Target <select id="foeTo">${live.map(([c, i]) => `<option value="${i}" ${FA.to[0] === i ? 'selected' : ''}>${esc(c.name || 'Hero')} (AC ${P(c).ac}, ${c.hp} HP)</option>`).join('')}</select></label>`;
+      else if (dm.length || atk) h += `<label>Target <select id="foeTo">${live.map(([c, i]) => `<option value="${i}" ${FA.to[0] === i ? 'selected' : ''}>${esc(c.name || 'Hero')} (AC ${P(c).ac}, ${+c.hp > 0 ? `${c.hp} HP` : 'down'})</option>`).join('')}</select></label>`;
       (a.damage || []).forEach((d, i) => { if (d.if) h += `<label class="small"><input type="checkbox" data-act="${d.alt ? 'foeAlt' : 'foeExtra'}" data-i="${i}" ${(d.alt ? FA.alt : FA.extra.includes(i)) ? 'checked' : ''}> ${d.alt ? 'Instead' : 'Plus'} ${esc(d.dice)} ${esc(d.type)} if ${esc(d.if)}</label>`; });
       T.foeExtras(m, a).forEach(x => { h += `<label class="small"><input type="checkbox" data-act="foeTrx" data-i="${x.i}" ${FA.trx.includes(x.i) ? 'checked' : ''}> Plus ${esc(x.dice)} ${esc(x.type)} (${esc(x.name)}${x.once ? ', once a turn' : ''})</label>`; });
       if (atk) {
-        const t = chOf(FA.to[0]), ac = P(t).ac, hint = [hasTrait(m, 'Pack Tactics') && 'Pack Tactics: Advantage if an ally of it is within 5 ft of the target', hasTrait(m, 'Sunlight Sensitivity') && 'Sunlight Sensitivity: Disadvantage in sunlight'].filter(Boolean);
-        h += `<div class="seg" role="group" aria-label="Advantage">${['dis', 'normal', 'adv'].map(v => `<button data-act="foeAdv" data-v="${v}" aria-pressed="${FA.adv === v}">${{ dis: 'Disadvantage', normal: 'Normal', adv: 'Advantage' }[v]}</button>`).join('')}</div>${hint.length || (FA.advWhy || []).length ? `<p class="small muted">${esc(hint.concat(FA.advWhy || []).join('. '))}</p>` : ''}`;
-        h += auto() ? `<button class="primary wide" data-act="foeAtk">Roll attack (d20 ${T.sign(a.toHit)}) vs AC ${ac}</button>`
+        const t = chOf(FA.to[0]), ac = P(t).ac + (COVER[FA.cover] || 0), hint = [hasTrait(m, 'Pack Tactics') && 'Pack Tactics: Advantage if an ally of it is within 5 ft of the target', hasTrait(m, 'Sunlight Sensitivity') && 'Sunlight Sensitivity: Disadvantage in sunlight'].filter(Boolean);
+        h += `<div class="seg" role="group" aria-label="Advantage">${['dis', 'normal', 'adv'].map(v => `<button data-act="foeAdv" data-v="${v}" aria-pressed="${FA.adv === v}">${{ dis: 'Disadvantage', normal: 'Normal', adv: 'Advantage' }[v]}</button>`).join('')}</div><div class="row gap">${coverSel('foeCover', FA.cover, 'Target\'s cover')}${sightSel('foeSight', FA.sight)}</div>${near5Matters(t) ? near5Box('foeW5', FA.w5, a.kind === 'ranged') : ''}${hint.length || (FA.advWhy || []).length ? `<p class="small muted">${esc(hint.concat(FA.advWhy || []).join('. '))}</p>` : ''}`;
+        h += auto() ? `<button class="primary wide" data-act="foeAtk" ${FA.autoFail ? 'disabled' : ''}>Roll attack (d20 ${T.sign(a.toHit)}) vs AC ${ac}</button>`
           : `<p class="instr">Roll <b>${FA.adv === 'normal' ? 'd20' : '2d20, keep ' + (FA.adv === 'adv' ? 'higher' : 'lower')} ${T.sign(a.toHit)}</b> vs AC ${ac}</p><div class="row gap"><button class="danger" data-act="foeSet" data-v="miss">Miss</button><button class="primary" data-act="foeSet" data-v="hit">Hit</button><button data-act="foeSet" data-v="crit">Crit (nat 20)</button></div>`;
       } else if (sv) {
-        h += `<p class="instr">Each target makes a <b>${ABN[a.save.abil]} save against DC ${a.save.dc}</b>${a.save.half ? ' (half damage on a success)' : ''}.</p>`;
+        h += `<p class="instr">Each target makes a <b>${ABN[a.save.abil]} save against DC ${a.save.dc}</b>${a.save.half ? ' (half damage on a success)' : ''}.</p>${a.save.abil === 'dex' ? coverSel('foeCover', FA.cover, 'Their cover (adds to DEX saves)') : ''}`;
         h += auto() ? '<button class="primary wide" data-act="foeSaves">Roll their saves</button>'
           : FA.to.map(i => `<div class="row gap"><span>${esc(chOf(i).name || 'Hero')} (${T.sign(saveOf(chOf(i), P(chOf(i)), a.save.abil))})</span><button class="small ${FA.saves[i] === 'fail' ? 'primary' : 'ghost'}" data-act="foeSv" data-t="${i}" data-v="fail">Failed</button><button class="small ${FA.saves[i] === 'saved' ? 'primary' : 'ghost'}" data-act="foeSv" data-t="${i}" data-v="saved">Saved</button></div>`).join('')
             + `<button class="primary wide" data-act="foeSet" data-v="saves" ${FA.to.every(i => FA.saves[i]) ? '' : 'disabled'}>Done</button>`;
@@ -1615,8 +1653,9 @@
       case 'ds': { const k = b.dataset.kind, i = +b.dataset.i; c.deathSaves[k] = c.deathSaves[k] > i ? i : i + 1; break; }
       case 'deathRoll':
         if (!auto()) return toast(`Roll a <b>d20${exh(c) ? ` − ${exh(c)} (Exhaustion)` : ''}</b>: 10+ is a success, 1 counts as two failures, 20 brings you back with 1 HP.`);
-        { const p = P(c), why = adv(p, 'death'), r0 = T.rollD20(-exh(c), why.length ? 'adv' : 'normal'), r = HS.onD20(c, p, env(), 'death', r0, { dc: 10 }), n = r.nat, ds = c.deathSaves;
-          if (ds.stable || ds.failures >= 3) return;
+        { const p = P(c), why = adv(p, 'death'), ds = c.deathSaves; if (ds.stable || ds.failures >= 3) return;
+          const r0 = T.rollD20(-exh(c), why.length ? 'adv' : 'normal'); r0.total += fxDice(p.d20Dice('save')).total;   // a death save is a saving throw: Bless counts
+          const r = HS.onD20(c, p, env(), 'death', r0, { dc: 10 }), n = r.nat;
           if (n === 20) { c.hp = 1; c.deathSaves = { successes: 0, failures: 0 }; } else if (n === 1) ds.failures = Math.min(3, ds.failures + 2); else if (r.total >= 10) ds.successes = Math.min(3, ds.successes + 1); else ds.failures = Math.min(3, ds.failures + 1);
           const m = `Death save: <b>${n}</b>${r.total !== n ? ` (total ${r.total})` : ''}${why.length ? ` <span class="muted">(Advantage: ${esc(why.join(', '))})</span>` : ''}${n === 20 ? ' — back up with 1 HP!' : ''}${noteHtml([r.note])}`; log(m); toast(m); }
         break;
@@ -1646,6 +1685,7 @@
         log(`${esc(c.name || 'Hero')} is <b>${esc(x.k)}</b>${x.src ? ` (${esc(x.src)})` : ''}${x.rounds ? `, ${x.rounds} rounds` : ''}${x.dc ? `, ${ABN[x.abil]} save DC ${x.dc} ends it` : ''}.`); break; }
       case 'condEnd': { const g = T.condDrop(c, x => x.id == id)[0]; if (g) log(`${esc(c.name || 'Hero')}: <b>${esc(g.k)}</b>${g.src ? ` (${esc(g.src)})` : ''} ends.`); break; }
       case 'exh': addExh(c, +b.dataset.d); break;
+      case 'auraOut': c.auraOut = !c.auraOut; break;
       case 'heroic': c.hook = c.hook || {}; c.hook.heroic = !c.hook.heroic; log(`${esc(c.name || 'Hero')} ${c.hook.heroic ? 'gains' : 'spends'} Heroic Inspiration.`); break;
       case 'poolHeal': {   // spend points (or dice) from a healing pool on yourself; for someone else, lower the number and use their Heal box
         const t = c.trackers.find(x => x.id == id), n = Math.max(0, parseInt($('pool-' + id).value, 10) || 0), d = (P(c).list.find(x => !x.item && x.name === b.dataset.n) || {}).def || {};
@@ -1701,7 +1741,7 @@
         const days = k ? k.days : Math.max(1, Math.floor(+$('dtDays').value) || 1), living = Math.round(T.LIFESTYLES[life] * days * 100) / 100, cost = Math.round((living + (k ? k.gp : 0)) * 100) / 100;
         if ((+cur.gp || 0) < cost) return toast(`${days} day${days > 1 ? 's' : ''}${k ? ` making ${esc(k.name)}` : ''} at a ${life} lifestyle costs ${T.coins(cost)}. ${esc(c.name || 'This hero')} has ${T.coins(+cur.gp || 0)}.`);
         cur.gp = Math.round((+cur.gp - cost) * 100) / 100; if (k) { const own = (c.inventory = c.inventory || []).find(it => it.name === k.name); if (own) own.qty = (+own.qty || 1) + 1; else c.inventory.push({ id: uid(), name: k.name, qty: 1 }); }
-        Object.assign(S.journal, { day: S.journal.day + days, hour: 8 }); jShown = S.journal.day;   // straight to the morning after: the lifestyle feeds you, so supplies are untouched
+        Object.assign(S.journal, { day: S.journal.day + days, hour: 8 }); jShown = S.journal.day; ageFx(days * 14400);   // straight to the morning after: the lifestyle feeds you, so supplies are untouched
         log(`🏠 <b>${esc(c.name || 'Hero')}</b> spends ${days} day${days > 1 ? 's' : ''} ${k ? `making ${esc(k.name)} (${T.coins(k.gp)} of materials; needs ${esc(k.needs)})` : 'of downtime'} at a ${life} lifestyle (${T.coins(living)}). It is now day ${S.journal.day}. ${T.coins(cur.gp)} left.`); break;
       }
       case 'itemSell': {
@@ -1758,16 +1798,17 @@
       case 'saveAll': {   // each target's save: its bonus, Magic Resistance, Bane, then Legendary Resistance
         pay(); const n = atkNow(), ab = A.def.save, lines = [];
         A.multi.forEach(i => { const t = S.enemies.find(e => e.id == i), m = monOf(t); if (!t) return;
-          const bonus = m ? ((m.saves || {})[ab] != null ? +m.saves[ab] : T.mod(m.abilities[ab])) : 0, mr = A.sp && !A.sp.feature && hasTrait(m, 'Magic Resistance');
+          const bonus = (m ? ((m.saves || {})[ab] != null ? +m.saves[ab] : T.mod(m.abilities[ab])) : 0) + (ab === 'dex' && COVER[A.cover] || 0), mr = A.sp && !A.sp.feature && hasTrait(m, 'Magic Resistance');
           const r = T.rollD20(bonus, mr ? 'adv' : 'normal'), x = fxDice(foeFx(t, 'saveBonusDice')), tot = r.total + x.total;
           let v = tot >= n.dc ? 'saved' : 'fail', lr = false; if (v === 'fail' && lrLeft(t) && auto() && ((A.def && A.def.condition) || n.parts.reduce((s2, q) => s2 + avgOf(q.dice), 0) >= +t.hp / 4)) { foeSpend(t, lrKey(t)); v = 'saved'; lr = true; }
           A.msaves[i] = v; lines.push(`${esc(t.name)} ${ABN[ab]} save <b>${tot}</b> <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(bonus)}${x.text ? ', ' + esc(x.text) : ''}${mr ? ', Magic Resistance' : ''})</span> ${v === 'saved' ? 'saved' : 'failed'}${lr ? ' (Legendary Resistance)' : ''}`); });
         A.outcome = 'multi'; A.rollText = `DC ${n.dc}<br>${lines.join('<br>')}`; log(`<b>${esc(n.name)}</b>: ${A.rollText}`); spellLands(); return renderAttack();
       }
       case 'castAgain': { const sp = (c.spells || []).find(x => x.name === c.concentrating); if (!sp) return; openCast(sp); if (!A) return; A.paid = true; A.slot = +c.concSlot || A.lvl; A.free = false; A.choice = c.concChoice || A.choice; log(`<b>${esc(sp.name)}</b> again (no slot: it is still going).`); return renderAttack(); }
+      case 'slotForce': A.force = true; log(`${esc(c.name || 'Hero')} spends a second spell slot this turn (your ruling).`); return renderAttack();
       case 'nextHit': A.hit++; A.outcome = null; A.dmgDone = false; A.rollText = ''; return renderAttack();
       case 'saveRoll': {
-        pay(); const n = atkNow(), ab = A.def.save, bonus = (n.m.saves || {})[ab] != null ? n.m.saves[ab] : T.mod(n.m.abilities[ab]);
+        pay(); const n = atkNow(), ab = A.def.save, bonus = +((n.m.saves || {})[ab] != null ? n.m.saves[ab] : T.mod(n.m.abilities[ab])) + (ab === 'dex' && COVER[A.cover] || 0);
         const mr = A.sp && !A.sp.feature && hasTrait(n.m, 'Magic Resistance'), r = T.rollD20(bonus, mr ? 'adv' : 'normal'), fx = fxDice(foeFx(targetNow(), 'saveBonusDice')); r.total += fx.total;
         A.outcome = r.total >= n.dc ? 'saved' : 'fail';
         A.rollText = `${ABN[ab]} save <b>${r.total}</b> <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(bonus)}${fx.text ? ', ' + esc(fx.text) : ''}${mr ? ', Magic Resistance: Advantage' : ''}) vs DC ${n.dc}</span>`;
@@ -1781,8 +1822,8 @@
       case 'rollGo': return rollGo();
       case 'atkRoll': {
         pay(); const n = atkNow(), bonus = n.bonus - ((A.cond || {}).penalty || 0), r0 = T.rollD20(bonus, A.adv), t = targetNow();   // penalty: Exhaustion and cover
+        const fx = fxDice(P(c).d20Dice('attack').concat(extraFx(A.extra))); r0.total += fx.total;   // Bless and the extra modifier go in before the features see the total, as in every roll
         const r = t ? HS.onD20(c, P(c), env(), 'attack', r0, { dc: +t.ac, spell: !!A.sp }) : Object.assign({ note: '' }, r0);   // Peerless Aim, Lucky...
-        const fx = fxDice(P(c).d20Dice('attack').concat(extraFx(A.extra))); r.total += fx.total;   // Bless, the extra modifier
         A.nat = r.nat; A.outcome = r.forceHit && r.nat < n.crit ? 'hit' : T.attackOutcome(r.nat, r.total, t ? t.ac : null, n.crit);
         A.rollText = `Attack <b>${r.total}</b> <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(bonus)}${fx.text ? ', ' + esc(fx.text) : ''})</span>${noteHtml([r.note])}`;
         // its Parry or Shield reaction, once a round, when that turns this hit into a miss; then a hit within 5 ft of a Paralyzed foe is a crit
@@ -1844,19 +1885,19 @@
         // "makes one Rend attack", "uses Spellcasting to cast Fear", "makes one weapon attack": that attack or spell, paid by this entry
         const m = monOf(e), ref = !/^Spellcasting/.test(a.name) && T.foeRef(m, a), sa = ref && ref.spell && spellcastingOf(m) && foeSpell(e, spellcastingOf(m), ref.spell);
         if (sa) return openFoe(e, sa, { key: sec + i, legend: cost, ec });
-        if (ref && ref.i != null) { const j = ref.i < 0 ? m.actions.findIndex(x => x.name !== 'Multiattack' && attackish(x)) : ref.i;
+        if (ref && ref.i != null) { const j = ref.i < 0 ? m.actions.findIndex((x, n) => x.name !== 'Multiattack' && attackish(x) && !foeSpent(e, x, 'actions' + n)) : ref.i;
           if (j >= 0) return openFoe(e, m.actions[j], { key: sec + i, legend: cost, plan: [j], k: 0, ec }); }   // the chips swap in another attack ("one Claw or Tail attack")
         if (T.foeLimit(a)) foeSpend(e, sec + i); if (cost) e.legendUsed = (+e.legendUsed || 0) + cost;
         log(`<b>${esc(e.name)}</b> uses ${esc(a.name)}.${cost ? ` <span class="muted">(${legendLeft(e)} legendary actions left)</span>` : ''}`); break;
       }
       case 'foeMulti': {
-        const e = S.enemies.find(x => x.id == id), m = monOf(e), first = m.actions.findIndex(x => x.name !== 'Multiattack' && attackish(x)); if (first < 0) return toast('No attacks to roll.');
+        const e = S.enemies.find(x => x.id == id), m = monOf(e), first = m.actions.findIndex((x, n) => x.name !== 'Multiattack' && attackish(x) && !foeSpent(e, x, 'actions' + n)); if (first < 0) return toast('No attacks to roll.');
         const ec = ecSnap(e); if (!payTurn(e, 'action', 'use Multiattack')) return;
         const plan = T.multiattack(m).map(i => (i < 0 ? first : i)); if (!plan.length) plan.push(first);
         return openFoe(e, m.actions[plan[0]], { plan, k: 0, key: 'actions' + plan[0], ec });
       }
       case 'foeCast': {
-        const e = S.enemies.find(x => x.id == id), k = b.dataset.k, sec = k.replace(/\d+$/, ''), a = monOf(e)[sec][+k.match(/\d+$/)[0]], g = T.castGroups(a.text)[+b.dataset.g], gk = `${k}g${b.dataset.g}`;
+        const e = S.enemies.find(x => x.id == id), k = b.dataset.k, sec = k.replace(/\d+$/, ''), a = monOf(e)[sec][+k.match(/\d+$/)[0]], g = T.castGroups(a.text)[+b.dataset.g], gk = castKey(k, b.dataset.g, b.dataset.s);
         if (g.n && foeUsed(e, gk) >= g.n) return toast('No uses left today.');
         const ec = ecSnap(e), sd = E.findSpell && E.findSpell(b.dataset.s.replace(/\s*\(.*\)$/, ''));
         if (!payTurn(e, sd && sd.castTime !== 'action' ? castKind(sd) : SEC_ACT[sec], `cast ${b.dataset.s}`)) return;
@@ -1876,7 +1917,7 @@
       case 'foeSwapCast': { const e = foeNow(), sa = foeSpell(e, spellcastingOf(monOf(e)), b.dataset.s); if (!sa) return toast(`${esc(b.dataset.s)}: cast it by hand.`); FA.a = sa; FA.key = ''; FA.extra = []; FA.trx = []; FA.alt = false; return renderFoe(); }
       case 'foeAdv': FA.adv = b.dataset.v; return renderFoe();
       case 'foeAtk': {
-        foeCommit(); const a = FA.a, t = chOf(FA.to[0]), ac = P(t).ac, r = T.rollD20(a.toHit, FA.adv), fx = fxDice(foeFx(foeNow(), 'attackBonusDice')); r.total += fx.total;
+        foeCommit(); const a = FA.a, t = chOf(FA.to[0]), ac = P(t).ac + (COVER[FA.cover] || 0), r = T.rollD20(a.toHit, FA.adv), fx = fxDice(foeFx(foeNow(), 'attackBonusDice')); r.total += fx.total;
         FA.outcome = r.nat === 20 || (FA.autoCrit && r.nat !== 1 && r.total >= ac) ? 'crit' : r.nat === 1 || r.total < ac ? 'miss' : 'hit';
         FA.text = `Attack on ${esc(t.name || 'Hero')}: <b>${r.total}</b> <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(a.toHit)}${fx.text ? ', ' + esc(fx.text) : ''}) vs AC ${ac}</span> <b class="${FA.outcome}">${{ hit: 'Hit!', crit: 'Critical hit!', miss: 'Miss' }[FA.outcome]}</b>`;
         log(`<b>${esc(foeNow().name)}</b> ${esc(a.name)}: ${FA.text}`); return renderFoe();
@@ -1890,10 +1931,9 @@
       case 'foeSv': FA.saves[+b.dataset.t] = b.dataset.v; return renderFoe();
       case 'foeSaves': {   // each target's save: its bonus, aura, Advantage (Magic Resistance-like features, "save against" Advantage) and rerolls
         foeCommit(); const a = FA.a, ab = a.save.abil, dc = a.save.dc, lines = [];
-        FA.to.forEach(i => { const ch = chOf(i), p = P(ch), bonus = saveOf(ch, p, ab) - exh(ch), why = adv(p, 'save_' + ab, ...(a.conditions || []).map(k => 'save_vs_' + k));
-          const r0 = T.rollD20(bonus, why.length ? 'adv' : 'normal'), r = HS.onD20(ch, p, env(), 'save', r0, { ability: ab, dc }), fx = fxDice(p.d20Dice('save')); r.total += fx.total; if (fx.text) r.note = [r.note, fx.text].filter(Boolean).join('; ');
-          FA.saves[i] = r.total >= dc ? 'saved' : 'fail';
-          lines.push(`${esc(ch.name || 'Hero')} ${ABN[ab]} save <b>${r.total}</b> <span class="muted">(d20 ${r0.rolls.join('/')} ${T.sign(bonus)}${why.length ? ', Advantage: ' + esc(why.join(', ')) : ''})</span> ${FA.saves[i] === 'saved' ? 'saved' : 'failed'}${noteHtml([r.note])}`); });
+        FA.to.forEach(i => { const ch = chOf(i), r = HS.save(ch, P(ch), env(), ab, dc, { vs: a.conditions, plus: ab === 'dex' ? COVER[FA.cover] : 0 });
+          FA.saves[i] = r.ok ? 'saved' : 'fail';
+          lines.push(`${esc(ch.name || 'Hero')} ${ABN[ab]} save ${r.auto ? '' : `<b>${r.total}</b> `}<span class="muted">(${esc(r.text)})</span> ${r.ok ? 'saved' : 'failed'}${noteHtml([r.note])}`); });
         FA.outcome = 'saves'; FA.text = `DC ${dc}<br>${lines.join('<br>')}`; log(`<b>${esc(foeNow().name)}</b> ${esc(a.name)}: ${FA.text}`); return renderFoe();
       }
       case 'foeDmg': {
@@ -1907,10 +1947,9 @@
         return foeDamage(parts, `${parts.reduce((n, x) => n + x.amount, 0)} rolled by you`);
       }
       case 'foeOhs': {
-        const i = +b.dataset.t, ch = chOf(i), p = P(ch), oh = FA.a.onHitSave, bonus = saveOf(ch, p, oh.abil) - exh(ch), why = adv(p, 'save_' + oh.abil, ...(FA.a.conditions || []).map(k => 'save_vs_' + k));
-        const r0 = T.rollD20(bonus, why.length ? 'adv' : 'normal'), r = HS.onD20(ch, p, env(), 'save', r0, { ability: oh.abil, dc: oh.dc }), fx = fxDice(p.d20Dice('save')); r.total += fx.total;
-        FA.ohs[i] = r.total >= oh.dc ? 'saved' : 'fail';
-        const msg = `${esc(ch.name || 'Hero')} ${ABN[oh.abil]} save against ${esc(FA.a.name)}: <b>${r.total}</b> vs DC ${oh.dc}, ${FA.ohs[i] === 'saved' ? 'saved' : 'failed'}${noteHtml([r.note])}`;
+        const i = +b.dataset.t, ch = chOf(i), oh = FA.a.onHitSave, r = HS.save(ch, P(ch), env(), oh.abil, oh.dc, { vs: FA.a.conditions });
+        FA.ohs[i] = r.ok ? 'saved' : 'fail';
+        const msg = `${esc(ch.name || 'Hero')} ${ABN[oh.abil]} save against ${esc(FA.a.name)}: ${r.auto ? '' : `<b>${r.total}</b> `}<span class="muted">(${esc(r.text)})</span> vs DC ${oh.dc}, ${r.ok ? 'saved' : 'failed'}${noteHtml([r.note])}`;
         FA.text += `<br>${msg}`; log(msg); return renderFoe();
       }
       case 'foeOhSet': FA.ohs[+b.dataset.t] = b.dataset.v; return renderFoe();
@@ -1951,6 +1990,8 @@
     else if (t.id === 'mindsSel') { S.minds = t.value; save(); }
     else if (t.dataset && t.dataset.act === 'foeScript') { const e = S.enemies.find(x => x.id == t.dataset.id); e.script = t.value; delete e.ask; if (t.value === 'fearless' && S.combat) MI().stay(e.id); render(); }
     else if (t.dataset && t.dataset.act === 'foeIntent') { MI().set(t.dataset.id, t.value); render(); }
+    else if (t.id === 'atkW5') { A.w5 = t.checked; heroCond(); renderAttack(); }
+    else if (t.id === 'foeW5' || t.id === 'foeSight' || t.id === 'foeCover') { FA[{ foeW5: 'w5', foeSight: 'sight', foeCover: 'cover' }[t.id]] = t.id === 'foeW5' ? t.checked : t.value; foeMode(); renderFoe(); }
     else if (t.id === 'atkNear' || t.id === 'atkSight') { A[t.id === 'atkNear' ? 'near' : 'sight'] = t.id === 'atkNear' ? t.checked : t.value; heroCond(); renderAttack(); }
     else if (t.id === 'atkCover' || t.id === 'atkLong') { A[t.id === 'atkCover' ? 'cover' : 'longRange'] = t.id === 'atkCover' ? t.value : t.checked; heroCond(); renderAttack(); }
     else if (t.id === 'rollExtra' && A) A.extra = t.value;   // stored, not re-rendered: a re-render here would eat the tap on Roll
@@ -1976,6 +2017,6 @@
     if (FA && FA.ec && !FA.paid) FA.ec.x.econ = FA.ec.was;
     A = null; FA = null; R = null; Q = null; $('dlgBody').innerHTML = ''; render(); });
 
-  window.TrackerApp = { state: () => S, render, toast, log, pass, restParty, give, skillCheck, trapSpring, hazard, HAZARDS, hero: () => C() };   // log(html): the Play page's rolls and the journal
+  window.TrackerApp = { state: () => S, render, toast, log, pass, restParty, give, budgetParty, skillCheck, trapSpring, hazard, HAZARDS, hero: () => C() };   // log(html): the Play page's rolls and the journal
   render();
 })();

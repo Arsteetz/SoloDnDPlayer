@@ -6,7 +6,7 @@ globalThis.document = { addEventListener() {}, getElementById: () => null };
 for (const f of ['engine/monsters.js', 'js/data.js', 'engine/spells.js', 'engine/rules.js', 'engine/features.js', 'engine/content.js', 'engine/solo.js', 'tracker/solo.js'])
   vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), { filename: f });
 const E = globalThis.SRDEngine, log = [];
-globalThis.TrackerApp = { state: () => ({ roster: [{ char: { level: 5 } }], log: [], enemies: [] }), log: t => log.push(t) };
+globalThis.TrackerApp = { state: () => ({ roster: [{ char: { level: 5 } }], log: [], enemies: [] }), log: t => log.push(t), budgetParty: () => [{ name: 'Hero', level: 5 }] };   // budgetParty: the heroes only, no familiar
 
 // generic tables only: the oracle answers, the generators run, results reach the log
 const s = globalThis.SoloUI.solo();
@@ -14,6 +14,9 @@ assert.ok(/Yes|No|Maybe/.test(s.ask('Locked?', 'likely').answer));
 s.npc(); s.quest(); s.travelDay(); s.dungeonStart();
 assert.equal(log.length, s.state.journal.length); assert.ok(/🔮/.test(log[0]));
 assert.ok(s.buildEncounter('hard', { env: 'forest' }).monsters.length, 'SRD monsters for a level 5 party');
+// a built encounter stays inside the budget asked for: one level 5 hero is 500 / 750 / 1,100 XP
+{ const R = E.rules, cap = { low: 500, moderate: 750, high: 1100 };
+  for (const d of Object.keys(cap)) for (let i = 0; i < 100; i++) { const e = s.buildEncounter(d, { env: 'forest' }), xp = e.monsters.reduce((n, m) => n + m.count * R.XP_BY_CR[String(m.cr)], 0); assert.ok(xp <= cap[d], `${d}: ${xp} XP`); } }
 
 // the oracle takes a die the player rolled; a flat % chance; keywords from one category
 assert.ok(/your roll\) \+ 0 = 20/.test(s.ask('?', 'possible', { raw: 20 }).entry.data.dice));
