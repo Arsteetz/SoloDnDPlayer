@@ -1845,7 +1845,7 @@
       // A light source burns on the campaign clock: a torch or candle is used up, a lamp or lantern burns a flask of Oil (counted when the inventory has an Oil line).
       case 'light': { const it = c.inventory.find(x => x.id == id), l = T.lightOf(it.name), oil = l.oil && c.inventory.find(x => /^oil\b/i.test(x.name));
         if (oil && !(+oil.qty > 0)) return toast(`No Oil left for the ${esc(it.name)}.`);
-        const spent = l.oil ? oil : it; if (spent) { if (+spent.qty > 1) spent.qty = +spent.qty - 1; else if (l.oil) spent.qty = 0; else c.inventory = c.inventory.filter(x => x !== it); }
+        const spent = l.oil ? oil : it; if (spent && !l.keep) { if (+spent.qty > 1) spent.qty = +spent.qty - 1; else if (l.oil) spent.qty = 0; else c.inventory = c.inventory.filter(x => x !== it); }
         const nm = `${it.name} (lit)`; c.spellFx = (c.spellFx || []).filter(f => f.name !== nm).concat({ name: nm, mods: {}, text: l.text, turns: l.hours * 600, until: S.round + l.hours * 600 });
         log(`🔥 <b>${esc(c.name || 'Hero')}</b> lights a ${esc(it.name)}: ${esc(l.text)}, for ${l.hours} hour${l.hours > 1 ? 's' : ''} on the clock.`); break; }
       case 'wear': wear(c, c.inventory.find(x => x.id == id)); break;
