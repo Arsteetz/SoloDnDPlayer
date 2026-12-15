@@ -6,7 +6,7 @@ globalThis.document = { addEventListener() {}, getElementById: () => null };
 for (const f of ['engine/monsters.js', 'js/data.js', 'engine/spells.js', 'engine/rules.js', 'engine/features.js', 'engine/content.js', 'engine/solo.js', 'tracker/solo.js'])
   vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), { filename: f });
 const E = globalThis.SRDEngine, log = [];
-globalThis.TrackerApp = { state: () => ({ roster: [{ char: { level: 5 } }], log: [], enemies: [] }), log: t => log.push(t), budgetParty: () => [{ name: 'Hero', level: 5 }] };   // budgetParty: the heroes only, no familiar
+globalThis.TrackerApp = { state: () => ({ roster: [{ char: { level: 5 } }], log: [], enemies: [] }), log: t => log.push(t), budgetParty: () => [{ name: 'Hero', level: 5 }], surprise() {} };   // budgetParty: the heroes only, no familiar
 
 // generic tables only: the oracle answers, the generators run, results reach the log
 const s = globalThis.SoloUI.solo();

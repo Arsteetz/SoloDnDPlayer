@@ -169,7 +169,7 @@
       <section class="card"><h2>Generators</h2>
         <div class="row gap wrap">${btn('npc', '🧑 NPC')}${btn('quest', '📜 Quest')}${btn('villain', '😈 Villain')}${btn('tavern', '🍺 Tavern')}${btn('rumour', '👂 Rumour')}${btn('challenge', '🧗 Skill challenge')}
           ${btn('weather', '🌦️ Weather')}${btn('camp', '🏕️ Night camp')}${btn('fate', '🌅 Fate')}</div>
-        ${camped ? `<button class="wide" data-solo="campRest">${camped === 'quiet' ? '🛌 Long Rest for the party' : '🛌 Finish the Long Rest after that (1 hour longer)'}</button>` : ''}
+        ${camped ? `<button class="wide" data-solo="campRest">${camped === 'quiet' ? '🛌 Long Rest for the party' : '🛌 Finish the Long Rest after that (1 hour longer)'}</button>${camped === 'disturbed' ? '<button class="wide" data-solo="campShort" title="A Long Rest broken after at least 1 hour still gives a Short Rest">⛺ Break camp (Short Rest only)</button>' : ''}` : ''}
         <h3>Travel</h3>
         <div class="row gap"><select id="soloPace" aria-label="Travel pace">${Object.entries(window.Tracker.PACES).map(([k, p]) => `<option value="${k}"${k === (so.settings.pace || 'normal') ? ' selected' : ''}>${cap(k)}: ${p.day} miles a day</option>`).join('')}</select>${btn('travel', '🧭 Travel day')}</div>
         <div class="row gap"><input id="soloMiles" type="number" inputmode="numeric" min="1" placeholder="Miles" aria-label="Miles to go" class="narrow">${btn('trip', '🧮 How long?')}</div>
@@ -204,7 +204,9 @@
     const aware = pick(['They have not noticed you: you could hide, sneak past or strike first (they would be Surprised).', 'You notice each other at the same moment.', 'You notice each other at the same moment.',
       'They noticed you first: if it comes to a fight, you are Surprised.', 'Neither side has noticed the other yet: a Stealth check against their Passive Perception keeps it that way.']);
     const mood = pick(['Hostile', 'Hostile', 'Hostile', 'Wary: they watch what you do', 'Wary: they watch what you do', 'Indifferent: busy with something else']);
-    so.add('event', 'Encounter opens', `About ${feet} ft away. ${aware} First impression: ${mood}.`);
+    const sur = /they would be Surprised/.test(aware) ? 'enemies' : /you are Surprised/.test(aware) ? 'party' : '';
+    App().surprise(sur);   // the Play page's Surprise switch follows the opening; you can still change it there
+    so.add('event', 'Encounter opens', `About ${feet} ft away. ${aware} First impression: ${mood}.${sur ? ' The Surprise switch on the Play page is set to match.' : ''}`);
   }
 
   // Adds the built encounter's SRD monsters to the Play page's enemy cards.
@@ -216,7 +218,7 @@
 
   function act(a, v) {
     const so = solo(); sync();
-    if (a !== 'campRest') camped = '';
+    if (!/^camp(Rest|Short)$/.test(a)) camped = '';
     switch (a) {
       case 'ask': so.ask(($('soloQ').value || '').trim() || 'Oracle', v, { oracle: $('soloOracle').value, raw: +$('soloRaw').value }); break;
       case 'pct': so.chance(($('soloQ').value || '').trim() || 'Oracle', +$('soloPct').value || 50, { raw: +$('soloRaw').value }); break;
@@ -240,7 +242,7 @@
       case 'npcReact': { const n = follow.npc || {}; Object.assign(inf, { name: n.name || '', att: n.emotionMod > 0 ? 'friendly' : n.emotionMod < 0 ? 'hostile' : 'indifferent' }); }   // then roll, as "Willing?" does
       // falls through
       case 'infWill': so.npcReaction({ question: `Is ${inf.name || 'the NPC'} willing?`, emotionMod: ATT[inf.att], say: window.Tracker.willingness }); break;
-      case 'inf': return App().skillCheck(v, window.Tracker.influenceDC(inf.int), `Influence ${inf.name || 'the NPC'}: ${window.Tracker.SKILL_NAMES[v]}`, inf.att === 'friendly' ? { adv: 'Friendly attitude' } : inf.att === 'hostile' ? { dis: 'Hostile attitude' } : {});
+      case 'inf': return App().skillCheck(v, window.Tracker.influenceDC(inf.int), `Influence ${inf.name || 'the NPC'}: ${window.Tracker.SKILL_NAMES[v]}`, inf.att === 'friendly' ? { adv: 'Friendly attitude' } : Object.assign({ fail: `${esc(inf.name || 'The NPC')} is not moved: wait 24 hours before asking the same way again.` }, inf.att === 'hostile' ? { dis: 'Hostile attitude' } : {}));
       case 'clueKeep': so.thread('clue', follow.clue.split(/[.:]/)[0].slice(0, 60), follow.clue, {}); delete follow.clue; App().toast('Clue kept under Threads.'); break;
       case 'npc': so.npc(); break;
       case 'quest': so.quest(); break;
@@ -253,6 +255,7 @@
         camped = so.travelDay({ pace: { name: cap(k), day: p.day, note: p.note } }).quiet ? 'quiet' : 'disturbed'; App().pass('morning'); break; }
       case 'camp': camped = so.campNight().quiet ? 'quiet' : 'disturbed'; App().pass('morning'); break;
       case 'campRest': if (camped === 'disturbed') App().pass(1); camped = ''; return App().restParty('long');
+      case 'campShort': camped = ''; return App().restParty('short');
       case 'trip': { const k = so.settings.pace || 'normal', m = +$('soloMiles').value, t = window.Tracker.travelTime(m, k), n = (x, w) => `${x} ${w}${x === 1 ? '' : 's'}`; if (!m) return $('soloMiles').focus();
         so.add('travel', 'How long is the trip?', `${m} miles at a ${cap(k)} pace: ${[t.days && n(t.days, 'day'), t.hours && n(t.hours, 'hour')].filter(Boolean).join(' and ')} of travel, at 8 hours a day. ${window.Tracker.PACES[k].note}.`); break; }
       case 'fate': so.fate(); break;

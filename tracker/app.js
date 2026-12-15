@@ -39,11 +39,12 @@
   // shortcut: the steps live in memory only, so a reload starts with none; keep them in storage if that matters.
   const UNDO_MAX = 30, undos = [];
   const snap = () => JSON.stringify({ t: { ...S, tab: undefined, mode: undefined }, so: localStorage.getItem('mobileTracker.solo') });
-  let now = null;
+  let now = null, inDlg = false;   // inDlg: a step was already recorded in the dialog that is open
   function track() {
-    const x = snap(); if (x === now) return;
-    if (now) { undos.push(now); if (undos.length > UNDO_MAX) undos.shift(); }
-    now = x; const b = $('undoBtn'); if (b) b.disabled = !undos.length;
+    const x = snap(), open = $('dlg').open; if (x === now) { if (!open) inDlg = false; return; }
+    // everything done while one dialog stays open (an attack: roll, damage, riders) is one Undo step
+    if (now && !(inDlg && open)) { undos.push(now); if (undos.length > UNDO_MAX) undos.shift(); }
+    inDlg = open; now = x; const b = $('undoBtn'); if (b) b.disabled = !undos.length;
   }
   function undo() {
     if (!undos.length) return toast('Nothing to undo.');
@@ -53,7 +54,7 @@
     window.SoloUI.reload();
     if ($('dlg').open) $('dlg').close();   // its own close handler renders
     jAdd('mech', `↩ Undone${was && was !== (S.log[0] || {}).text ? `: ${was}` : ''}`);   // journal only, so the step stays readable
-    now = snap(); render(); toast('Undone.');
+    inDlg = false; now = snap(); render(); toast('Undone.');
   }
   const hid = c => c.id || (c.id = uid());   // a sheet's own id, given the first time something needs to point at it
   const HERO = () => S.roster[S.active] || S.roster[0];   // the hero (or sidekick) on screen
@@ -1477,7 +1478,8 @@
     if (ABN[k]) d20Test(label || `${ABN[k]} check`, p.mods[k], adv('check_' + k), 'check', { ability: k });   // a plain ability check
     else d20Test(label || T.SKILL_NAMES[k], skillBonus(c, p, k), adv('skill_' + k, 'check_' + T.SKILLS[k]), 'check', { ability: T.SKILLS[k], skill: k, proficient: !!c.skills[k] });
     if (o.dis) { R.cond.dis.push(o.dis); R.adv = R.why.length || R.cond.adv.length ? 'normal' : 'dis'; }
-    R.dc = String(dc); renderRoll();
+    R.dc = String(dc); if (o.fail) R.then = t => { if (t < dc) log(o.fail); };   // o.fail: what a failed check means (html)
+    renderRoll();
   }
   function trapSpring(tr) {
     const c = C(), p = P(c), x = T.trapAt(tr, T.level(c)), sv = tr.save;
@@ -1512,7 +1514,8 @@
     if (f.hero) {
       S.active = +f.k.slice(1); fxEndBy(x); const p = P(x);
       x.fxOn = (x.fxOn || []).filter(n => endsOnOf(p, n) !== 'nextTurn');
-      const notes = HS.onTurnStart(x, P(x), env()).concat(heroTemp(x), ...S.enemies.map(e => turnTraits(e, true)));
+      const notes = HS.onTurnStart(x, P(x), env()).concat(heroTemp(x), ...S.enemies.map(e => turnTraits(e, true))), ds = x.deathSaves || {};
+      if (+x.hp === 0 && !(ds.failures >= 3) && !ds.stable && !(ds.successes >= 3)) notes.push('At 0 HP: roll a death save on the Hit points card');
       const msg = `<b>${esc(f.name)}'s turn</b> (round ${combatRound()}).${noteHtml(notes)}`; log(msg); toast(msg);
     } else if (monOf(x)) foeTurn(x);
     else { const msg = `<b>${esc(f.name)}'s turn</b> (round ${combatRound()}).`; log(msg); toast(msg); }
@@ -2104,6 +2107,6 @@
     if (R && R.ec && !R.res) R.ec.x.econ = R.ec.was;   // an action's check, closed before the roll
     A = null; FA = null; R = null; Q = null; $('dlgBody').innerHTML = ''; render(); });
 
-  window.TrackerApp = { state: () => S, render, toast, log, pass, restParty, give, budgetParty, skillCheck, trapSpring, hazard, HAZARDS, hero: () => C() };   // log(html): the Play page's rolls and the journal
+  window.TrackerApp = { state: () => S, render, toast, log, pass, restParty, give, surprise: v => { if (!S.combat) surprise = v; }, budgetParty, skillCheck, trapSpring, hazard, HAZARDS, hero: () => C() };   // log(html): the Play page's rolls and the journal
   render();
 })();
