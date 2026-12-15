@@ -130,7 +130,8 @@
   // Returns { total, notes } and applies it (temp HP first).
   function takeDamage(c, p, env, parts, ctx = {}) {
     // Resistance, Immunity and Vulnerability first (the profile's and the sheet's own, e.g. a sidekick's stat block), then reactions
-    const adj = T.adjustDamage({ resist: [].concat(p.resist || [], c.resist || []), immune: [].concat(p.immune || [], c.immune || []), vuln: c.vuln || [] }, parts);
+    const adj = T.adjustDamage({ resist: [].concat(p.resist || [], c.resist || [], (c.conditions || {}).petrified ? ['all'] : []),   // Petrified: Resistance to all damage
+       immune: [].concat(p.immune || [], c.immune || []), vuln: c.vuln || [] }, parts);
     const h = host(c, p, env), r = F.rules.onDamaged(h, adj.parts, ctx);
     const total = r.parts.reduce((s, x) => s + x.amount, 0), was = +c.hp, buffer = was + (+c.tempHp || 0);
     T.applyDamage(c, total);

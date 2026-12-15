@@ -278,3 +278,9 @@ console.log('exhaustion and heroic inspiration tests passed');
   assert.equal(h.armorName, 'Chain Mail'); T.dress(h, 0, '', false);
   const up = B.derive(Object.assign({}, b, { level: 2 }), h); assert.deepEqual([up.armorName, up.armor, up.shield], ['', 'none', false]);
 }
+
+// Petrified: Resistance to all damage.
+{
+  const c = make({ species: 'Human', cls: 'Fighter', level: 3, sub: 'Champion' }), hp = +c.hp; c.conditions = { petrified: true };
+  assert.equal(H.takeDamage(c, F.derive(c), {}, [{ amount: 9, type: 'fire' }]).total, 4); assert.equal(+c.hp, hp - 4);
+}
