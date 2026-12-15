@@ -40,6 +40,8 @@ Most features are covered by fields the app already knows (see the top of `engin
 | A use that makes a spell slot count one level higher | `"slotBoost": true` on a feature with `uses` |
 | A change to Wild Shape | `"wildShape": { "crThird": true, "tempHp": 3, "acBase": 13 }` |
 | Healing spells that heal more | `"hook": "discipleOfLife"` (a slot spell heals 2 + slot level more), `"hook": "blessedHealer"` (a slot spell that heals someone else heals you 2 + slot level), `"fx": [{ "type": "maxHealing" }]` (spell and Channel Divinity healing dice use their maximum) |
+| A button that puts a condition on you | `"use": { "condition": "invisible", "turns": 1 }`: until the end of your next turn (`turns`: how many of your turns from now; leave it out to keep it until it is ended by hand) |
+| Ability modifier on the damage of a Light weapon's extra (Bonus Action) attack | `"fx": [{ "type": "twf" }]` (without it, a positive modifier is left off, as the rules say) |
 | A button that brings back Pact slots | `"use": { "pactRecover": true }`: half of them, rounded up (all with the SRD's Eldritch Master) |
 
 The site's own code holds only the free SRD rules. Everything else about a class, subclass, feat or spell comes from its pack, so these fields on the entry itself cover what would otherwise need a site change:

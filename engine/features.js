@@ -215,7 +215,8 @@
     ],
     Dwarf: [
       { name: 'Dwarven Resilience', text: 'Resistance to Poison damage; Advantage on saves to avoid or end Poisoned. Applied automatically.', fx: [{ type: 'resist', value: ['poison'] }, { type: 'adv', target: 'save_vs_poisoned' }] },
-      { name: 'Dwarven Toughness', text: '+1 Max HP per level. Applied automatically.' }
+      { name: 'Dwarven Toughness', text: '+1 Max HP per level. Applied automatically.' },
+      { name: 'Stonecunning', uses: 'pb', recharge: 'long', act: 'bonus', text: 'Bonus Action: Tremorsense 60 ft for 10 minutes while on or touching stone.', toggle: { endsOn: 'combat', fx: [{ type: 'sense', value: 'Tremorsense 60ft' }] } }
     ],
     Elf: [
       { name: 'Elven Lineage', text: 'Drow, High Elf or Wood Elf: cantrip at level 1, spells at levels 3 and 5.', choices: [
@@ -1601,7 +1602,12 @@
     return out;
   }
   // A spell was cast (the tracker tells us once its slot is paid). s: { name, level, slot (0: no slot), school, cls, classes }.
-  function onCast(h, s) { const out = []; ext(h, 'onCast', s, out); return out; }
+  function onCast(h, s) {
+    const out = [], lv = s.spent || s.slot;   // spent: the slot actually used (a feature can make it count one level higher)
+    // Boon of Spell Recall: a level 1-4 slot comes back when 1d4 rolls its level
+    if (h.p.hooks.spellRecall && lv >= 1 && lv <= 4 && h.gainSlot) { const r = h.roll('1d4').total; if (r === lv && h.gainSlot(lv)) out.push(`Spell Recall: rolled ${r}, the level ${lv} slot isn't spent`); }
+    ext(h, 'onCast', s, out); return out;
+  }
   function onTurnEnd(h) {
     const out = [];
     // Self-Restoration removes ONE of the three conditions at the end of each of your turns
