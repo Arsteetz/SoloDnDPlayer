@@ -9,7 +9,7 @@
   const uid = () => Date.now() + Math.floor(Math.random() * 1e6);
   const E = window.SRDEngine, F = E.features, MONSTERS = E.MONSTERS || {}, HS = window.TrackerHost;
   // what the engine's programmed effects (tracker/host.js) can see: the enemies, the party, the round
-  const env = () => ({ enemies: S.enemies, roster: S.roster.map(x => x.char), round: S.round, combat: !!S.combat, monsters: MONSTERS, saveOf: (ch, a) => saveOf(ch, P(ch), a), damageFoe: (e, parts) => damageFoe(e, parts),
+  const env = () => ({ underwater: !!S.water, enemies: S.enemies, roster: S.roster.map(x => x.char), round: S.round, combat: !!S.combat, monsters: MONSTERS, saveOf: (ch, a) => saveOf(ch, P(ch), a), damageFoe: (e, parts) => damageFoe(e, parts),
     askHeroic: x => confirm(`${x.name} failed: a ${x.d20} on the d20, total ${x.total} against ${x.dc}.\n\nSpend Heroic Inspiration to roll the d20 again? The new roll stands.`) });
   const noteHtml = xs => (xs || []).filter(Boolean).length ? `<br><span class="small">✨ ${xs.filter(Boolean).map(esc).join('<br>✨ ')}</span>` : '';
   const DTYPES = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
@@ -889,9 +889,15 @@
   const COVER = { half: 2, 'three-quarters': 5 };
   const rangedNow = () => (A.sp ? !!(A.def && A.def.attack && A.def.attack !== 'melee') : T.weaponKind(A.w) === 'ranged');
   // The hero's attack on the target now: its features' Advantage (A.why) with the conditions; a hit within 5 ft of a Paralyzed foe is a crit.
+  // Underwater combat (SRD 5.2.1): a melee weapon attack has Disadvantage without a Swim Speed unless it deals Piercing damage; a ranged
+  // weapon attack has Disadvantage, and misses beyond normal range. Everything underwater has Resistance to Fire damage (env, foeDef).
+  const swims = (speed, senses) => /swim/i.test(`${typeof speed === 'object' ? Object.keys(speed || {}).filter(k => +speed[k] > 0) : speed} ${[].concat(senses || []).join(' ')}`);
+  const wetWeapon = (ranged, swimmer, type) => (!S.water ? '' : ranged ? 'a ranged weapon underwater' : !swimmer && !/pierc/i.test(type || '') ? 'underwater without a Swim Speed (not a Piercing weapon)' : '');
   function heroCond() {
     const c = C(), t = targetNow(), hw = A.w && wpOf(c, P(c), A.w), hv = hw && hw.heavy && P(c).scores[hw.ranged ? 'dex' : 'str'] < 13;
-    const m = A.cond = condMods(heroLooks(c), t ? looks(t, (monOf(t) || {}).senses) : null, rangedNow(), Object.assign({ dis: hv ? `Heavy weapon under ${hw.ranged ? 'Dexterity' : 'Strength'} 13` : undefined, cover: A.cover, longRange: A.longRange, hostileNearby: A.near, within5: A.w5, ability: A.w ? (wpOf(c, P(c), A.w) || A.w).ability : abOf(c, P(c), A.sp) }, SIGHT[A.sight])), adv = A.why.length || m.adv.length;
+    const wet = hw && wetWeapon(hw.ranged, swims(c.speed, P(c).senses), hw.dmgType), bad = [hv && `Heavy weapon under ${hw.ranged ? 'Dexterity' : 'Strength'} 13`, wet].filter(Boolean).join('; ');
+    const m = A.cond = condMods(heroLooks(c), t ? looks(t, (monOf(t) || {}).senses) : null, rangedNow(), Object.assign({ dis: bad || undefined, cover: A.cover, longRange: A.longRange, hostileNearby: A.near, within5: A.w5, ability: A.w ? (wpOf(c, P(c), A.w) || A.w).ability : abOf(c, P(c), A.sp) }, SIGHT[A.sight])), adv = A.why.length || m.adv.length;
+    if (S.water && hw && hw.ranged && A.longRange) m.autoFail = 'Underwater, a ranged weapon attack beyond normal range misses';
     A.adv = adv && !m.dis.length ? 'adv' : m.dis.length && !adv ? 'dis' : 'normal';
   }
   // A granted spell's free casts left (row.free {res, used, cost, share}): the feature's or feat's uses it spends (cost each), else once per
@@ -1358,7 +1364,7 @@
   const legendLeft = e => { const m = monOf(e); return m && m.legendaryUses ? +m.legendaryUses - (+e.legendUsed || 0) : 0; };
   const lrKey = e => { const m = monOf(e), i = m ? (m.traits || []).findIndex(t => /^Legendary Resistance/.test(t.name)) : -1; return i < 0 ? null : 'traits' + i; };
   const lrLeft = e => { const k = lrKey(e); return k ? T.foeLimit(monOf(e).traits[+k.slice(6)]).n - foeUsed(e, k) : 0; };
-  const foeDef = e => { const m = monOf(e) || e; return { resist: [].concat(m.resist || [], (e.conditions || {}).petrified ? ['all'] : []).filter(t => !P(C()).ignoreResist.includes(String(t).toLowerCase())), immune: m.immune || [], vuln: m.vuln || [] }; };
+  const foeDef = e => { const m = monOf(e) || e; return { resist: [].concat(m.resist || [], (e.conditions || {}).petrified ? ['all'] : [], S.water ? ['fire'] : []).filter(t => !P(C()).ignoreResist.includes(String(t).toLowerCase())), immune: m.immune || [], vuln: m.vuln || [] }; };
   const heroDef = c => { const p = P(c); return { resist: [].concat(p.resist || [], c.resist || []), immune: [].concat(p.immune || [], c.immune || []), vuln: c.vuln || [] }; };
   const defenses0 = d => d.resist.length || d.immune.length || d.vuln.length;
   const heroCondImmune = c => [].concat(P(c).condImmune || [], c.condImmune || [], auraOf(c).condImmune, (c.conditions || {}).petrified ? ['poisoned'] : []).map(x => String(x).toLowerCase());
@@ -1614,12 +1620,21 @@
     if (mindsOn()) MI().end();
     S.combat = null; log(`<b>Combat ends</b> after ${n} round${n === 1 ? '' : 's'}.`); toast(`Combat over after ${n} round${n === 1 ? '' : 's'}.`);
   }
+  // Mounted combat (SRD 5.2.1): a willing creature in the party at least one size larger, which is yours to say. Mounting or dismounting
+  // costs half your Speed, once a move. A controlled mount takes your Initiative and can only Dash, Disengage or Dodge. c.mount: its name.
+  const mountOf = c => c.mount && (S.roster.find(h => h.char !== c && h.char.name === c.mount && +h.char.hp > 0) || {}).char;
+  function mountBar(x, k) {
+    if (!S.roster.some(h => h.char === x) || x.sidekick) return '';
+    const m = mountOf(x), half = Math.floor(speedOf(x) / 2); if (x.mount && !m) delete x.mount;
+    if (m) return `<span class="pill" title="Your mount moves on your turn and can only Dash, Disengage or Dodge">🐎 Riding ${esc(m.name)}</span><button class="small ghost" data-act="ride" data-k="${k}" data-v="">Dismount (${half} ft)</button><button class="small ghost" data-act="rideFall" data-k="${k}" data-v="save" title="You are knocked Prone, or your mount is moved against its will: DEX save DC 10 or fall off, Prone">Knocked: DEX save</button><button class="small ghost" data-act="rideFall" data-k="${k}" data-v="mount" title="Your mount is knocked Prone: your Reaction to land on your feet, or you fall Prone">Mount falls</button>`;
+    return S.roster.filter(h => h.char !== x && window.Build.kindOf(h.char) !== 'hero' && +h.char.hp > 0).map(h => `<button class="small ghost" data-act="ride" data-k="${k}" data-v="${esc(h.char.name)}" title="Costs half your Speed. It must be willing and at least one size larger than you">Mount ${esc(h.char.name)} (${half} ft)</button>`).join('');
+  }
   // The turn bar: action, Bonus Action, Reaction (tap to mark used or free one), movement and Dash.
   function turnBar(x) {
     if (!S.combat) return ''; const t = turnOf(x), k = keyOf(x), sp = T.NO_MOVE.some(c => (x.conditions || {})[c]) ? 0 : speedOf(x) * (1 + (+t.dash || 0));
     const chip = (kind, label, used, max) => `<button class="chip ${used < max ? 'on' : ''}" data-act="econ" data-k="${k}" data-t="${kind}" aria-pressed="${used < max}" title="Tap to mark it used or free it">${label}${max > 1 ? ` ${max - used}/${max}` : ''}</button>`;
     return `<div class="turnbar"><div class="chips">${chip('action', 'Action', +t.action || 0, 1 + (+t.extra || 0))}${chip('bonus', 'Bonus', +t.bonus || 0, 1)}${chip('reaction', 'Reaction', +t.reaction || 0, 1)}</div>
-      <div class="row gap small" style="margin:4px 0 0">${myTurn(x) ? `${S.showMove ? `<label>Moved <input type="number" inputmode="numeric" step="5" min="0" class="narrow" value="${+t.moved || 0}" data-act="moveIn" data-k="${k}" aria-label="${esc(x.name || 'Hero')} feet moved"> of ${sp} ft</label><button class="small ghost" data-act="step" data-k="${k}" data-n="5">+5 ft</button><button class="small ghost" data-act="step" data-k="${k}" data-n="10" title="Difficult terrain, climbing, swimming or crawling: each foot costs 1 extra foot (not with a Climb or Swim Speed)">+5 ft at double cost</button>` : `<span class="muted">Speed ${sp} ft</span>`}${(x.conditions || {}).prone ? `<button class="small" data-act="standUp" data-k="${k}" title="Standing up costs half your Speed">Stand up (${Math.floor(speedOf(x) / 2)} ft)</button>` : ''}<button class="small ghost" data-act="dash" data-k="${k}">Dash</button><button class="small ghost" data-act="showMove" aria-pressed="${!!S.showMove}" title="Count the feet moved each turn on the phone, or leave movement to the paper map">${S.showMove ? 'Hide movement' : 'Track movement'}</button>` : S.roster.some(h => h.char === x) ? '<span class="muted">Not your turn: an attack or spell now uses your Reaction (an Opportunity Attack or a readied action).</span>' : ''}
+      <div class="row gap small" style="margin:4px 0 0">${myTurn(x) ? `${S.showMove ? `<label>Moved <input type="number" inputmode="numeric" step="5" min="0" class="narrow" value="${+t.moved || 0}" data-act="moveIn" data-k="${k}" aria-label="${esc(x.name || 'Hero')} feet moved"> of ${sp} ft</label><button class="small ghost" data-act="step" data-k="${k}" data-n="5">+5 ft</button><button class="small ghost" data-act="step" data-k="${k}" data-n="10" title="Difficult terrain, climbing, swimming or crawling: each foot costs 1 extra foot (not with a Climb or Swim Speed)">+5 ft at double cost</button>` : `<span class="muted">Speed ${sp} ft</span>`}${mountBar(x, k)}${(x.conditions || {}).prone ? `<button class="small" data-act="standUp" data-k="${k}" title="Standing up costs half your Speed">Stand up (${Math.floor(speedOf(x) / 2)} ft)</button>` : ''}<button class="small ghost" data-act="dash" data-k="${k}">Dash</button><button class="small ghost" data-act="showMove" aria-pressed="${!!S.showMove}" title="Count the feet moved each turn on the phone, or leave movement to the paper map">${S.showMove ? 'Hide movement' : 'Track movement'}</button>` : S.roster.some(h => h.char === x) ? '<span class="muted">Not your turn: an attack or spell now uses your Reaction (an Opportunity Attack or a readied action).</span>' : ''}
       ${+t.attacks > 0 ? `<span class="pill">${t.attacks} more attack${t.attacks > 1 ? 's' : ''} in this Attack action</span>` : ''}</div></div>`;
   }
   // Advice on the enemies in front of the party (the 2024 XP budget and what a lone hero should worry about). S.noBalance hides it.
@@ -1635,11 +1650,11 @@
   }
   function combatCard() {
     if (!S.combat) return `<section class="card"><p class="small muted" style="margin:0 0 8px">Start combat to roll initiative and count each creature's action, Bonus Action and Reaction.</p>
-      <div class="row gap"><div class="seg surprise" role="group" aria-label="Who is surprised">${[['', 'No surprise'], ['party', 'We\'re surprised'], ['enemies', 'They\'re surprised']].map(([v, l]) => `<button data-act="surprise" data-v="${v}" aria-pressed="${surprise === v}">${l}</button>`).join('')}</div><button data-act="combatStart">Start combat</button></div>
+      <div class="row gap"><div class="seg surprise" role="group" aria-label="Who is surprised">${[['', 'No surprise'], ['party', 'We\'re surprised'], ['enemies', 'They\'re surprised']].map(([v, l]) => `<button data-act="surprise" data-v="${v}" aria-pressed="${surprise === v}">${l}</button>`).join('')}</div><button data-act="combatStart">Start combat</button><button class="small ghost" data-act="water" aria-pressed="${!!S.water}" title="Underwater combat: Disadvantage on melee weapon attacks without a Swim Speed (unless Piercing) and on ranged weapon attacks, which miss beyond normal range; Resistance to Fire damage for everything">${S.water ? '🌊 Underwater: on' : 'Underwater'}</button></div>
       ${balanceCard()}
       <label class="small">Enemy minds <select id="mindsSel"><option value="suggest"${(S.minds || 'suggest') === 'suggest' ? ' selected' : ''}>Suggested: an intention at the start, a nudge when you ask</option><option value="auto"${S.minds === 'auto' ? ' selected' : ''}>Auto: a nudge on each enemy turn</option><option value="off"${S.minds === 'off' ? ' selected' : ''}>Manual: you decide everything</option></select></label></section>`;
     const order = fighters(), sur = combatRound() === 1 && S.combat.surprise;
-    return `<section class="card combat"><div class="row"><h2>Combat · Round ${combatRound()}</h2><span class="row gap" style="margin:0"><button class="primary" data-act="turnNext">Next turn</button><button class="ghost small" data-act="combatEnd">End combat</button></span></div>
+    return `<section class="card combat"><div class="row"><h2>Combat · Round ${combatRound()}</h2><span class="row gap" style="margin:0"><button class="primary" data-act="turnNext">Next turn</button><button class="ghost small" data-act="combatEnd">End combat</button><button class="small ghost" data-act="water" aria-pressed="${!!S.water}" title="Underwater combat: Disadvantage on melee weapon attacks without a Swim Speed (unless Piercing) and on ranged weapon attacks, which miss beyond normal range; Resistance to Fire damage for everything">${S.water ? '🌊 Underwater: on' : 'Underwater'}</button></span></div>
       <ol class="order">${order.map(f => { const x = f.o, conds = Object.keys(x.conditions || {}).filter(k => x.conditions[k]), cur = f.k === S.combat.cur;
         return `<li class="${cur ? 'on' : ''} ${!f.hero && (+x.hp <= 0 || x.out) ? 'down' : ''}"${cur ? ' aria-current="step"' : ''}><input type="number" inputmode="numeric" class="narrow" value="${f.init != null ? esc(f.init) : ''}" placeholder="?" data-act="initIn" data-k="${f.k}" aria-label="${esc(f.name)} initiative">
           <button class="who ghost" data-act="goto" data-k="${f.k}" aria-label="Show ${esc(f.name)}${cur ? ', its turn' : ''}">${esc(f.name)}${cur ? ' <span class="pill">its turn</span>' : ''}${sur && (sur === 'party') === !!f.hero ? ' <span class="pill" title="Surprised: Disadvantage on its Initiative roll">Surprised</span>' : ''}</button>
@@ -1661,7 +1676,7 @@
   }
   // Advantage on its attack: the target's effects (Blur), features (Reckless Attack, Multiattack Defense) and conditions on both sides.
   function foeMode() {
-    const e = foeNow(), c = chOf(FA.to[0]), p = P(c), m = condMods(looks(e, (monOf(e) || {}).senses), looks(c, p.senses), FA.a.kind === 'ranged', Object.assign({ within5: FA.w5, cover: FA.cover }, SIGHT[FA.sight]));
+    const e = foeNow(), c = chOf(FA.to[0]), p = P(c), m = condMods(looks(e, (monOf(e) || {}).senses), looks(c, p.senses), FA.a.kind === 'ranged', Object.assign({ within5: FA.w5, cover: FA.cover, dis: (FA.a.kind === 'ranged' || FA.a.kind === 'melee') && wetWeapon(FA.a.kind === 'ranged', swims((monOf(e) || {}).speed), ((FA.a.damage || [])[0] || {}).type) || undefined }, SIGHT[FA.sight]));
     const d = F.rules.defenseMods(HS.host(c, p, env()), { attackerId: e.id, incapacitated: !!(c.conditions || {}).incapacitated });
     const adv = m.adv.concat(d.adv, p.attackers.filter(x => x.mode !== 'dis').map(x => x.src)), dis = m.dis.concat(d.dis, p.attackers.filter(x => x.mode === 'dis').map(x => x.src));
     if (d.noAdv && adv.length) { adv.length = 0; dis.push(`${d.noAdv} (no Advantage against it)`); }
@@ -1920,6 +1935,7 @@
       case 'riderDel': HERO().riders = HERO().riders.filter(r => r.id != id); break;
       case 'riderReset': Object.assign(HERO().riders.find(r => r.id == id), { used: false, spent: 0 }); break;
       case 'surprise': surprise = b.dataset.v; break;
+      case 'water': S.water = !S.water; log(S.water ? '🌊 <b>Underwater.</b> Melee weapon attacks without a Swim Speed have Disadvantage unless they deal Piercing damage; ranged weapon attacks have Disadvantage and miss beyond normal range; everything has Resistance to Fire damage.' : 'Out of the water.'); break;
       case 'combatStart': startCombat(); break;
       case 'combatEnd': endCombat(); break;
       case 'turnNext': passTurn(); window.scrollTo(0, 0); break;   // whoever's turn it is sits right under the order
@@ -1934,6 +1950,16 @@
       case 'step': case 'standUp': { const x = byKey(b.dataset.k); if (!x) return; const t = turnOf(x), up = act === 'standUp', sp = T.NO_MOVE.some(k => (x.conditions || {})[k]) ? 0 : speedOf(x) * (1 + (+t.dash || 0)), n = up ? Math.floor(speedOf(x) / 2) : +b.dataset.n;
         if (!sp || (+t.moved || 0) + n > sp) return toast(`<b>${esc(x.name || 'Hero')}</b> ${up ? "can't stand up" : "can't move that far"}: ${sp ? `${sp - (+t.moved || 0)} ft of movement left, and it costs ${n}` : 'Speed 0'}.`);
         t.moved = (+t.moved || 0) + n; if (up) { delete x.conditions.prone; log(`<b>${esc(x.name || 'Hero')}</b> stands up (${n} ft of movement).`); } break; }
+      case 'ride': { const x = byKey(b.dataset.k); if (!x) return; const t = turnOf(x), n = Math.floor(speedOf(x) / 2), sp = T.NO_MOVE.some(k => (x.conditions || {})[k]) ? 0 : speedOf(x) * (1 + (+t.dash || 0)), on = b.dataset.v;
+        if (!sp || (+t.moved || 0) + n > sp) return toast(`<b>${esc(x.name || 'Hero')}</b> can't ${on ? 'mount' : 'dismount'}: it costs ${n} ft of movement and ${sp ? `${sp - (+t.moved || 0)} ft is left` : 'their Speed is 0'}.`);
+        t.moved = (+t.moved || 0) + n;
+        if (on) { x.mount = on; const m = mountOf(x); if (m) m.init = x.init; log(`🐎 <b>${esc(x.name || 'Hero')}</b> mounts ${esc(on)} (${n} ft of movement). Controlled, it acts on ${esc(x.name || 'the rider')}'s Initiative, moves as directed and can only Dash, Disengage or Dodge.`); }
+        else { log(`<b>${esc(x.name || 'Hero')}</b> dismounts (${n} ft of movement).`); delete x.mount; } break; }
+      case 'rideFall': { const x = byKey(b.dataset.k); if (!x) return; const off = why => { delete x.mount; if (!heroCondImmune(x).includes('prone')) (x.conditions = x.conditions || {}).prone = true; log(`<b>${esc(x.name || 'Hero')}</b> ${why}: off the mount and Prone within 5 ft of it.`); };
+        if (b.dataset.v === 'mount') { if (T.spendTurn(turnOf(x), 'reaction', { conds: x.conditions }).ok) { delete x.mount; log(`<b>${esc(x.name || 'Hero')}</b>'s mount is knocked Prone: a Reaction to dismount and land standing.`); } else off('has no Reaction as the mount falls'); break; }
+        const i = S.roster.findIndex(h => h.char === x); S.active = i; const p = P(x);
+        if (auto()) { const r = HS.save(x, p, env(), 'dex', 10); log(`<b>${esc(x.name || 'Hero')}</b> DEX save to stay mounted: ${r.auto ? esc(r.auto) : `${r.total} (${r.text})`} vs DC 10, ${r.ok ? 'stays on' : 'fails'}.${noteHtml([r.note])}`); if (!r.ok) off('falls'); break; }
+        d20Test('Stay mounted: DEX save', saveOf(x, p, 'dex'), adv(p, 'save_dex'), 'save', { ability: 'dex' }); R.dc = '10'; R.once = true; R.then = tot => { if (tot < 10) { off('falls'); render(); } }; return renderRoll(); }
       case 'dash': { const x = byKey(b.dataset.k); if (!x || !payTurn(x, 'action', 'Dash')) return; turnOf(x).dash++; turnOf(x).attacks = 0; log(`<b>${esc(x.name || 'Hero')}</b> takes the Dash action.`); break; }
       case 'endTurn': if (S.combat) { passTurn(); window.scrollTo(0, 0); break; } T.resetRiders(HERO().riders, 'turn'); fxEndBy(c);
         { const p = P(c), ended = HS.onTurnEnd(c, p, env()).concat(condEndOfTurn(c)); S.round++; c.fxOn = (c.fxOn || []).filter(n => ((p.list.find(e => e.name === n) || { def: {} }).def.toggle || {}).endsOn !== 'nextTurn');
