@@ -314,7 +314,7 @@
     const opts = optionsOf(c, d, p).map((o, i) => [o, i]).filter(([o]) => e.item || ((o.use || o.text) && (o.level || o.min || 1) <= p.level && (!learned || learned.includes(o.name) || !(d.options || []).includes(o))));
     return e.item || opts.length <= 12 ? opts : [];
   }
-  const usable = u => !!u && !!(u.heal || u.tempHp || u.save || u.damage || u.cost || u.run || u.allyTempHp || u.teleport || u.slotToRes || u.resToSlot || u.alsoHeal || u.action || u.self || u.restore || u.slotBack);
+  const usable = u => !!u && !!(u.heal || u.tempHp || u.save || u.damage || u.cost || u.run || u.allyTempHp || u.teleport || u.slotToRes || u.resToSlot || u.alsoHeal || u.action || u.self || u.restore || u.slotBack || u.summon);
   // The rows of "Features and items": every limited-use feature, every switch (Rage), every magic item with a use.
   function actionRows(c, p) {
     const rows = [], seen = new Set();
@@ -344,7 +344,7 @@
     const up = o => (it && e.itemDef.charges && o.use && o.use.up ? Array.from({ length: o.use.up }, (_, k) => k + 1) : []);   // a wand's spell one level higher per extra charge
     if (opts.length) btns += opts.map(([o, i]) => `<button class="small" data-act="feat" ${key} data-o="${i}" title="${esc(o.text)}">${esc(o.name)}${o.cost > 1 ? ` (${o.cost})` : ''}${it && o.uses !== undefined ? ` (${optLeft(it, o, ctx)} left)` : ''}</button>`
       + up(o).map(k => `<button class="small ghost" data-act="feat" ${key} data-o="${i}" data-up="${k}" aria-label="${esc(o.name)} with ${k} more charge${k > 1 ? 's' : ''}">+${k}</button>`).join('')).join('');
-    else if (d.use && !d.toggle) btns += `<button class="small" data-act="feat" ${key}>${d.use.heal ? `Heal ${esc(F.dice(d.use.heal, ctx))}` : d.use.damage ? `Use: ${esc(F.dice(d.use.damage.dice, ctx))}` : 'Use'}${d.use.cost && d.use.cost.res !== name ? ` (${d.use.cost.n} ${esc(d.use.cost.res)})` : ''}</button>`
+    else if (d.use && !d.toggle) btns += `<button class="small" data-act="feat" ${key}>${d.use.summon ? 'Summon' : d.use.heal ? `Heal ${esc(F.dice(d.use.heal, ctx))}` : d.use.damage ? `Use: ${esc(F.dice(d.use.damage.dice, ctx))}` : 'Use'}${d.use.cost && d.use.cost.res !== name ? ` (${d.use.cost.n} ${esc(d.use.cost.res)})` : ''}</button>`
       + up({ use: d.use }).map(k => `<button class="small ghost" data-act="feat" ${key} data-up="${k}" aria-label="${esc(name)} with ${k} more charge${k > 1 ? 's' : ''}">+${k}</button>`).join('');
     else if (d.roll && !d.toggle) btns += `<button class="small" data-act="feat" ${key}>${auto() ? 'Roll' : 'Dice:'} ${esc(F.dice(d.roll, ctx))}</button>`;
     else if (t && e && !it && !d.toggle && !(d.pool && d.heals) && +t.max <= 10) btns += `<button class="small" data-act="feat" ${key}>Use</button>`;   // spends a use (or its "or spend…" cost) and logs it
@@ -386,7 +386,8 @@
         else log(`<b>${esc(it.name)}</b>: last charge, d20 ${r}: it holds.`);
       }
     }
-    payTurn(c, ak, label); if (use.extraAction && S.combat) { turnOf(c).extra++; turnOf(c).attacks = 0; }   // Action Surge: one more action
+    payTurn(c, ak, label); if (use.summon) { log(`<b>${esc(label)}</b>${paidWith ? ` <span class="muted">(paid with ${esc(paidWith)})</span>` : ''}.`); return featSummon(e.name); }   // a feature that brings its creature (Vestige Companion, Semblance of Life)
+    if (use.extraAction && S.combat) { turnOf(c).extra++; turnOf(c).attacks = 0; }   // Action Surge: one more action
     if (it && (e.itemDef.use || {}).consumable) { it.qty = (+it.qty || 1) - 1; if (it.qty <= 0) c.inventory = c.inventory.filter(x => x !== it); }
     // a spell from an item (a wand's Fireball, a Spell Scroll): the cast dialog with the item's DC, attack and level, and no slot
     if (castDef) {
@@ -401,7 +402,7 @@
     if (!it && (use.save || use.damage || (use.heal && use.ally))) {
       const dc = use.save ? (typeof use.save.dc === 'number' ? use.save.dc : 8 + p.pb + (use.save.dc === 'spell' ? (p.mods[spellAbil(c, p)] || 0) + p.spellDC : Math.max(...String(use.save.dc).split('|').map(a => p.mods[a] || 0)))) : 0;
       const type = use.damage ? (use.damage.type === 'ancestry' ? p.ancestry() || 'Fire' : use.damage.type || '') : '';
-      const def = { name: label, level: 0, text: (opt && opt.text) || d.text || '', area: !!use.area, save: use.save && use.save.abil, saveHalf: !!(use.save && use.save.half), condition: (use.conditions || []).join(', '),
+      const def = { name: label, level: 0, text: (opt && opt.text) || d.text || '', attack: use.attack || undefined, area: !!use.area, save: use.save && use.save.abil, saveHalf: !!(use.save && use.save.half), condition: (use.conditions || []).join(', '),
         damage: use.damage ? [{ dice: String(F.dice(use.damage.dice, ctx)), type }] : [], heal: use.heal ? { dice: String(F.dice(use.heal, ctx)) } : undefined };
       log(`<b>${esc(label)}</b>${paidWith ? ` <span class="muted">(paid with ${esc(paidWith)})</span>` : ''}${dc ? `: ${ABN[use.save.abil]} save DC ${dc}` : ''}.`);
       A = { sp: { name: label, feature: true }, def, lvl: 0, slots: [], slot: 0, paid: true, dc, ally: S.active, hit: 1, targetId: (S.enemies.find(e => e.hp > 0) || {}).id || '', adv: 'normal', why: [], outcome: null, picks: [], dmgDone: false };
@@ -951,7 +952,8 @@
     if (!A.sp.feature) { const d = A.def || A.raw || {}, xs = HS.onCast(C(), P(C()), env(), { name: A.sp.name, level: +d.level || 0, slot: A.slot ? A.slot + (A.high ? 1 : 0) : 0, school: d.school || '', cls: A.sp.cls || '', classes: d.classes || [] }); if (xs.length) log(esc(xs.join('; '))); }
   }
   function renderAttack() {
-    if (A.sp) A.def = T.castDef(A.raw, A.choice, (A.slot || A.lvl) + (A.high ? 1 : 0), P(C()).mods[abOf(C(), P(C()), A.sp)]);   // the option picked, this slot's values
+    if (A.sp) A.def = T.castDef(A.raw = A.raw || A.def,   // a feature's or an item's dialog brings its def without raw
+      A.choice, (A.slot || A.lvl) + (A.high ? 1 : 0), P(C()).mods[abOf(C(), P(C()), A.sp)]);   // the option picked, this slot's values
     const c = C(), n = atkNow(), target = targetNow(), d = A.def, cs = T.choiceOf(A.raw);
     const live = S.enemies.filter(e => e.hp > 0), ef = d && d.effect, up = d ? Math.max(0, (A.slot || A.lvl) - (d.level || 0)) : 0;
     // several targets: an area, or a spell with more than one (Hold Person upcast, Bane, Bless)
@@ -1142,6 +1144,11 @@
   // ---------- a creature for the party: a companion (familiar, Primal Companion, summon) or a Wild Shape form ----------
   let pickFor = null;   // { kind: 'companion' | 'wild', q, s }; s: a spell's summon or shape ({ spell, conc, monster, filter, count, type, maxCr, not })
   const castCreature = () => { const d = A.def; openCreatures(d.shape ? 'wild' : 'companion', Object.assign({ spell: d.name, conc: d.concentration ? concKey(C()) : '', slot: A.slot || A.lvl }, d.shape || (E.SUMMONS || {})[d.name] || d.summon)); };
+  // A feature's summons entry. choice: 'Vestige Companion' keeps the creatures whose type is the option picked for that feature.
+  function featSummon(k) {
+    const x = E.SUMMONS[k], ch = x.choice && (C().choices || {})[x.choice];
+    return openCreatures('companion', Object.assign({ spell: k, slot: 0 }, x, ch ? { type: `^${ch}` } : {}));
+  }
   function openCreatures(kind, s = null) {
     const c = C(); pickFor = pickFor && pickFor.kind === kind && pickFor.s === s ? pickFor : { kind, q: '', s };
     const f = s && (s.filter || s), lim = f && (f.maxCr === 'level' ? T.level(c) : f.maxCr), max = s ? (lim != null ? lim : 99) : kind === 'wild' ? window.Build.wildShapeCR(T.level(c), window.Build.wildShapeRule(c)) : 99, q = pickFor.q.toLowerCase();
@@ -1164,7 +1171,7 @@
       const f = window.Build.wildShape(key, c); f.tempHp = String(Math.max(+c.tempHp || 0, MONSTERS[key].hp)); f.form.spell = s.spell;
       S.roster.push({ char: f, riders: JSON.parse(JSON.stringify(HERO().riders)), formOf: hid(c), conc: s.conc }); S.active = S.roster.length - 1;
       log(`<b>${esc(c.name)}</b> takes the shape of a <b>${esc(MONSTERS[key].name)}</b> (${esc(s.spell)}, ${f.tempHp} Temporary HP).`);
-    } else if (s) { for (let i = 0; i < (s.count || 1); i++) { const f = window.Build.sidekick(key, { any: true, cls: 'Companion', level: 1, by: c, slot: s.slot }); S.roster.push({ char: f, riders: [], conc: s.conc }); (f.sidekick.riders || []).forEach(r => S.roster[S.roster.length - 1].riders.push(Object.assign({ id: uid() }, JSON.parse(JSON.stringify(r))))); }
+    } else if (s) { for (let i = 0; i < (s.count || 1); i++) { const f = window.Build.sidekick(key, { any: true, cls: 'Companion', level: 1, by: c, slot: s.slot, lvCls: s.level }); S.roster.push({ char: f, riders: [], conc: s.conc }); (f.sidekick.riders || []).forEach(r => S.roster[S.roster.length - 1].riders.push(Object.assign({ id: uid() }, JSON.parse(JSON.stringify(r))))); }
       log(`<b>${esc(MONSTERS[key].name)}</b>${s.count > 1 ? ` x${s.count}` : ''} joins the party (${esc(s.spell)}).`);
     } else if (pickFor.kind === 'wild') {
       const t = tracked(c, 'Wild Shape'); if (t && left(t) < 1) return toast('No Wild Shape uses left.');
@@ -1992,7 +1999,7 @@
       }
       case 'spellDel': c.spells = c.spells.filter(x => x.id != A.sp.id); $('dlg').close(); break;
       case 'castCreature': return castCreature();
-      case 'featSummon': return openCreatures('companion', Object.assign({ spell: b.dataset.k, slot: 0 }, E.SUMMONS[b.dataset.k]));   // a feature's creature (Primal Companion)
+      case 'featSummon': return featSummon(b.dataset.k);   // a feature's creature (Primal Companion)
       case 'castNow': { pay(); const xs = castExtras(); const msg = `<b>${esc(A.sp.name)}</b> is cast.${noteHtml(xs)}`; if (xs.length) log(msg); toast(msg); A.castDone = msg; renderAttack(); render(); if (A.def && !A.def.shape && summons(A.def)) castCreature(); return; }   // a summoning spell brings its creature at once
       case 'castTo': { const i = +id, mx = +b.dataset.max || 99;
         A.multi = A.multi.includes(i) ? A.multi.filter(x => x !== i) : A.multi.concat(i).slice(-mx); A.targetId = A.multi[0] || ''; return renderAttack(); }

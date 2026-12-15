@@ -556,6 +556,8 @@
       if (!(Array.isArray(d.monster) && d.monster.length && d.monster.every(n => typeof n === 'string'))) return rep.error('summon: monster must be a list of creature names');
       const have = new Set(Object.values(E.MONSTERS || {}).map(m => m.name).concat(Object.entries(pending.monsters || {}).map(([k, m]) => (m && m.name) || k)));
       d.monster.forEach(n => { if (!have.has(n)) rep.warn(`summon: the creature "${n}" isn't loaded`); });
+      if (d.slot !== undefined) { try { sumOf(d.slot, { SLOT: 0, LEVEL: 9 }); } catch (e) { rep.error(`summon: slot: ${e.message}`); } }
+      if (d.choice !== undefined && typeof d.choice !== 'string') rep.error('summon: choice must name the feature whose pick sets the creature type');
       if (!d.feature && !(E.findSpell && E.findSpell(name)) && !(pending.spells || {})[name]) rep.warn(`summon: no spell "${name}" is loaded (for a feature, add feature: true)`);
     },
     add(name, d, pack) { E.SUMMONS = E.SUMMONS || {}; E.SUMMONS[name] = Object.assign({}, d, { pack: pack.name }); }
@@ -741,7 +743,7 @@
 
   Object.assign(C, {
 
-    summoned, emit, note, code, joinCode, register, registerAll, unregister, section,
+    summoned, sumOf, emit, note, code, joinCode, register, registerAll, unregister, section,
     enabled,
     packs: () => packs.map(p => Object.assign({}, p, { data: undefined })),
     problems: id => allProblems.filter(p => !id || p.pack === id),
