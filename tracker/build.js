@@ -510,14 +510,17 @@
     .filter(M => !M.summoned && sidekickFits(M, cls)).sort((a, b) => crNum(b.cr) - crNum(a.cr) || a.name.localeCompare(b.name));
 
   // What a summoned stat block reads from its summoner (engine/content.js summoned): the slot, their spell attack, DC, modifier, PB, level.
-  function summonVars(c, slot, M) {
-    const p = F.derive(c), MOD = p.mods[c.spellAbility] || 0, cls = ((M || {}).summoned || {}).level;
-    return { SLOT: +slot || 0, MOD, PB: p.pb, ATK: p.pb + MOD, DC: 8 + p.pb + MOD, LEVEL: (cls && F.classLevelOf(p, cls)) || clampL(c.level) };
+  // slot: a number, or a sum for a feature's summons ("LEVEL/2": half that class's level); lvCls: the class whose level LEVEL is (the summons entry's level)
+  function summonVars(c, slot, M, lvCls) {
+    const p = F.derive(c), MOD = p.mods[c.spellAbility] || 0, cls = lvCls || ((M || {}).summoned || {}).level;
+    const v = { SLOT: 0, MOD, PB: p.pb, ATK: p.pb + MOD, DC: 8 + p.pb + MOD, LEVEL: (cls && F.classLevelOf(p, cls)) || clampL(c.level) };
+    v.SLOT = typeof slot === 'string' && isNaN(slot) ? Math.min(9, E.content.sumOf(slot, v)) : +slot || 0;
+    return v;
   }
   // o: { cls, level, name }. Stat block at level 1; each level after adds the Hit Die's average + CON.
   // o.any: any creature, at its stat block (a familiar, a Primal Companion, a summon, a Wild Shape form): no CR limit, no class.
   function sidekick(key, o) {
-    const M0 = E.MONSTERS[key], M = M0 && o.by && E.content ? E.content.summoned(M0, summonVars(o.by, o.slot, M0)) : M0; if (!M || (!o.any && !sidekickFits(M, o.cls))) return null;   // o.by: the summoner's sheet
+    const M0 = E.MONSTERS[key], M = M0 && o.by && E.content ? E.content.summoned(M0, summonVars(o.by, o.slot, M0, o.lvCls)) : M0; if (!M || (!o.any && !sidekickFits(M, o.cls))) return null;   // o.by: the summoner's sheet
     const L = clampL(o.level), ab = Object.assign({ str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, M.abilities), md = a => T.mod(ab[a]), pb0 = T.foePB(M);
     const hd = /^(\d+)d(\d+)/.exec(String(M.hpDice || '')) || [0, 1, 8];
     const skills = {}, expertise = {};

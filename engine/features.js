@@ -22,6 +22,7 @@
 //     pick: {key, count},                     // pick several of its options at Sync (choices[key] = [names])
 //     rider: {...},                           // extra damage / save / condition on a hit (RIDERS below)
 //     spells: {3: ['Bless'], 5: [...]} }      // always-prepared spells by the level they arrive
+//     domains: 'Cleric'                       // choices are every loaded subclass of that class, each with its spells
 //   On a feat, a species trait, a class feature or a chosen option, spells are put on the Spells page at Sync (js/features-ui.js
 //   grantSpells): each once per Long Rest without a slot, unless spellsFree: false (your slots only), spellsCard: true (the
 //   feature's own card counts the casts; spellCost: { name: uses } when one takes more than 1), spellsShare: 'label' (one cast
@@ -473,7 +474,8 @@
       { name: 'Magical Discoveries', level: 6, text: 'Learn two spells from the Cleric, Druid or Wizard lists; always prepared.' },
       { name: 'Peerless Skill', level: 14, text: 'When you fail an ability check or attack roll, add your Bardic Inspiration die (not spent if you still fail). Used automatically.', hook: 'peerlessSkill' }] },
     'Life Domain': { cls: 'Cleric', features: [
-      { name: 'Life Domain Spells', level: 3, text: 'Always prepared: Aid, Bless, Cure Wounds, Lesser Restoration (3); Mass Healing Word, Revivify (5); Aura of Life, Death Ward (7); Greater Restoration, Mass Cure Wounds (9).' },
+      { name: 'Life Domain Spells', level: 3, text: 'Always prepared: Aid, Bless, Cure Wounds, Lesser Restoration (3); Mass Healing Word, Revivify (5); Aura of Life, Death Ward (7); Greater Restoration, Mass Cure Wounds (9).',
+        spells: { 3: ['Aid', 'Bless', 'Cure Wounds', 'Lesser Restoration'], 5: ['Mass Healing Word', 'Revivify'], 7: ['Aura of Life', 'Death Ward'], 9: ['Greater Restoration', 'Mass Cure Wounds'] } },
       { name: 'Disciple of Life', level: 3, text: 'Healing spells cast with a slot restore 2 + slot level extra HP.', hook: 'discipleOfLife' },
       { name: 'Preserve Life', level: 3, text: 'Channel Divinity: split 5 x Cleric level HP among Bloodied creatures (up to half their Max HP).', cdOption: { name: 'Preserve Life', use: { heal: '5*LEVEL', ally: true, capHalf: true } } },
       { name: 'Blessed Healer', level: 6, text: 'When a slot spell heals someone else, you regain 2 + slot level HP.' },
@@ -631,7 +633,10 @@
   // ------------------------------------------------------------------
   // LOOKUPS
   // ------------------------------------------------------------------
-  const tag = (list, src) => list.map(f => Object.assign({}, f, src));
+  // domains: 'Cleric': the feature's choices are every loaded subclass of that class, each giving its subclass's spells.
+  const domainChoices = cls => Object.entries(SUBCLASSES).filter(([, s]) => s.cls === cls).map(([n, s]) => ({ n, s, sp: (s.features || []).find(f => f.spells && typeof f.spells === 'object') }))
+    .filter(x => x.sp).map(x => ({ name: x.n.replace(/ Domain$/, ''), text: `${x.n} spells.`, spellsFree: false, spells: x.sp.spells }));
+  const tag = (list, src) => list.map(f => Object.assign({}, f, src, f.domains ? { choices: domainChoices(f.domains) } : {}));
   function classFeatures(cls) { return tag(CLASSES[cls] || [], { cls, source: cls }); }
   function subclassFeatures(sub) { const s = SUBCLASSES[sub]; return s ? tag(s.features, { cls: s.cls, sub, source: sub }) : []; }
   function speciesTraits(sp) { return tag(SPECIES[sp] || [], { species: sp, source: sp }); }
