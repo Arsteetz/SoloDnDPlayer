@@ -78,7 +78,9 @@
         (st.prev && hidden() ? `<p class="small muted">Your earlier choices carry over. <button class="small" data-c="all">Change earlier choices</button></p>` : '') +
         (st.prev && +st.prev.level < 20 ? `<h3>Which class takes this level?</h3>` + was.map(p => to(p.cls)).join('') +
           `<details data-d="mc" ${st.open.mc ? 'open' : ''}><summary>Add another class (multiclass)</summary><p class="small muted">You need 13 or more in the main ability of each class you have and of the new one. A new class gives fewer proficiencies than a first class.</p>${others.map(to).join('')}</details>` : '') +
-        (ps.map(p => (p.level >= 3 && (CLASSES[p.cls].subclasses || []).length ? `<h3>${ps.length > 1 ? esc(p.cls) + ' subclass' : 'Subclass'}</h3>` + CLASSES[p.cls].subclasses.map(n => card('sub', n, p.sub === n, n, SUBCLASS_BLURBS[n] || (F.SUBCLASSES[n] || {}).desc)).join('') : '')).join('')
+        // a subclass is picked once, when its class reaches level 3: at a later level-up it is shown, not asked
+        (ps.map(p => (was.some(w => w.cls === p.cls && w.level >= 3 && w.sub) ? `<p class="small">${ps.length > 1 ? esc(p.cls) + ' subclass' : 'Subclass'}: <b>${esc(p.sub)}</b></p>`
+          : p.level >= 3 && (CLASSES[p.cls].subclasses || []).length ? `<h3>${ps.length > 1 ? esc(p.cls) + ' subclass' : 'Subclass'}</h3>` + CLASSES[p.cls].subclasses.map(n => card('sub', n, p.sub === n, n, SUBCLASS_BLURBS[n] || (F.SUBCLASSES[n] || {}).desc)).join('') : '')).join('')
           || (C ? `<p class="muted small">You choose a subclass at level 3.</p>` : ''));
     },
 
