@@ -363,3 +363,13 @@ console.log('interaction fix tests passed');
   assert.deepEqual(twins().map(x => x.slice(0, 38)), ['Ogre Two: monster: the monster "ogre" ']); assert.equal(twins().length, 1, 'registered again');
   C.unregister('test-twin');
 }
+
+// The species picker's card: facts, and the traits split one by one (SRD text and pack traits).
+{
+  const d = B.speciesInfo('Dragonborn');
+  assert.deepEqual(d.facts, ['Medium', 'Speed 30ft', 'Darkvision 60ft']);
+  assert.deepEqual(d.traits.map(t => t.name), ['Draconic Ancestry', 'Breath Weapon', '', 'Draconic Flight']);
+  assert.deepEqual(B.speciesInfo('Elf').traits.map(t => t.name), ['Elven Lineage', 'Fey Ancestry', 'Keen Senses', 'Trance']);
+  assert.ok(Object.keys(SPECIES).every(n => B.speciesInfo(n).traits.every(t => t.text)), 'every trait keeps its text');
+  console.log('species card tests passed');
+}

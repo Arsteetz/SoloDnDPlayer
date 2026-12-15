@@ -390,7 +390,7 @@
         const CL = G('CLASSES');
         if (CL) CL[name] = { hitDie: d.hitDie, saves: d.saves.slice(), caster: d.caster || null, skillChoices: d.skillChoices || { count: 2, options: [] },
           startWeapon: d.startWeapon || null, subclasses: (CL[name] && CL[name].subclasses) || [], features: d.features.map(f => Object.assign({}, f)), pack: pack.name };
-        if (CL) ['sidekick', 'asi', 'cantrips', 'known', 'spellLists', 'spellSchools', 'desc'].forEach(k => { if (d[k] !== undefined) CL[name][k] = d[k]; });
+        if (CL) ['sidekick', 'asi', 'cantrips', 'known', 'spellLists', 'spellSchools', 'desc', 'icon'].forEach(k => { if (d[k] !== undefined) CL[name][k] = d[k]; });
         if (CL && d.kits) CL[name].kits = d.kits.map(k => ({ items: k.items.map(x => x.slice()), gp: k.gp }));   // the character creator's starting equipment (js/builder.js)
       }
     },
@@ -415,6 +415,7 @@
         const SP = G('SPECIES');
         if (SP) SP[name] = { speed: `${d.speed || 30}ft`, size: d.size || 'Medium', senses: d.senses || '', traits: traits.map(t => `${t.name}: ${t.text}`).join(' '),
           trackers: traits.filter(t => t.uses !== undefined).map(t => ({ name: t.name, level: t.level, uses: t.uses, recharge: t.recharge || 'long', roll: t.roll, text: t.text })), pack: pack.name };
+        if (SP && d.icon) SP[name].icon = String(d.icon);
         // species-level skill pick (the SRD shape: Elf Keen Senses); skipped when a trait of that name already asks for it
         const sc = d.skillChoice, label = sc && (sc.label || 'Skills');
         if (SP && sc && !traits.some(t => t.skillChoice && t.name === label))
