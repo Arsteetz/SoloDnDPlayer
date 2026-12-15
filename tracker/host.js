@@ -47,6 +47,7 @@
       isOn: n => (c.fxOn || []).includes(n),
       setOn: (n, v) => { c.fxOn = (c.fxOn || []).filter(x => x !== n); if (v) c.fxOn.push(n); },
       roll: (e, o) => (env.roll || T.roll)(String(e), o), d20: () => d20(0, 'normal').nat,
+      askHeroic: env.askHeroic && (x => env.askHeroic(Object.assign({ name: c.name || 'Hero' }, x))),   // Heroic Inspiration is the player's choice: the app asks; with no one to ask (a test), the engine decides
       log: say, hp: () => +c.hp, maxHp: () => maxHp(c, p),
       heal: n => { heal(c, p, n); }, tempHp: n => { if (n > (+c.tempHp || 0)) c.tempHp = n; },
       allies: () => (env.roster || []).filter(x => x !== c && +x.hp > 0).length,

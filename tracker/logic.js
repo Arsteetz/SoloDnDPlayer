@@ -53,6 +53,16 @@
     return { total: Math.max(0, total), text: parts.join(' ').replace(/^\+/, '') };
   }
 
+  // Heroic Inspiration rerolls one die: the lowest die of a roll's text ("2d6[1,5] +3"), rolled again. Returns { text, total, was, now, d }
+  // with the die replaced, or null when the text has no dice.
+  function rerollWorst(r, rng = Math.random) {
+    let best = null; const re = /([+-]?)(\d+)d(\d+)\[([\d,]+)\]/g; let m;
+    while ((m = re.exec(r.text))) m[4].split(',').forEach((v, i) => { if (m[1] !== '-' && (!best || +v / +m[3] < best.v / best.d)) best = { v: +v, d: +m[3], at: m.index, i, m: m[0] }; });
+    if (!best) return null;
+    const now = d(best.d, rng), vals = /\[([\d,]+)\]/.exec(best.m)[1].split(','); vals[best.i] = now;
+    return { total: Math.max(0, r.total + now - best.v), text: r.text.slice(0, best.at) + best.m.replace(/\[[\d,]+\]/, `[${vals.join(',')}]`) + r.text.slice(best.at + best.m.length), was: best.v, now, d: best.d };
+  }
+  const worstDie = r => { const x = rerollWorst(r, () => 0); return x && { v: x.was, d: x.d }; };
   // The dice roller: every die kept, so one can be rolled again. { dice: [{ d, s, v }], k, total, text }; total may go below 0.
   function diceRoll(expr, rng = Math.random) {
     const dice = [], ts = parseDice(expr); let k = 0;
@@ -591,7 +601,7 @@
     return ch && ch.stats ? { kind: 'hero', char: ch, riders: d.riders || null } : null;
   }
 
-  root.Tracker = { lootDice, lootItem, tableFromText, tableSearch, LIFESTYLES, SCROLLS, scrollName, craft, PRICES, priceOf, coins, buy, sellFor, journalFilter, eatDay, LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
+  root.Tracker = { rerollWorst, worstDie, lootDice, lootItem, tableFromText, tableSearch, LIFESTYLES, SCROLLS, scrollName, craft, PRICES, priceOf, coins, buy, sellFor, journalFilter, eatDay, LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,

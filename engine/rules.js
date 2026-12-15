@@ -122,7 +122,8 @@
         ['paralyzed', 'petrified', 'restrained', 'stunned', 'unconscious'].forEach(k => { if (hasCond(t, k)) adv.push(`target ${k}`); });
         if (hasCond(t, 'prone') && !hasCond(t, 'unconscious')) { if (opts.within5) adv.push('target prone (within 5 ft)'); else dis.push('target prone (not within 5 ft)'); }   // any attack from within 5 ft, ranged too: against a foe next to you it cancels with the ranged attack's own Disadvantage
 
-        effectMods(t).forEach(m => { if (m.attackersDis && !dodgeLost(m, t)) dis.push(`target ${m.name || 'dodging'}`); if (m.attackersAdv) adv.push(`target ${m.name || 'effect'}`); });
+        const unseen = opts.unseenAttacker || !!sightBlocker(t, actor);   // Dodge only works against attackers its user can see
+        effectMods(t).forEach(m => { if (m.attackersDis && !dodgeLost(m, t) && !(unseen && /^dodg/i.test(m.name || ''))) dis.push(`target ${m.name || 'dodging'}`); if (m.attackersAdv) adv.push(`target ${m.name || 'effect'}`); });
         if ((hasCond(t, 'paralyzed') || hasCond(t, 'unconscious')) && opts.within5) autoCrit = 'hit from within 5 ft of a paralyzed/unconscious target';   // any attack that hits, ranged too (SRD 5.2.1 Paralyzed, Unconscious)
       }
     }
