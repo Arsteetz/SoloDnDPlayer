@@ -215,8 +215,13 @@ console.log('hit dice ok');
 {
   const tracker = { roster: [{ char: { name: 'A', stats: {} }, riders: [] }], enemies: [], journal: { day: 1, days: {}, entries: [] } }, solo = { journal: [] };
   const f = JSON.parse(JSON.stringify(T.campaignFile(tracker, solo)));
-  assert.deepEqual(T.readSave(f), { kind: 'campaign', tracker, solo });
-  assert.equal(T.readSave({ campaign: 1, tracker: { roster: [] } }), null);
+  assert.deepEqual(T.readSave(f), { kind: 'campaign', tracker, solo, packs: [] });
+  assert.deepEqual(T.readSave(T.campaignFile(tracker, solo, ['Book A'])).packs, ['Book A']);
+  // a campaign file is checked whole before it replaces anything
+  const bad = o => T.readSave(Object.assign({ campaign: 1, tracker }, o));
+  assert.equal(T.readSave({ campaign: 1, tracker: { roster: [] } }).kind, 'bad');
+  assert.ok(/newer/.test(bad({ campaign: 2 }).why)); assert.ok(/heroes is damaged/.test(bad({ tracker: { roster: [{ char: { name: 'x' } }] } }).why));
+  assert.ok(/journal/.test(bad({ tracker: Object.assign({}, tracker, { journal: { entries: 'x' } }) }).why)); assert.ok(/Solo/.test(bad({ solo: 'x' }).why)); assert.ok(/enemies/.test(bad({ tracker: Object.assign({}, tracker, { enemies: {} }) }).why));
   assert.equal(T.readSave({ char: { stats: {} }, riders: [] }).kind, 'hero');
   assert.equal(T.readSave({ name: 'Old', stats: {} }).char.name, 'Old');
   assert.equal(T.readSave({ foo: 1 }), null);

@@ -1081,10 +1081,14 @@
     rd.onload = () => {
       let d; try { d = T.readSave(JSON.parse(rd.result)); } catch (e) { d = null; }
       if (!d) return toast('That file is not a character or campaign save.');
+      if (d.kind === 'bad') return toast(`That campaign file can't be loaded: ${esc(d.why)}. Nothing on this phone was changed.`);
       if (d.kind === 'campaign') {
-        if (!confirm('Load this campaign? It replaces every hero, enemy, the journal and the Solo state on this phone. Back up first if you want to keep them.')) return;
+        const have = E.content.packs().map(p => p.name), missing = d.packs.filter(n => !have.includes(n));
+        if (!confirm(`Load this campaign? It replaces every hero, enemy, the journal and the Solo state on this phone. Back up first if you want to keep them.${missing.length ? `\n\nIt was saved with content packs that are not loaded here: ${missing.join(', ')}. Its heroes keep their sheets, but what those packs add will not work until you load them.` : ''}`)) return;
+        // both records or neither: if the second does not fit, the first goes back as it was
+        const was = [KEY, SOLO_KEY].map(k => localStorage.getItem(k)), back = () => [KEY, SOLO_KEY].forEach((k, i) => { try { if (was[i] == null) localStorage.removeItem(k); else localStorage.setItem(k, was[i]); } catch (e) { /* the old value fitted before */ } });
         try { localStorage.setItem(KEY, JSON.stringify(d.tracker)); if (d.solo) localStorage.setItem(SOLO_KEY, JSON.stringify(d.solo)); else localStorage.removeItem(SOLO_KEY); }
-        catch (e) { return toast('Could not load: storage is full.'); }
+        catch (e) { back(); return toast('Could not load: storage is full. Nothing on this phone was changed.'); }
         return location.reload();   // every module (the Solo engine too) starts again from the loaded state
       }
       addHero(d.char, []);
@@ -1116,7 +1120,7 @@
   }
   function exportCampaign() {
     let solo = null; try { solo = JSON.parse(localStorage.getItem(SOLO_KEY)); } catch (e) { /* none yet */ }
-    download(T.campaignFile(S, solo), `Campaign ${new Date().toISOString().slice(0, 10)}.json`);
+    download(T.campaignFile(S, solo, E.content.packs().map(p => p.name)), `Campaign ${new Date().toISOString().slice(0, 10)}.json`);
   }
 
   // Hit Point Dice: the pool from the class levels, c.hdUsed = { 8: 2 } spent of each size

@@ -572,9 +572,21 @@
   }
 
   // A save file: a whole campaign ({ campaign: 1, tracker, solo }), one hero ({ char, riders }), or an old dashboard sheet.
-  const campaignFile = (tracker, solo) => ({ campaign: 1, saved: new Date().toISOString(), tracker, solo: solo || null });
+  // packs: the names of the content packs loaded when it was saved, so a phone without them can say so.
+  const campaignFile = (tracker, solo, packs) => ({ campaign: 1, saved: new Date().toISOString(), packs: packs || [], tracker, solo: solo || null });
+  // Why a campaign file can't be loaded, or '' when it can. Checked before anything on the phone is replaced.
+  function campaignProblem(d) {
+    const t = d.tracker, obj = x => !!x && typeof x === 'object' && !Array.isArray(x);
+    if (+d.campaign > 1) return 'it was saved by a newer version of the app';
+    if (!obj(t) || !Array.isArray(t.roster) || !t.roster.length) return 'it has no heroes';
+    if (!t.roster.every(h => obj(h) && obj(h.char) && obj(h.char.stats))) return 'one of its heroes is damaged';
+    if (t.enemies != null && !Array.isArray(t.enemies)) return 'its enemies are damaged';
+    if (t.journal != null && !(obj(t.journal) && Array.isArray(t.journal.entries))) return 'its journal is damaged';
+    if (d.solo != null && !obj(d.solo)) return 'its Solo state is damaged';
+    return '';
+  }
   function readSave(d) {
-    if (d && d.campaign) { if (!d.tracker || !Array.isArray(d.tracker.roster) || !d.tracker.roster.length) return null; return { kind: 'campaign', tracker: d.tracker, solo: d.solo || null }; }
+    if (d && d.campaign) { const why = campaignProblem(d); return why ? { kind: 'bad', why } : { kind: 'campaign', tracker: d.tracker, solo: d.solo || null, packs: Array.isArray(d.packs) ? d.packs : [] }; }
     const ch = d && (d.char || d);
     return ch && ch.stats ? { kind: 'hero', char: ch, riders: d.riders || null } : null;
   }
