@@ -104,12 +104,12 @@
     return { total: rs.reduce((s, r) => s + r.n, 0), text: rs.map(r => `${T.sign(r.n)} ${r.src}`).join(', ') }; };
   // Every save the app rolls for a hero goes through here, whatever asked for it (a trap, an enemy, Concentration, a condition):
   // the bonus (with party auras: env.saveOf), Exhaustion, conditions (automatic failure, Disadvantage), features' Advantage, then
-  // Bless and Bane, and only then the features that answer a failed roll. o: { vs: [conditions it would cause], against }.
+  // Bless and Bane, and only then the features that answer a failed roll. o: { vs: [conditions it would cause], against, plus }.
   // Returns { total, ok, auto (why it fails with no roll), bonus, mode, text, note }; o.dry: no roll, just bonus and mode.
   function save(c, p, env, ab, dc, o = {}) {
     const why = [...new Set(['save_' + ab].concat([].concat(o.vs || []).map(k => 'save_vs_' + k)).flatMap(k => p.advFor(k)))];
     const cm = E.rules.d20Modifiers('save', { name: c.name, conditions: c.conditions || {}, effects: c.effects || [], exhaustion: +c.exhaustion || 0 }, { ability: ab, against: o.against, reasons: why });
-    const bonus = (env.saveOf ? env.saveOf(c, ab) : p.saveBonus(ab)) - cm.penalty, mode = cm.mode;
+    const bonus = (env.saveOf ? env.saveOf(c, ab) : p.saveBonus(ab)) - cm.penalty + (+o.plus || 0), mode = cm.mode;   // o.plus: cover on a DEX save
     if (cm.autoFail) return { total: -Infinity, ok: false, auto: cm.autoFail, bonus, mode, text: cm.autoFail, note: '' };
     if (o.dry) return { bonus, mode };
     const r0 = T.rollD20(bonus, mode), fx = fxDice(p.d20Dice('save')); r0.total += fx.total;

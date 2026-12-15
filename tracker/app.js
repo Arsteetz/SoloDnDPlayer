@@ -174,9 +174,10 @@
     if (c.build && !c.choices) Object.assign(c, window.Build.derive(c.build, c));   // heroes built before the engine applied effects
     return F.derive(c);
   }
-  // Party auras (Aura of Protection, Aura of Courage): another party member who is up counts as close enough (the app has no map).
-  function auraOf(c) {
-    const out = { save: 0, from: '', condImmune: [] };
+  // Party auras (Aura of Protection, Aura of Courage): another party member who is up counts as close enough (the app has no map),
+  // c.auraOut: you said this hero is too far from the others for their auras (10 ft; 30 ft from Paladin level 18). any: ignore that, to offer the switch.
+  function auraOf(c, any) {
+    const out = { save: 0, from: '', condImmune: [] }; if (c.auraOut && !any) return out;
     S.roster.forEach(({ char: x }) => { if (x === c || !(+x.hp > 0)) return; const q = P(x);
       q.list.forEach(e => { const a = e.def.aura; if (!a) return;
         if (a.save) { const v = Math.max(1, F.scale(a.save, e.ctx || q.ctx) || 0); if (v > out.save) { out.save = v; out.from = `${x.name || 'Ally'}'s ${e.name}`; } }
@@ -639,7 +640,7 @@
     const c = C(), p = P(c), pb = p.pb;
     const slots = Object.entries(c.spellSlots || {}).filter(([, s]) => +s.max > 0);
     const caster = (c.spells || []).length || ((c.build || c.sidekick) && c.spellAbility);
-    const au = auraOf(c), hd = heroDef(c), defenses = [['Resist', [...new Set(hd.resist)]], ['Vulnerable', hd.vuln], ['Immune', [...new Set(hd.immune.concat(heroCondImmune(c)))]]].filter(x => x[1].length).map(([l, v]) => `<b>${l}</b> ${esc(v.join(', '))}`).join(' · ')
+    const au = auraOf(c), auAny = auraOf(c, true), hd = heroDef(c), defenses = [['Resist', [...new Set(hd.resist)]], ['Vulnerable', hd.vuln], ['Immune', [...new Set(hd.immune.concat(heroCondImmune(c)))]]].filter(x => x[1].length).map(([l, v]) => `<b>${l}</b> ${esc(v.join(', '))}`).join(' · ')
       + (au.save ? `${defenses0(hd) ? ' · ' : ''}<b>Saves +${au.save}</b> ${esc(au.from)}` : '');
     const rows = actionRows(c, p), ab = spellAbil(c, p);
     const attackRow = w => { const wp = wpOf(c, p, w); return `<button class="attack" data-act="attack" data-id="${w.id}"><b>${esc(w.name)}</b><span>${T.sign(toHit(c, w, wp, p))} to hit · ${esc(T.damageParts(c, w, [], wp).map(x => x.dice).join(' + '))} ${esc((wp || w).dmgType || '')}</span></button>`; };
@@ -659,7 +660,8 @@
         ${c.concentrating ? `<p class="small"><span class="pill">Concentrating: ${esc(c.concentrating)}</span>${(sp => sp && (spellDef(sp) || {}).damage && spellDef(sp).damage.length ? ' <button class="small" data-act="castAgain">Use again</button>' : '')((c.spells || []).find(x => x.name === c.concentrating))} <button class="small ghost" data-act="concEnd" aria-label="Stop concentrating on ${esc(c.concentrating)}">✕</button></p>` : ''}
         ${(c.spellFx || []).length ? `<p class="small">${c.spellFx.map(f => `<span class="pill" title="${f.until ? `until round ${f.until}` : ''}">✨ ${esc(f.name)}</span>`).join(' ')}</p>` : ''}
         ${(t => t ? `<p class="small"><b>Senses</b> ${esc(t)}</p>` : '')(senseList([c.senses].concat(p.senses || [])).join(', '))}
-        ${p.acWhy.length ? `<p class="small muted">AC includes ${esc(p.acWhy.join(', '))}</p>` : ''}${defenses ? `<p class="small">${defenses}</p>` : ''}</section>
+        ${p.acWhy.length ? `<p class="small muted">AC includes ${esc(p.acWhy.join(', '))}</p>` : ''}${defenses ? `<p class="small">${defenses}</p>` : ''}
+        ${auAny.save || auAny.condImmune.length ? `<p class="small"><button class="chip ${c.auraOut ? '' : 'on'}" data-act="auraOut" aria-pressed="${!c.auraOut}" title="Auras reach 10 ft (30 ft from Paladin level 18). Tap when this hero is out of reach, and again when back.">${c.auraOut ? 'Out of reach of the party\'s auras' : `In reach of the party's auras${auAny.from ? ` (${esc(auAny.from)})` : ''}`}</button></p>` : ''}</section>
       ${!c.name && !c.className ? '<section class="card"><p>No hero yet. Make one on the Character page.</p><button class="primary" data-tab="sheet">Go to Character</button></section>' : ''}
       ${hpCard(c)}
       <section class="card"><div class="row"><h2>Attacks</h2><span class="row gap" style="margin:0">${(c.sidekick && c.sidekick.multi > p.attacks) ? `<span class="pill" title="Multiattack and Extra Attack don't stack">Multiattack: ${c.sidekick.multi}</span>` : p.attacks > 1 ? `<span class="pill">${p.attacks} per Attack action</span>` : ''}${caster ? '' : '<button class="ghost small" data-act="addSpell">Add spell</button>'}<button class="ghost small" data-act="edit">Edit</button></span></div>
@@ -757,11 +759,18 @@
   }
   // Conditions on both sides (Prone, Poisoned, Restrained, Blinded, Invisible, Paralyzed...): the rules engine's attack modifiers.
   const looks = (x, senses) => ({ name: x.name, conditions: x.conditions || {}, effects: x.effects || [], senses: [].concat(x.senses || [], senses || []).join(', ') });
-  const condMods = (att, tgt, ranged, o = {}) => E.rules.d20Modifiers('attack', att, Object.assign({ target: tgt, ranged, within5: !ranged }, o));
+  // within5 matters only against a Prone, Paralyzed or Unconscious target: melee is taken as within 5 ft and ranged as not, until you say otherwise (a reach weapon, a bow at arm's length).
+  const condMods = (att, tgt, ranged, o = {}) => E.rules.d20Modifiers('attack', att, Object.assign({ target: tgt, ranged }, o, { within5: o.within5 == null ? !ranged : o.within5 }));
+  const near5Matters = x => !!x && ['prone', 'paralyzed', 'unconscious'].some(k => (x.conditions || {})[k]);
+  const SIGHT = { blind: { dis: "can't see the target" }, unseen: { adv: "the target can't see the attacker" }, both: { dis: "can't see the target", adv: "the target can't see the attacker" } };
+  const sightSel = (id, v) => `<label>Sight <select id="${id}">${[['', 'They see each other'], ['blind', 'Attacker can\'t see the target'], ['unseen', 'Target can\'t see the attacker'], ['both', 'Neither sees the other']].map(([k, l]) => `<option value="${k}" ${(v || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+  const near5Box = (id, v, ranged) => `<label class="small"><input type="checkbox" id="${id}" ${(v == null ? !ranged : v) ? 'checked' : ''}> Attacking from within 5 ft</label>`;
+  const coverSel = (id, v, what) => `<label>${what} <select id="${id}">${[['', 'None'], ['half', 'Half (+2)'], ['three-quarters', 'Three-quarters (+5)'], ['total', 'Total']].map(([k, l]) => `<option value="${k}" ${(v || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+  const COVER = { half: 2, 'three-quarters': 5 };
   const rangedNow = () => (A.sp ? !!(A.def && A.def.attack && A.def.attack !== 'melee') : T.weaponKind(A.w) === 'ranged');
   // The hero's attack on the target now: its features' Advantage (A.why) with the conditions; a hit within 5 ft of a Paralyzed foe is a crit.
   function heroCond() {
-    const c = C(), t = targetNow(), m = A.cond = condMods(heroLooks(c), t ? looks(t, (monOf(t) || {}).senses) : null, rangedNow(), { cover: A.cover, longRange: A.longRange, hostileNearby: A.near, dis: A.sight === 'blind' && "can't see the target", adv: A.sight === 'unseen' && "the target can't see you" }), adv = A.why.length || m.adv.length;
+    const c = C(), t = targetNow(), m = A.cond = condMods(heroLooks(c), t ? looks(t, (monOf(t) || {}).senses) : null, rangedNow(), Object.assign({ cover: A.cover, longRange: A.longRange, hostileNearby: A.near, within5: A.w5 }, SIGHT[A.sight])), adv = A.why.length || m.adv.length;
     A.adv = adv && !m.dis.length ? 'adv' : m.dis.length && !adv ? 'dis' : 'normal';
   }
   // A granted spell's free casts left (row.free {res, used, cost, share}): the feature's or feat's uses it spends (cost each), else once per
@@ -841,18 +850,18 @@
     if (n.kind === 'util') { h += A.paid ? `<p class="result">${A.castDone || '<b class="hit">Cast.</b>'}</p>` : '<button class="primary wide" data-act="castNow">Cast</button>'; }
     else if (n.kind === 'heal' || n.kind === 'auto') { if (!A.dmgDone) h += damageStep(c, n, target); }
     else if (!A.outcome && n.kind === 'save' && multi && A.multi.length > 1) {
-      h += `<p class="instr">Each target makes a <b>${ABN[d.save]} save against DC ${n.dc}</b>${d.saveHalf ? ' (half damage on a success)' : ''}.</p>${auto() ? '<button class="primary wide" data-act="saveAll">Roll their saves</button>' : ''}`
+      h += `<p class="instr">Each target makes a <b>${ABN[d.save]} save against DC ${n.dc}</b>${d.saveHalf ? ' (half damage on a success)' : ''}.</p>${d.save === 'dex' ? coverSel('atkCover', A.cover, 'Their cover (adds to DEX saves)') : ''}${auto() ? '<button class="primary wide" data-act="saveAll">Roll their saves</button>' : ''}`
         + A.multi.map(id => { const e = S.enemies.find(x => x.id == id) || {}; return `<div class="row gap"><span>${esc(e.name)}</span><button class="small ${A.msaves[id] === 'fail' ? 'primary' : 'ghost'}" data-act="msv" data-id="${id}" data-v="fail">Failed</button><button class="small ${A.msaves[id] === 'saved' ? 'primary' : 'ghost'}" data-act="msv" data-id="${id}" data-v="saved">Saved</button></div>`; }).join('')
         + `<button class="primary wide" data-act="atkSet" data-v="multi" ${A.multi.every(id => A.msaves[id]) ? '' : 'disabled'}>Done</button>`;
     }
     else if (!A.outcome && n.kind === 'save') {
-      h += `<p class="instr">The target makes a <b>${ABN[d.save]} save against DC ${n.dc}</b>${d.saveHalf ? ' (half damage if it saves)' : ''}.</p>
+      h += `<p class="instr">The target makes a <b>${ABN[d.save]} save against DC ${n.dc}</b>${d.saveHalf ? ' (half damage if it saves)' : ''}.</p>${d.save === 'dex' ? coverSel('atkCover', A.cover, 'Its cover (adds to its DEX save)') : ''}
         ${auto() && n.m ? '<button class="primary wide" data-act="saveRoll">Roll its save</button>' : ''}
         <div class="row gap"><button class="primary" data-act="atkSet" data-v="fail">It failed</button><button class="danger" data-act="atkSet" data-v="saved">It saved</button></div>`;
     } else if (!A.outcome) {
       h += advSeg(A.adv) + `<div class="row gap"><label>Cover <select id="atkCover">${[['', 'None'], ['half', 'Half (+2 AC)'], ['three-quarters', 'Three-quarters (+5 AC)'], ['total', 'Total']].map(([v, l]) => `<option value="${v}" ${(A.cover || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`
         + `${rangedNow() ? `<label class="small"><input type="checkbox" id="atkLong" ${A.longRange ? 'checked' : ''}> Long range</label><label class="small"><input type="checkbox" id="atkNear" ${A.near ? 'checked' : ''}> Enemy within 5 ft</label>` : ''}</div>`
-        + `<label>Sight <select id="atkSight">${[['', 'You see each other'], ['blind', 'You can\'t see the target'], ['unseen', 'The target can\'t see you']].map(([v, l]) => `<option value="${v}" ${(A.sight || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>${extraIn(A.extra)}`;
+        + sightSel('atkSight', A.sight) + (near5Matters(target) ? near5Box('atkW5', A.w5, rangedNow()) : '') + extraIn(A.extra);
       const cm = A.cond || {}, ab = n.bonus - (cm.penalty || 0), py = target && T.foeParry(monOf(target)), cw = [A.why.length && `Advantage from ${A.why.join(', ')}`, (cm.adv || []).length && `Advantage: ${cm.adv.join(', ')}`, (cm.dis || []).length && `Disadvantage: ${cm.dis.join(', ')}`, cm.coverAC && `${cm.cover[0].toUpperCase() + cm.cover.slice(1)} cover: +${cm.coverAC} to its AC`, cm.penalty - (cm.coverAC || 0) && `-${cm.penalty - (cm.coverAC || 0)} from Exhaustion`, cm.autoFail,
         cm.autoCrit && 'A hit is a Critical Hit (within 5 ft)', !auto() && py && !(py.melee && rangedNow()) && `${target.name} can use ${py.name} as a Reaction: +${py.n} AC against a hit`].filter(Boolean);
       if (cw.length) h += `<p class="small muted">${esc(cw.join('. '))}</p>`;
@@ -1498,12 +1507,12 @@
   }
   // Advantage on its attack: the target's effects (Blur), features (Reckless Attack, Multiattack Defense) and conditions on both sides.
   function foeMode() {
-    const e = foeNow(), c = chOf(FA.to[0]), p = P(c), m = condMods(looks(e, (monOf(e) || {}).senses), looks(c, p.senses), FA.a.kind === 'ranged');
+    const e = foeNow(), c = chOf(FA.to[0]), p = P(c), m = condMods(looks(e, (monOf(e) || {}).senses), looks(c, p.senses), FA.a.kind === 'ranged', Object.assign({ within5: FA.w5, cover: FA.cover }, SIGHT[FA.sight]));
     const d = F.rules.defenseMods(HS.host(c, p, env()), { attackerId: e.id, incapacitated: !!(c.conditions || {}).incapacitated });
     const adv = m.adv.concat(d.adv, p.attackers.filter(x => x.mode !== 'dis').map(x => x.src)), dis = m.dis.concat(d.dis, p.attackers.filter(x => x.mode === 'dis').map(x => x.src));
     if (d.noAdv && adv.length) { adv.length = 0; dis.push(`${d.noAdv} (no Advantage against it)`); }
-    FA.adv = adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal'; FA.autoCrit = m.autoCrit;
-    FA.advWhy = [adv.length && `Advantage: ${adv.join(', ')}`, dis.length && `Disadvantage: ${dis.join(', ')}`, m.autoCrit && 'a hit is a Critical Hit (within 5 ft)'].filter(Boolean);
+    FA.adv = adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal'; FA.autoCrit = m.autoCrit; FA.autoFail = m.autoFail;
+    FA.advWhy = [adv.length && `Advantage: ${adv.join(', ')}`, dis.length && `Disadvantage: ${dis.join(', ')}`, m.autoCrit && 'a hit is a Critical Hit (within 5 ft)', m.autoFail].filter(Boolean);
   }
   function foeCommit() {
     if (FA.paid) return; FA.paid = true; const e = foeNow();
@@ -1532,12 +1541,12 @@
       (a.damage || []).forEach((d, i) => { if (d.if) h += `<label class="small"><input type="checkbox" data-act="${d.alt ? 'foeAlt' : 'foeExtra'}" data-i="${i}" ${(d.alt ? FA.alt : FA.extra.includes(i)) ? 'checked' : ''}> ${d.alt ? 'Instead' : 'Plus'} ${esc(d.dice)} ${esc(d.type)} if ${esc(d.if)}</label>`; });
       T.foeExtras(m, a).forEach(x => { h += `<label class="small"><input type="checkbox" data-act="foeTrx" data-i="${x.i}" ${FA.trx.includes(x.i) ? 'checked' : ''}> Plus ${esc(x.dice)} ${esc(x.type)} (${esc(x.name)}${x.once ? ', once a turn' : ''})</label>`; });
       if (atk) {
-        const t = chOf(FA.to[0]), ac = P(t).ac, hint = [hasTrait(m, 'Pack Tactics') && 'Pack Tactics: Advantage if an ally of it is within 5 ft of the target', hasTrait(m, 'Sunlight Sensitivity') && 'Sunlight Sensitivity: Disadvantage in sunlight'].filter(Boolean);
-        h += `<div class="seg" role="group" aria-label="Advantage">${['dis', 'normal', 'adv'].map(v => `<button data-act="foeAdv" data-v="${v}" aria-pressed="${FA.adv === v}">${{ dis: 'Disadvantage', normal: 'Normal', adv: 'Advantage' }[v]}</button>`).join('')}</div>${hint.length || (FA.advWhy || []).length ? `<p class="small muted">${esc(hint.concat(FA.advWhy || []).join('. '))}</p>` : ''}`;
-        h += auto() ? `<button class="primary wide" data-act="foeAtk">Roll attack (d20 ${T.sign(a.toHit)}) vs AC ${ac}</button>`
+        const t = chOf(FA.to[0]), ac = P(t).ac + (COVER[FA.cover] || 0), hint = [hasTrait(m, 'Pack Tactics') && 'Pack Tactics: Advantage if an ally of it is within 5 ft of the target', hasTrait(m, 'Sunlight Sensitivity') && 'Sunlight Sensitivity: Disadvantage in sunlight'].filter(Boolean);
+        h += `<div class="seg" role="group" aria-label="Advantage">${['dis', 'normal', 'adv'].map(v => `<button data-act="foeAdv" data-v="${v}" aria-pressed="${FA.adv === v}">${{ dis: 'Disadvantage', normal: 'Normal', adv: 'Advantage' }[v]}</button>`).join('')}</div><div class="row gap">${coverSel('foeCover', FA.cover, 'Target\'s cover')}${sightSel('foeSight', FA.sight)}</div>${near5Matters(t) ? near5Box('foeW5', FA.w5, a.kind === 'ranged') : ''}${hint.length || (FA.advWhy || []).length ? `<p class="small muted">${esc(hint.concat(FA.advWhy || []).join('. '))}</p>` : ''}`;
+        h += auto() ? `<button class="primary wide" data-act="foeAtk" ${FA.autoFail ? 'disabled' : ''}>Roll attack (d20 ${T.sign(a.toHit)}) vs AC ${ac}</button>`
           : `<p class="instr">Roll <b>${FA.adv === 'normal' ? 'd20' : '2d20, keep ' + (FA.adv === 'adv' ? 'higher' : 'lower')} ${T.sign(a.toHit)}</b> vs AC ${ac}</p><div class="row gap"><button class="danger" data-act="foeSet" data-v="miss">Miss</button><button class="primary" data-act="foeSet" data-v="hit">Hit</button><button data-act="foeSet" data-v="crit">Crit (nat 20)</button></div>`;
       } else if (sv) {
-        h += `<p class="instr">Each target makes a <b>${ABN[a.save.abil]} save against DC ${a.save.dc}</b>${a.save.half ? ' (half damage on a success)' : ''}.</p>`;
+        h += `<p class="instr">Each target makes a <b>${ABN[a.save.abil]} save against DC ${a.save.dc}</b>${a.save.half ? ' (half damage on a success)' : ''}.</p>${a.save.abil === 'dex' ? coverSel('foeCover', FA.cover, 'Their cover (adds to DEX saves)') : ''}`;
         h += auto() ? '<button class="primary wide" data-act="foeSaves">Roll their saves</button>'
           : FA.to.map(i => `<div class="row gap"><span>${esc(chOf(i).name || 'Hero')} (${T.sign(saveOf(chOf(i), P(chOf(i)), a.save.abil))})</span><button class="small ${FA.saves[i] === 'fail' ? 'primary' : 'ghost'}" data-act="foeSv" data-t="${i}" data-v="fail">Failed</button><button class="small ${FA.saves[i] === 'saved' ? 'primary' : 'ghost'}" data-act="foeSv" data-t="${i}" data-v="saved">Saved</button></div>`).join('')
             + `<button class="primary wide" data-act="foeSet" data-v="saves" ${FA.to.every(i => FA.saves[i]) ? '' : 'disabled'}>Done</button>`;
@@ -1676,6 +1685,7 @@
         log(`${esc(c.name || 'Hero')} is <b>${esc(x.k)}</b>${x.src ? ` (${esc(x.src)})` : ''}${x.rounds ? `, ${x.rounds} rounds` : ''}${x.dc ? `, ${ABN[x.abil]} save DC ${x.dc} ends it` : ''}.`); break; }
       case 'condEnd': { const g = T.condDrop(c, x => x.id == id)[0]; if (g) log(`${esc(c.name || 'Hero')}: <b>${esc(g.k)}</b>${g.src ? ` (${esc(g.src)})` : ''} ends.`); break; }
       case 'exh': addExh(c, +b.dataset.d); break;
+      case 'auraOut': c.auraOut = !c.auraOut; break;
       case 'heroic': c.hook = c.hook || {}; c.hook.heroic = !c.hook.heroic; log(`${esc(c.name || 'Hero')} ${c.hook.heroic ? 'gains' : 'spends'} Heroic Inspiration.`); break;
       case 'poolHeal': {   // spend points (or dice) from a healing pool on yourself; for someone else, lower the number and use their Heal box
         const t = c.trackers.find(x => x.id == id), n = Math.max(0, parseInt($('pool-' + id).value, 10) || 0), d = (P(c).list.find(x => !x.item && x.name === b.dataset.n) || {}).def || {};
@@ -1788,7 +1798,7 @@
       case 'saveAll': {   // each target's save: its bonus, Magic Resistance, Bane, then Legendary Resistance
         pay(); const n = atkNow(), ab = A.def.save, lines = [];
         A.multi.forEach(i => { const t = S.enemies.find(e => e.id == i), m = monOf(t); if (!t) return;
-          const bonus = m ? ((m.saves || {})[ab] != null ? +m.saves[ab] : T.mod(m.abilities[ab])) : 0, mr = A.sp && !A.sp.feature && hasTrait(m, 'Magic Resistance');
+          const bonus = (m ? ((m.saves || {})[ab] != null ? +m.saves[ab] : T.mod(m.abilities[ab])) : 0) + (ab === 'dex' && COVER[A.cover] || 0), mr = A.sp && !A.sp.feature && hasTrait(m, 'Magic Resistance');
           const r = T.rollD20(bonus, mr ? 'adv' : 'normal'), x = fxDice(foeFx(t, 'saveBonusDice')), tot = r.total + x.total;
           let v = tot >= n.dc ? 'saved' : 'fail', lr = false; if (v === 'fail' && lrLeft(t) && auto() && ((A.def && A.def.condition) || n.parts.reduce((s2, q) => s2 + avgOf(q.dice), 0) >= +t.hp / 4)) { foeSpend(t, lrKey(t)); v = 'saved'; lr = true; }
           A.msaves[i] = v; lines.push(`${esc(t.name)} ${ABN[ab]} save <b>${tot}</b> <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(bonus)}${x.text ? ', ' + esc(x.text) : ''}${mr ? ', Magic Resistance' : ''})</span> ${v === 'saved' ? 'saved' : 'failed'}${lr ? ' (Legendary Resistance)' : ''}`); });
@@ -1798,7 +1808,7 @@
       case 'slotForce': A.force = true; log(`${esc(c.name || 'Hero')} spends a second spell slot this turn (your ruling).`); return renderAttack();
       case 'nextHit': A.hit++; A.outcome = null; A.dmgDone = false; A.rollText = ''; return renderAttack();
       case 'saveRoll': {
-        pay(); const n = atkNow(), ab = A.def.save, bonus = (n.m.saves || {})[ab] != null ? n.m.saves[ab] : T.mod(n.m.abilities[ab]);
+        pay(); const n = atkNow(), ab = A.def.save, bonus = +((n.m.saves || {})[ab] != null ? n.m.saves[ab] : T.mod(n.m.abilities[ab])) + (ab === 'dex' && COVER[A.cover] || 0);
         const mr = A.sp && !A.sp.feature && hasTrait(n.m, 'Magic Resistance'), r = T.rollD20(bonus, mr ? 'adv' : 'normal'), fx = fxDice(foeFx(targetNow(), 'saveBonusDice')); r.total += fx.total;
         A.outcome = r.total >= n.dc ? 'saved' : 'fail';
         A.rollText = `${ABN[ab]} save <b>${r.total}</b> <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(bonus)}${fx.text ? ', ' + esc(fx.text) : ''}${mr ? ', Magic Resistance: Advantage' : ''}) vs DC ${n.dc}</span>`;
@@ -1907,7 +1917,7 @@
       case 'foeSwapCast': { const e = foeNow(), sa = foeSpell(e, spellcastingOf(monOf(e)), b.dataset.s); if (!sa) return toast(`${esc(b.dataset.s)}: cast it by hand.`); FA.a = sa; FA.key = ''; FA.extra = []; FA.trx = []; FA.alt = false; return renderFoe(); }
       case 'foeAdv': FA.adv = b.dataset.v; return renderFoe();
       case 'foeAtk': {
-        foeCommit(); const a = FA.a, t = chOf(FA.to[0]), ac = P(t).ac, r = T.rollD20(a.toHit, FA.adv), fx = fxDice(foeFx(foeNow(), 'attackBonusDice')); r.total += fx.total;
+        foeCommit(); const a = FA.a, t = chOf(FA.to[0]), ac = P(t).ac + (COVER[FA.cover] || 0), r = T.rollD20(a.toHit, FA.adv), fx = fxDice(foeFx(foeNow(), 'attackBonusDice')); r.total += fx.total;
         FA.outcome = r.nat === 20 || (FA.autoCrit && r.nat !== 1 && r.total >= ac) ? 'crit' : r.nat === 1 || r.total < ac ? 'miss' : 'hit';
         FA.text = `Attack on ${esc(t.name || 'Hero')}: <b>${r.total}</b> <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(a.toHit)}${fx.text ? ', ' + esc(fx.text) : ''}) vs AC ${ac}</span> <b class="${FA.outcome}">${{ hit: 'Hit!', crit: 'Critical hit!', miss: 'Miss' }[FA.outcome]}</b>`;
         log(`<b>${esc(foeNow().name)}</b> ${esc(a.name)}: ${FA.text}`); return renderFoe();
@@ -1921,7 +1931,7 @@
       case 'foeSv': FA.saves[+b.dataset.t] = b.dataset.v; return renderFoe();
       case 'foeSaves': {   // each target's save: its bonus, aura, Advantage (Magic Resistance-like features, "save against" Advantage) and rerolls
         foeCommit(); const a = FA.a, ab = a.save.abil, dc = a.save.dc, lines = [];
-        FA.to.forEach(i => { const ch = chOf(i), r = HS.save(ch, P(ch), env(), ab, dc, { vs: a.conditions });
+        FA.to.forEach(i => { const ch = chOf(i), r = HS.save(ch, P(ch), env(), ab, dc, { vs: a.conditions, plus: ab === 'dex' ? COVER[FA.cover] : 0 });
           FA.saves[i] = r.ok ? 'saved' : 'fail';
           lines.push(`${esc(ch.name || 'Hero')} ${ABN[ab]} save ${r.auto ? '' : `<b>${r.total}</b> `}<span class="muted">(${esc(r.text)})</span> ${r.ok ? 'saved' : 'failed'}${noteHtml([r.note])}`); });
         FA.outcome = 'saves'; FA.text = `DC ${dc}<br>${lines.join('<br>')}`; log(`<b>${esc(foeNow().name)}</b> ${esc(a.name)}: ${FA.text}`); return renderFoe();
@@ -1980,6 +1990,8 @@
     else if (t.id === 'mindsSel') { S.minds = t.value; save(); }
     else if (t.dataset && t.dataset.act === 'foeScript') { const e = S.enemies.find(x => x.id == t.dataset.id); e.script = t.value; delete e.ask; if (t.value === 'fearless' && S.combat) MI().stay(e.id); render(); }
     else if (t.dataset && t.dataset.act === 'foeIntent') { MI().set(t.dataset.id, t.value); render(); }
+    else if (t.id === 'atkW5') { A.w5 = t.checked; heroCond(); renderAttack(); }
+    else if (t.id === 'foeW5' || t.id === 'foeSight' || t.id === 'foeCover') { FA[{ foeW5: 'w5', foeSight: 'sight', foeCover: 'cover' }[t.id]] = t.id === 'foeW5' ? t.checked : t.value; foeMode(); renderFoe(); }
     else if (t.id === 'atkNear' || t.id === 'atkSight') { A[t.id === 'atkNear' ? 'near' : 'sight'] = t.id === 'atkNear' ? t.checked : t.value; heroCond(); renderAttack(); }
     else if (t.id === 'atkCover' || t.id === 'atkLong') { A[t.id === 'atkCover' ? 'cover' : 'longRange'] = t.id === 'atkCover' ? t.value : t.checked; heroCond(); renderAttack(); }
     else if (t.id === 'rollExtra' && A) A.extra = t.value;   // stored, not re-rendered: a re-render here would eat the tap on Roll
