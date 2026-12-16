@@ -64,10 +64,10 @@
   }
   const worstDie = r => { const x = rerollWorst(r, () => 0); return x && { v: x.was, d: x.d }; };
   // Empowered Spell: roll again up to n of a roll's dice, the ones under their average first (each once). Returns { total, text, n } (n: dice rolled again).
-  function rerollLow(r, n, rng = Math.random) {
+  function rerollLow(r, n, rng = Math.random, upTo) {   // upTo: only dice showing that or less (1: reroll the 1s)
     const dice = []; let m; const re = /([+-]?)(\d+)d(\d+)\[([\d,]+)\]/g;
     while ((m = re.exec(r.text))) if (m[1] !== '-') m[4].split(',').forEach((v, i) => dice.push({ at: m.index, i, v: +v, d: +m[3] }));
-    const pick = dice.filter(x => x.v < (x.d + 1) / 2).sort((a, b) => a.v / a.d - b.v / b.d).slice(0, Math.max(0, n));
+    const pick = dice.filter(x => (upTo != null ? x.v <= upTo : x.v < (x.d + 1) / 2)).sort((a, b) => a.v / a.d - b.v / b.d).slice(0, Math.max(0, n));
     let text = r.text, total = r.total;
     pick.sort((a, b) => b.at - a.at || b.i - a.i).forEach(x => { const end = text.indexOf(']', x.at) + 1, now = d(x.d, rng), seg = text.slice(x.at, end), vals = /\[([\d,]+)\]/.exec(seg)[1].split(','); vals[x.i] = now; total += now - x.v;
       const ns = seg.replace(/\[[\d,]+\]/, `[${vals.join(',')}]`); text = text.slice(0, x.at) + ns + text.slice(end); });

@@ -427,7 +427,7 @@
       const def = { name: label, level: 0, text: (opt && opt.text) || d.text || '', attack: use.attack || undefined, area: !!use.area, save: use.save && use.save.abil, saveHalf: !!(use.save && use.save.half), condition: (use.conditions || []).join(', '),
         damage: use.damage ? [{ dice: String(F.dice(use.damage.dice, ctx)), type }] : use.sear && p.has('Sear Undead') ? [{ dice: `${Math.max(1, p.mods.wis)}d8`, type: 'Radiant' }] : [], heal: use.heal ? { dice: String(F.dice(use.heal, ctx)), temp: !!use.healTemp } : undefined, drainTemp: use.drainTemp };   // Sear Undead: WIS-mod d8 Radiant to the Undead that fail
       log(`<b>${esc(label)}</b>${paidWith ? ` <span class="muted">(paid with ${esc(paidWith)})</span>` : ''}${dc ? `: ${ABN[use.save.abil]} save DC ${dc}` : ''}.`);
-      A = { sp: { name: label, feature: true }, def, lvl: 0, slots: [], slot: 0, paid: true, dc, ally: S.active, hit: 1, targetId: (S.enemies.find(e => e.hp > 0) || {}).id || '', adv: 'normal', why: [], outcome: null, picks: [], dmgDone: false };
+      A = { sp: { name: label, feature: true }, def, lvl: 0, slots: [], slot: 0, paid: true, dc, atk: use.atkAbil ? p.pb + Math.max(...String(use.atkAbil).split('|').map(a => p.mods[a] || 0)) : null, ally: S.active, hit: 1, targetId: (S.enemies.find(e => e.hp > 0) || {}).id || '', adv: 'normal', why: [], outcome: null, picks: [], dmgDone: false };
       renderAttack(); $('dlg').showModal(); return render();
     }
     const parts = [];
@@ -2378,6 +2378,8 @@
         const rolls = atkNow().parts.map(x => ({ ...T.roll(mx(x) ? String(F.diceMax(x.dice)) : x.dice, { crit: A.outcome === 'crit' ? cm : false }), label: x.label }));
         // dieFloor { value, slot, label }: dice under the value count as it (a slot spell's: Boon of Erupting Spellpower; label: 'Sneak Attack')
         P(c).of('dieFloor').forEach(fl => rolls.forEach((r, i) => { if (fl.label ? new RegExp(fl.label, 'i').test(r.label || '') : A.sp && !A.sp.feature && (!fl.slot || A.slot > 0)) { const x = T.floorDice(r, +fl.value || 1); if (x.n) rolls[i] = Object.assign({}, r, { total: x.total, text: `${x.text} (${fl.src || 'floor'})` }); } }));
+        { const ps = atkNow().parts; P(c).of('rerollOnes').forEach(f => rolls.forEach((r, i) => {   // rerollOnes { dtype }: a spell's dice of that type that roll 1 are rolled again (Flames of Phlegethos)
+          if (!A.sp || A.sp.feature || (f.dtype && String((ps[i] || {}).type || '').toLowerCase() !== f.dtype)) return; const x = T.rerollLow(r, 99, Math.random, 1); if (x.n) rolls[i] = Object.assign({}, r, { total: x.total, text: `${x.text} (${f.src || 'reroll 1s'})` }); })); }
         if ($('mmEmp') && $('mmEmp').checked && metaPay(c, ['Empowered Spell']).length) { let k = Math.max(1, P(c).mods.cha);   // Empowered Spell: the low dice again, up to CHA modifier of them
           rolls.forEach((r, i) => { if (k <= 0) return; const x = T.rerollLow(r, k); k -= x.n; rolls[i] = Object.assign({}, r, { total: x.total, text: x.text + (x.n ? ' (Empowered)' : '') }); }); }
         { const i = rolls.reduce((b, r, j) => { const w = T.worstDie(r), bw = b < 0 ? null : T.worstDie(rolls[b]); return w && (!bw || w.v / w.d < bw.v / bw.d) ? j : b; }, -1); if (i >= 0) rolls[i] = heroicDie(c, rolls[i], rolls[i].label); }

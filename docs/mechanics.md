@@ -45,6 +45,47 @@ Most features are covered by fields the app already knows (see the top of `engin
 | Ability modifier on the damage of a Light weapon's extra (Bonus Action) attack | `"fx": [{ "type": "twf" }]` (without it, a positive modifier is left off, as the rules say) |
 | A button that brings back Pact slots | `"use": { "pactRecover": true }`: half of them, rounded up (all with the SRD's Eldritch Master) |
 
+More button fields (`"use": {...}` unless the row says otherwise):
+
+| You want | Write |
+| --- | --- |
+| A button with several choices | `"options": [{ "name": "...", "text": "...", "use": {...}, "act": "reaction", "free": true }]` (`free`: it costs none of the feature's uses). A feature with options shows only them, so put its main use in an option too |
+| Weapon attacks that don't take the Attack action | `"attacks": 1` (or by level, `{ "3": 1, "18": 2 }`) |
+| A save DC other than your spell DC | `"save": { "abil": "wis", "dc": "12+PB" }` (also `"8+2*PB"`, `"spell"`, a number, or abilities such as `"str\|dex"`: 8 + PB + the higher) |
+| An attack roll with another ability | `"attack": "ranged", "atkAbil": "str|con|wis"` (PB + the highest of them) |
+| Temporary HP from the damage dealt | `"drainTemp": 0.5` (half of it) |
+| A mark on the target | `"foe": { "name": "Love Bites", "cond": "charmed", "turns": 1, "rounds": 1, "text": "..." }` |
+| An effect on the party | `"party": { "name": "...", "mods": { "acBonus": 2 }, "rounds": 10, "self": false, "type": "undead", "companions": true, "max": 1 }` (`companions`: only creatures you brought; `max`: only the first so many) |
+| An effect on you | `"self": { "name": "...", "mods": { "resist": ["fire"], "attackersDis": true }, "rounds": 1 }` |
+| A choice asked when pressed | `"pickType": ["Fire", "Cold"]` (the pick replaces `TYPE` in the use; `"pickRoll": true` adds a chip that rolls for it); `"pickType": "longRest"` lists your spent Long Rest uses |
+| Uses, slots or Hit Dice back | `"restore": { "res": "Ki", "n": 1 }`, `"slotBack": "pb"` (a spent slot up to that level), `"hdBack": "conMod"` (`true`: the level of the slot `spendSlot` just spent) |
+| Spend a spell slot | `"spendSlot": 4` (the lowest free slot of at least that level) |
+| Temporary HP spent | `"tempSpend": 12` (`TEMP` in the use: how many were spent) |
+| Exhaustion off | `"exhaustion": 1` (`"all"` for every level) |
+| A roll for you to use | `"roll": "1d6"`, by level, or a list of dice |
+| A weapon that the feature makes | `"weapon": { "base": "Dagger", "name": "Filiform Needle", "dice": "1d6", "ability": "finesse" }` (or `"pick": { "range": "melee", "not": ["H"] }` to choose one) |
+| An item that the feature makes | `"item": { "pick": ["Potion of Healing", "Antitoxin"], "until": "long" }` |
+| A creature kept, summoned or recruited | `"stock": "store"`, `"summon"` or `"recruit"` with `"type": "undead"`, `"maxCr": "level"` (recruit: a live enemy of that type joins the party) |
+| A boost to a creature you already have | `"upgrade": { "monster": "Homunculus", "weapons": [...], "hp": "5", "note": "..." }` (the fields of `summonBoost`, section 4) |
+| The Wild Shape picker | `"wildShape": true` |
+| Cast a spell you pick | `"castPick": { "prepared": true, "minLevel": 1, "maxLevel": "halfIntMod" }` |
+
+Numbers in a use can also say `LAST` (the damage you just dealt), `SLOT` (the slot level of your last spell, `SLOTd8`), `TYPE` and `TEMP` (above).
+
+| On the feature | Write |
+| --- | --- |
+| A damage type you may deal instead | `"dmgSwap": { "types": ["Radiant"], "on": "weapon" }` (`"spell"`, `"unarmed"`, `"any"`) |
+| Disadvantage on saves against your spells | `"saveDis": { "target": "frightened" }` (targets with that condition) |
+| Dash as a Bonus Action | `"bonusDash": "Rage"` (while that switch is on; `true`: always) |
+| Spells cast without Concentration | `"noConcSpells": { "names": [...], "summon": true, "whenOn": "Ghost Summoner" }` (`whenOn`: once, while that switch is on, and the switch goes off) |
+| Its own Metamagic | `"metaOptions": ["Extended"]` names options whose `cost` joins the cast dialog's Metamagic list |
+| A boost to the creatures you bring | `"summonBoost": { "monster": "Living Effigy", "weapons": [{ "name": "Rend", "toHit": "PB+CHA", "dmgDice": "1d10+CHA", "dmgType": "slashing" }] }` |
+| Offered when another feature is used | `"alsoOn": ["Action Surge", "Second Wind"]` |
+| A Wild Shape change | `"wildShape": { "crDiv": 4, "formFx": [{ "type": "adv", "target": "save_con" }] }` (CR up to a quarter of the level; effects in a form) |
+| A picked option's own trigger | `"hook"` on an option of a `pick` (it runs only when that option is picked) |
+
+More effect types (`"fx"`): `noCrit` (a Critical Hit on you is a normal hit), `critDice` (a weapon crit rolls the dice this many times), `critRange` with `"unarmed": true`, `unarmedDie` (`"1d10"`), `rerollOnes` (`"dtype": "fire"`: a spell's dice of that type that roll 1 are rolled again), `dieFloor`, `dieMax`, `maxDie` (`"explode": "once"`, `"pierce": true`), `maxHealing` (`"atZero": true`), `healBonus`, `tempHpBonus`, `hdMax`, `potionMax`, `freeCunning` (`"value": "Poison", "types": ["poison"]`), `resistSpells`, `keepConcentration`, `attackers` (`"adv"` or `"dis"`), `d20Dice`, `acMin`.
+
 The site's own code holds only the free SRD rules. Everything else about a class, subclass, feat or spell comes from its pack, so these fields on the entry itself cover what would otherwise need a site change:
 
 | On | Write |
@@ -108,7 +149,8 @@ All of them must be true. `"any": [ {...}, {...} ]` needs one of several; `"not"
 | `"kind": ["save"]`, `"ability": ["wis"]`, `"skill": ["stealth"]` | (onRoll, onFail) what was rolled |
 | `"missBy": 4` | (onFail) it failed by this much or less |
 | `"hpBelow": "half"`, `"max"` or a number | your Hit Points are at or under it (`"max"`: you are missing any Hit Points) |
-| `"targetType": ["undead", "fiend"]`, `"targetHas": "prone"`, `"selfHas": "poisoned"` | creature type; a condition on the target or on you |
+| `"targetType": ["undead", "fiend"]`, `"targetHas": "prone"`, `"selfHas": "poisoned"` | creature type; a condition on the target or on you (`selfHas` can be a list) |
+| `"spellName": ["Fireball"]` | (onCast) one of these spells |
 | `"flag": "marked"` or `{ "stacks": 3 }` | a value you set is on, or a counter is at least 3 |
 | `"level": 11` | the feature's class level (character level for a feat) is at least this |
 | `"inCombat": true` | enemies are up |
@@ -122,7 +164,7 @@ All of them must be true. `"any": [ {...}, {...} ]` needs one of several; `"not"
 
 ### Costs (`cost`)
 
-`"res": "Ember Brand"` spends a use of that feature or resource (`"n": 2` for more), `"reaction": true` takes your Reaction, `"once": "turn"` lets the step run once a turn. If a cost can't be paid the step doesn't run.
+`"res": "Ember Brand"` spends a use of that feature or resource (`"SELF"`: the feature that names the mechanic) (`"n": 2` for more), `"reaction": true` takes your Reaction, `"once": "turn"` lets the step run once a turn. If a cost can't be paid the step doesn't run.
 
 ### Actions (`do`)
 
@@ -131,8 +173,9 @@ All of them must be true. `"any": [ {...}, {...} ]` needs one of several; `"not"
 | `{ "damage": "1d6+PB", "type": "fire" }` | on a hit: added to the hit (dice doubled on a crit). Elsewhere: dealt to the target, or with `"to": "foes"` to every enemy |
 | `{ "heal": "1d8" }`, `{ "tempHp": "LEVEL" }` | Hit Points or Temporary Hit Points for you |
 | `{ "spend": "Ki" }`, `{ "restore": "Ki", "n": 1 }` | uses of a resource (`"n": "all"` restores all, or spends whatever is left) |
-| `{ "save": "con", "dc": "wis", "fail": [...], "pass": [...] }` | the target saves. `dc`: a number, `"spell"`, `"weapon"` or an ability (8 + PB + that modifier) |
+| `{ "save": "con", "dc": "wis", "fail": [...], "pass": [...] }` | the target saves (`"to": "self"`: you do). `dc`: a number, `"spell"`, `"weapon"`, an ability (8 + PB + that modifier), `"13+PB"`, or a sum with `DAMAGE` |
 | `{ "condition": "prone" }` | on the target; `"to": "self"` on you; `"end": true` removes it |
+| `{ "exhaustion": 1 }` | Exhaustion levels on you (`-1` takes one off, `"all"` all of them) |
 | `{ "switch": "Rage", "on": false }` | turns a switch on or off |
 | `{ "set": "marked", "to": true }`, `{ "add": "stacks", "n": 1, "max": 5 }` | your own values and counters, kept on the hero |
 | `{ "say": "Text for the log." }` | a line in the log |
