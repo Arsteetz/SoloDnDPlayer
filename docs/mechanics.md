@@ -39,6 +39,7 @@ Most features are covered by fields the app already knows (see the top of `engin
 | Proficiency with improvised weapons | `"fx": [{ "type": "improvisedProf" }]` |
 | A use that makes a spell slot count one level higher | `"slotBoost": true` on a feature with `uses` |
 | A change to Wild Shape | `"wildShape": { "crThird": true, "tempHp": 3, "acBase": 13 }` |
+| An effect only while in a Wild Shape form | `"fx": [{ "type": "save", "target": "con", "value": "wisRaw", "whenOn": "Wild Shape" }]` (the form's sheet counts as Wild Shape being on) |
 | Healing spells that heal more | `"hook": "discipleOfLife"` (a slot spell heals 2 + slot level more), `"hook": "blessedHealer"` (a slot spell that heals someone else heals you 2 + slot level), `"fx": [{ "type": "maxHealing" }]` (spell and Channel Divinity healing dice use their maximum) |
 | A button that puts a condition on you | `"use": { "condition": "invisible", "turns": 1 }`: until the end of your next turn (`turns`: how many of your turns from now; leave it out to keep it until it is ended by hand) |
 | Ability modifier on the damage of a Light weapon's extra (Bonus Action) attack | `"fx": [{ "type": "twf" }]` (without it, a positive modifier is left off, as the rules say) |
