@@ -32,7 +32,7 @@
   // a potion), resource uses back (use.restore: {res, n | dice}), a spent spell slot back (use.slotBack: its highest level). Returns notes.
   function useExtras(c, use, o = {}) {
     const out = [], x = use.self, r = use.restore, sb = use.slotBack;
-    if (x) { const f = { name: x.name || o.label || 'Effect', mods: x.mods || {}, text: x.text || '', turns: x.rounds || 10, until: (o.round || 1) + (x.rounds || 10) };
+    if (x) { const f = Object.assign({ name: x.name || o.label || 'Effect', mods: x.mods || {}, text: x.text || '', turns: x.rounds || 10, until: (o.round || 1) + (x.rounds || 10) }, x.swapTo ? { swapTo: x.swapTo } : {});
       c.spellFx = (c.spellFx || []).filter(g => g.name !== f.name).concat(f); out.push(`${f.name} works on you${x.rounds ? ` for ${x.rounds >= 10 ? `${x.rounds / 10} minute${x.rounds === 10 ? '' : 's'}` : `${x.rounds} round${x.rounds === 1 ? '' : 's'}`}` : ''}.`); }
     // a condition on yourself (Nature's Veil: Invisible); turns: until the end of your Nth next turn (counted down at each turn's end)
     if (use.condition) { T.condAdd(c, { k: use.condition, src: o.label || 'Feature', rounds: use.turns ? +use.turns + 1 : 0 }); out.push(`You are ${use.condition}${use.turns ? ` until the end of your ${use.turns > 1 ? use.turns + ' turns from now' : 'next turn'}` : ''}.`); }
@@ -63,7 +63,7 @@
       roll: (e, o) => (env.roll || T.roll)(String(e), o), d20: () => d20(0, 'normal').nat,
       askHeroic: env.askHeroic && (x => env.askHeroic(Object.assign({ name: c.name || 'Hero' }, x))),   // Heroic Inspiration is the player's choice: the app asks; with no one to ask (a test), the engine decides
       log: say, hp: () => +c.hp, maxHp: () => maxHp(c, p),
-      heal: n => { heal(c, p, n); }, tempHp: n => { if (n > (+c.tempHp || 0)) c.tempHp = n; },
+      heal: n => { heal(c, p, n); }, tempHp: n => { n += (p.of ? p.of('tempHpBonus') : []).reduce((s, x) => s + F.scale(x.value, p.ctx), 0); if (n > (+c.tempHp || 0)) c.tempHp = n; },
       allies: () => (env.roster || []).filter(x => x !== c && +x.hp > 0).length,
       save: (t, abil, dc, label) => {
         const e = enemy(t), who = e || ally(t); if (!who) return true;
@@ -82,7 +82,7 @@
       bonusFree: () => !(env.combat && c.econ && +c.econ.bonus), useBonus: () => { if (env.combat && c.econ) c.econ.bonus = (+c.econ.bonus || 0) + 1; }, move: (k, ft, label) => say(`${label}: move ${ft} ft.`),
       other: t => { const o = (env.enemies || []).find(e => e.hp > 0 && (!t || e.id != t.id)); return o ? targetOf(o, env.monsters) : null; },
       retaliate: () => say('You can make a melee attack against the attacker as a Reaction.'), cleave: () => say('Cleave: you can attack a second creature within 5 ft of the first with the same weapon (no ability modifier to damage unless negative).'),
-      slotsLeft: () => Object.values(slots()).reduce((s, x) => s + (+x.max - (+x.used || 0)), 0),
+      slotsLeft: (min = 1) => Object.entries(slots()).filter(([l]) => +l >= min).reduce((s, [, x]) => s + (+x.max - (+x.used || 0)), 0),
       smiteSlot: () => { const lv = Object.keys(slots()).map(Number).sort((a, b) => a - b).find(l => slots()[l].max - slots()[l].used > 0); if (!lv) return 0; slots()[lv].used++; return lv; },
       spendPactSlot: () => h.smiteSlot(),
       spendSlot: (min = 1) => { const lv = Object.keys(slots()).map(Number).sort((a, b) => a - b).find(l => l >= min && slots()[l].max - slots()[l].used > 0); if (!lv) return 0; slots()[lv].used++; return lv; },

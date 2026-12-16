@@ -1688,8 +1688,8 @@
     if (use.whenEmpty && left(h, use.slotToRes) > 0) return { error: `you still have ${use.slotToRes} uses` };
     if (use.once === 'turn' && (!h.inCombat || h.inCombat()) && (h.st.turn || {})[`u:${name}`]) return { error: 'already used this turn' };
     if (use.slotToRes && h.res(use.slotToRes) && h.res(use.slotToRes).used <= 0) return { error: `no ${use.slotToRes} use to regain` };
-    if (use.slotToRes && h.slotsLeft && h.slotsLeft() < 1) return { error: 'no spell slots left' };
-    if (use.resToSlot && left(h, use.resToSlot.res) < 1) return { error: `no ${use.resToSlot.res} uses left` };
+    if (use.slotToRes && h.slotsLeft && h.slotsLeft(use.slotMin) < 1) return { error: 'no spell slots left' };
+    if (use.resToSlot && left(h, use.resToSlot.res) < (use.resToSlot.n || 1)) return { error: `no ${use.resToSlot.res} uses left` };
     const code = use.run && CODE[use.run];
     if (code && code.canUse) { const why = code.canUse(h, x); if (why) return { error: why }; }
     return null;
@@ -1717,11 +1717,11 @@
     if (x.u.name === 'Rage' && !x.opt && p.has('Instinctive Pounce') && h.move && h.isOn('Rage')) { const ft = Math.floor(p.speed / 2); h.move('extra', ft, 'Instinctive Pounce'); h.log(`Instinctive Pounce: move up to ${ft} ft as part of this Bonus Action.`); did = true; }
     if (x.u.name === 'Second Wind' && p.has('Tactical Shift') && h.move) { const ft = Math.floor(p.speed / 2); h.move('free', ft, 'Tactical Shift'); h.log(`Tactical Shift: move up to ${ft} ft without provoking Opportunity Attacks.`); }
     if (use.once === 'turn') { h.st.turn = h.st.turn || {}; h.st.turn[`u:${name}`] = true; }
-    if (use.slotToRes && h.spendSlot) { const lvl = h.spendSlot(1); if (lvl) { h.restore(use.slotToRes, 1); h.log(`${label}: a level ${lvl} spell slot for one ${use.slotToRes} use.`); } did = true; }
+    if (use.slotToRes && h.spendSlot) { const lvl = h.spendSlot(use.slotMin || 1); if (lvl) { const k = use.perLevel ? lvl : 1; h.restore(use.slotToRes, k); h.log(`${label}: a level ${lvl} spell slot for ${k} ${use.slotToRes} use${k > 1 ? 's' : ''}.`); } did = true; }   // perLevel: as many uses as the slot's level (Mystic Focus); slotMin: the lowest slot that pays
     if (use.resToSlot && h.gainSlot) {
       // perUse: any number of uses (env.amount, default all) for one slot of level x uses (Archdruid)
       const k = use.resToSlot.perUse ? Math.max(1, Math.min(left(h, use.resToSlot.res), parseInt(env.amount) || left(h, use.resToSlot.res))) : 1, lvl = (use.resToSlot.level || 1) * k;
-      if (h.spend(use.resToSlot.res, k) && h.gainSlot(lvl)) h.log(`${label}: ${k} ${use.resToSlot.res} use${k > 1 ? 's' : ''} for a level ${lvl} spell slot.`); did = true;
+      if (h.spend(use.resToSlot.res, k * (use.resToSlot.n || 1)) && h.gainSlot(lvl)) h.log(`${label}: ${k} ${use.resToSlot.res} use${k > 1 ? 's' : ''} for a level ${lvl} spell slot.`); did = true;
     }
     if (use.alsoHeal && h.healT) {
       const r = h.roll(dice(use.alsoHeal, ectx(p, x.u)));

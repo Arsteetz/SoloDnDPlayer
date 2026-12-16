@@ -48,7 +48,7 @@
   // Effect types the rules understand (engine/features.js). Anything else is kept as text and reported.
   const FX_TYPES = ['abil', 'abilSet', 'ac', 'acBase', 'adv', 'attacks', 'attackersAdv', 'attune', 'condImmune', 'critRange', 'dmgBonus', 'evasion', 'gwf', 'hp', 'immune', 'improvisedProf', 'init', 'jack',
     'martialArts', 'mastery', 'masteryExtra', 'maxHealing', 'minTotal', 'noAdvAgainst', 'pactWeapon', 'passiveBuff', 'reliable', 'resist', 'save', 'saveProf',
-    'sense', 'speed', 'spellAtk', 'spellDC', 'toHit', 'twf', 'ignoreResist', 'keepConcentration', 'noCrit', 'healBonus', 'resistSpells', 'attackers', 'd20Dice', 'acMin'];
+    'sense', 'speed', 'spellAtk', 'spellDC', 'toHit', 'twf', 'ignoreResist', 'keepConcentration', 'noCrit', 'tempHpBonus', 'hdMax', 'dieFloor', 'dieMax', 'healBonus', 'resistSpells', 'attackers', 'd20Dice', 'acMin'];
   // Programmed triggers (engine/features.js rules). A pack can point a feature at one of these.
   const HOOKS = ['arcaneRecovery', 'archdruid', 'blessedHealer', 'brutalStrike', 'colossusSlayer', 'countercharm', 'cunningStrike', 'cuttingWords', 'darkOnesBlessing',
     'darkOnesLuck', 'deflectAttacks', 'discipleOfLife', 'disciplinedSurvivor', 'divineSmite', 'divineStrike', 'eldritchSmite', 'firesBurn', 'frenzy', 'frostsChill',
