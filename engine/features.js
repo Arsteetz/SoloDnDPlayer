@@ -622,19 +622,20 @@
   }
   // failDie: a feature with its own uses that adds a die to a failed d20 Test of yours when the die could still turn it
   // (Arcane Omens: a failed save, +1d4, a Reaction). On the feature: hook: 'failDie', failDie: { kind: 'save' | [kinds],
-  // abil: [abilities], dice: '1d4' (or 'WIS': the modifier, minimum 1), reaction: true }. The feature's switch on the card
+  // abil: [abilities], dice: '1d4' (or 'WIS': the modifier, minimum 1), reaction: true, res: another feature's uses }. The feature's switch on the card
   // decides for a Player character (keep, use, ask); Auto characters use it.
   CODE.failDie = {
-    asks: (p, e) => (e && e.def && e.def.failDie ? [{ name: e.name, res: e.name }] : []),
+    asks: (p, e) => (e && e.def && e.def.failDie ? [{ name: e.name, res: e.def.failDie.res || e.name }] : []),
     onFail(h, s, b, e) {
       const d = e && e.def && e.def.failDie; if (!d || !s || s.o.dc === undefined) return;
       if (![].concat(d.kind || 'save').includes(s.kind) || (d.abil && ![].concat(d.abil).includes(s.o.ability))) return;
-      if (left(h, e.name) < 1 || (d.reaction && !h.reactionFree())) return;
+      const res = d.res || e.name;   // res: another feature's uses (Greater Mystic Insight spends Mystic Insight)
+      if (left(h, res) < 1 || (d.reaction && !h.reactionFree())) return;
       const flat = /^(STR|DEX|CON|INT|WIS|CHA)$/.test(d.dice) ? Math.max(1, h.p.mods[d.dice.toLowerCase()] || 0) : 0;
       if (s.o.dc - s.total > (flat || diceMax(d.dice))) return;                      // out of the die's reach: kept
       if (h.askReroll ? !h.askReroll(e.name, { kind: s.kind, d20: s.d20, total: s.total, dc: s.o.dc, ability: s.o.ability }) : !h.auto) return;
       const n = flat || h.roll(d.dice).total;
-      if (d.reaction) h.useReaction(); h.spend(e.name, 1); s.total += n; s.notes.push(`${e.name} +${n}${d.reaction ? ' (Reaction)' : ''}`);
+      if (d.reaction) h.useReaction(); h.spend(res, 1); s.total += n; s.notes.push(`${e.name} +${n}${d.reaction ? ' (Reaction)' : ''}`);
     }
   };
   function removeHooks(source) { Object.keys(CODE).forEach(n => { if (CODE[n].pack === source) delete CODE[n]; }); clearProfiles(); }

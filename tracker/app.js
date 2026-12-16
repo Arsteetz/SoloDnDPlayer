@@ -314,7 +314,7 @@
     const opts = optionsOf(c, d, p).map((o, i) => [o, i]).filter(([o]) => e.item || ((o.use || o.text) && (o.level || o.min || 1) <= p.level && (!learned || learned.includes(o.name) || !(d.options || []).includes(o))));
     return e.item || opts.length <= 12 ? opts : [];
   }
-  const usable = u => !!u && !!(u.heal || u.tempHp || u.save || u.damage || u.cost || u.run || u.allyTempHp || u.teleport || u.slotToRes || u.resToSlot || u.alsoHeal || u.action || u.self || u.restore || u.slotBack || u.summon || u.weapon || u.item || u.names || u.castPick || u.attacks || u.hitDie || u.foe || u.party || u.exhaustion || u.roll || u.spendSlot || u.release || u.unstore || u.pickType || u.reactions);
+  const usable = u => !!u && !!(u.heal || u.tempHp || u.save || u.damage || u.cost || u.run || u.allyTempHp || u.teleport || u.slotToRes || u.resToSlot || u.alsoHeal || u.action || u.self || u.restore || u.slotBack || u.summon || u.weapon || u.item || u.names || u.castPick || u.attacks || u.hitDie || u.foe || u.party || u.exhaustion || u.roll || u.spendSlot || u.release || u.unstore || u.pickType || u.reactions || u.upgrade || u.hdBack || u.tempSpend);
   // The rows of "Features and items": every limited-use feature, every switch (Rage), every magic item with a use.
   function actionRows(c, p) {
     const rows = [], seen = new Set();
@@ -356,7 +356,9 @@
     const c = C(), p = P(c), e = p.list.find(x => (itemId ? x.item && x.item.id == itemId : !x.item && x.name === name)); if (!e) return;
     const d = e.def, it = e.item, opt = oi != null ? optionsOf(c, d, p)[oi] || null : null, use0 = opt ? opt.use || {} : d.use || {}, ctx = e.ctx || p.ctx;
     if (use0.pickType && !(ask && ask.type)) return typeAsk(name, itemId, oi, use0.pickType);   // pickType: [types]: which one first (Mystic Mark's Aegis); TYPE in the use is it
-    const use = /SLOT|TYPE/.test(JSON.stringify(use0)) ? JSON.parse(JSON.stringify(use0).replace(/\bSLOT\b/g, String(+c.lastSlot || 1)).replace(/\bTYPE\b/g, (ask && ask.type) || '')) : use0;   // SLOT: the slot level of your last spell (an afterCast button)
+    const tmp = use0.tempSpend ? Math.min(+c.tempHp || 0, F.scale(use0.tempSpend, ctx)) : 0;   // tempSpend: Temporary HP spent (Crystalcasting); TEMP: how many
+    if (use0.tempSpend && !tmp) return toast(`<b>${esc(e.name)}</b>: you have no Temporary HP to spend.`);
+    const use = /SLOT|TYPE|TEMP/.test(JSON.stringify(use0)) ? Object.assign(JSON.parse(JSON.stringify(use0).replace(/\bSLOT\b/g, String(+c.lastSlot || 1)).replace(/\bTYPE\b/g, (ask && ask.type) || '').replace(/\bTEMP\b/g, String(tmp))), tmp ? { tempSpend: tmp } : {}) : use0;   // SLOT: the slot level of your last spell (an afterCast button)
     const live = S.enemies.filter(x => x.hp > 0);   // programmed code (Beast's Strike...) rolls against a target: which one, and in I-roll mode your dice
     if ((use.run || (use.foe && !use.save && !use.damage)) && !ask && live.length && (live.length > 1 || !auto())) return runAsk(name, itemId, oi, live);
     const label = opt ? `${e.name}: ${opt.name}` : e.name;
@@ -442,7 +444,7 @@
       const r = T.roll(dice); apply(r.total); return `<b>${r.total}</b> ${what === 'Heal' ? 'HP' : 'Temporary HP'} <span class="muted">(${esc(r.text)})</span>`;
     };
     const parts = [];
-    if (use.heal) parts.push(amount(use.heal, 'Heal', n => { if (+c.hp === 0) c.deathSaves = { successes: 0, failures: 0 }; HS.heal(c, p, n); }));
+    if (use.heal) parts.push(amount(use.heal, 'Heal', n => { if (+c.hp === 0) c.deathSaves = { successes: 0, failures: 0 }; HS.heal(c, p, n); if (use.healTemp) c.tempHp = Math.max(+c.tempHp || 0, n); }) + (use.healTemp && auto() ? ' and as many Temporary HP' : ''));   // healTemp: as many Temporary HP too (Potable Spellcraft)
     if (use.tempHp) parts.push(amount(use.tempHp, 'Temp', n => { c.tempHp = Math.max(+c.tempHp || 0, n + p.of('tempHpBonus').reduce((s, x) => s + F.scale(x.value, p.ctx), 0)); }));
     return parts;
   }
@@ -452,7 +454,10 @@
   function useMore(c, p, use, ctx, foe, label) {
     const out = [];
     if (use.spendSlot) { const ss = c.spellSlots || {}, lv = Object.keys(ss).map(Number).sort((a, b) => a - b).find(l => l >= +use.spendSlot && +ss[l].max - (+ss[l].used || 0) > 0);
-      if (lv) { ss[lv].used = (+ss[lv].used || 0) + 1; out.push(`a level ${lv} spell slot spent`); } else out.push(`no level ${use.spendSlot}+ slot left: by hand`); }
+      if (lv) { ss[lv].used = (+ss[lv].used || 0) + 1; c.lastSlot = lv; out.push(`a level ${lv} spell slot spent`); } else out.push(`no level ${use.spendSlot}+ slot left: by hand`); }
+    if (use.tempSpend) { c.tempHp = String(Math.max(0, (+c.tempHp || 0) - use.tempSpend)); out.push(`${use.tempSpend} Temporary HP spent`); }
+    if (use.hdBack) { const k = use.hdBack === true ? +c.lastSlot || 1 : F.scale(use.hdBack, ctx); let n = k; const u = Object.assign({}, c.hdUsed);   // hdBack: Hit Dice regained (true: the slot spendSlot just spent)
+      Object.keys(u).map(Number).sort((a, b) => b - a).forEach(dd => { const g = Math.min(n, +u[dd] || 0); u[dd] = (+u[dd] || 0) - g; n -= g; }); c.hdUsed = u; out.push(`${k - n} Hit Di${k - n === 1 ? 'e' : 'ce'} back`); }
     if (use.reactions && S.combat) { const t = turnOf(c); t.xr = F.scale(use.reactions, ctx); out.push(`${1 + t.xr} Reactions before your next turn`); }   // Extra Reaction
     if (use.attacks && S.combat) { const t = turnOf(c), n = F.scale(use.attacks, ctx) || 1; t.freeAtk = (+t.freeAtk || 0) + n; out.push(`${n} weapon attack${n > 1 ? 's' : ''} now (they don't take an action)`); }
     if (use.hitDie) { const o = use.hitDie, n = F.scale(o.n || 1, ctx) || 1, rs = [];   // roll: the dice are rolled for something else (Evocation Adept's damage); noCon: no CON modifier
@@ -462,6 +467,8 @@
       if (!rs.length) out.push('No Hit Dice left');
       else if (o.roll) out.push(`${rs.length} Hit Di${rs.length > 1 ? 'ce' : 'e'}: ${sum} (${txt})${o.roll === true ? '' : ` ${o.roll}`}`);
       else { HS.heal(c, p, Math.max(1, sum)); out.push(`${rs.length} Hit Di${rs.length > 1 ? 'ce' : 'e'}: heal ${Math.max(1, sum)} (${txt}${o.bonus ? ` + ${F.scale(o.bonus, ctx)}` : ''}) → ${c.hp} HP`); } }
+    if (use.upgrade) { const u = use.upgrade, r = S.roster.find(h => h.char !== c && (h.char.sidekick || {}).creature && [].concat(u.monster).includes(h.char.sidekick.creature));   // Zoetic Theory: a summonBoost given to the creature you already have
+      if (!r) out.push(`no ${[].concat(u.monster).join(' or ')} in the party`); else { const o = []; applyBoost(u, ctx, label, r.char, o); out.push(`${r.char.name}: ${o.filter(x => !/^\(/.test(x)).concat(u.note ? ['noted on its sheet'] : []).join(', ')}`); } }
     if (use.exhaustion && +c.exhaustion > 0) { const was = +c.exhaustion; c.exhaustion = use.exhaustion === 'all' ? 0 : Math.max(0, was - F.scale(use.exhaustion, ctx)); out.push(`Exhaustion ${was} → ${c.exhaustion}`); }
     if (use.foe && foe) { const f = use.foe, rounds = F.scale(f.rounds || f.turns || 1, ctx);
       if (f.cond) { T.condAdd(foe, { k: f.cond, src: f.name || label, rounds: f.turns ? +f.turns + 1 : 0 }); out.push(`${foe.name} is ${f.cond}${f.turns ? ' until the end of its next turn' : ''}`); }
@@ -479,6 +486,8 @@
   const alsoOn = (p, names) => { const ys = p.list.filter(y => !y.item && [].concat(y.def.alsoOn || []).some(n => names.includes(n)));
     return ys.length ? `<div class="row gap" style="margin:4px 0 0">${ys.map(y => `<button class="small" data-act="${y.def.toggle ? 'toggle' : 'feat'}" data-n="${esc(y.name)}">Also: ${esc(y.name)}</button>`).join('')}</div>` : ''; };
   let RUN = null;
+  // the dialog's close event clears it after the fact: what opens the next dialog waits for it
+  const afterClose = f => { if (!$('dlg').open) return f(); $('dlg').addEventListener('close', () => f(), { once: true }); $('dlg').close(); };
   function typeAsk(name, itemId, oi, types) {
     RUN = { name, itemId, oi };
     $('dlgBody').innerHTML = `<h2>${esc(name)}</h2><p class="small muted">Which damage type?</p><div class="chips">${[].concat(types).map(t => `<button class="chip" data-act="typePicked" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>
@@ -1302,7 +1311,11 @@
   }
   function boostCreature(c, s, f, M) {
     const out = [];
-    summonBoosts(c, s, M).forEach(([b, ctx, from]) => {
+    summonBoosts(c, s, M).forEach(([b, ctx, from]) => applyBoost(b, ctx, from, f, out));
+    return out.length ? ` ${out.join(', ').replace(/, \(/g, ' (')}.` : '';
+  }
+  function applyBoost(b, ctx, from, f, out) {
+    {
       const n = x => { const v = String(F.dice(x, ctx)); return /d/.test(v) ? T.roll(v).total : Math.max(0, E.content.sumOf(v, {})); };   // dice rolled; a sum ("2*7") worked out
       if (b.hpHalf) { f.maxHp = String(Math.max(1, Math.floor(+f.maxHp / 2))); f.hp = f.maxHp; out.push('half HP'); }
       if (b.hp) { const k = n(b.hp); f.maxHp = String(+f.maxHp + k); f.hp = String(+f.hp + k); out.push(`+${k} HP`); }
@@ -1315,10 +1328,10 @@
       if (b.asType) { f.race = `${f.race} (${b.asType})`; out.push(`a ${b.asType}`); }
       (b.features || []).forEach(x => (f.trackers = f.trackers || []).push({ id: uid(), name: x.name, max: x.max ? n(x.max) : 0, used: 0, recharge: x.recharge || null, desc: x.desc || '', source: from }));
       (b.weapons || []).forEach(w => (f.weapons = f.weapons || []).push(Object.assign({ id: uid(), isProf: true, range: 'melee', ability: 'str' }, w, w.toHit ? { atkBonus: n(w.toHit) } : {}, w.dmgDice ? { dmgDice: String(F.dice(w.dmgDice, ctx)) } : {})));
+      if ((b.weapons || []).length) out.push(`${b.weapons.map(w => w.name).join(", ")} attack`);
       if (b.note) { f.notes = [f.notes, `${from}: ${b.note}`].filter(Boolean).join('\n'); }
       if (out.length || b.note) out.push(`(${from})`);
-    });
-    return out.length ? ` ${out.join(', ').replace(/, \(/g, ' (')}.` : '';
+    }
   }
   // A feature's summons entry. choice: 'Spirit Bond' keeps the creatures whose type is the option picked for that feature.
   // ---------- a feature that makes something: a weapon (Pact of the Blade) or an item (Crafter, an Alchemist's bombs) ----------
@@ -1623,7 +1636,8 @@
   const legendLeft = e => { const m = monOf(e); return m && m.legendaryUses ? +m.legendaryUses - (+e.legendUsed || 0) : 0; };
   const lrKey = e => { const m = monOf(e), i = m ? (m.traits || []).findIndex(t => /^Legendary Resistance/.test(t.name)) : -1; return i < 0 ? null : 'traits' + i; };
   const lrLeft = e => { const k = lrKey(e); return k ? T.foeLimit(monOf(e).traits[+k.slice(6)]).n - foeUsed(e, k) : 0; };
-  const foeDef = e => { const m = monOf(e) || e; return { resist: [].concat(m.resist || [], (e.conditions || {}).petrified ? ['all'] : [], S.water ? ['fire'] : []).filter(t => !P(C()).ignoreResist.includes(String(t).toLowerCase())), immune: m.immune || [], vuln: m.vuln || [] }; };
+  const foeDef = e => { const m = monOf(e) || e; if (A && A.pierce) return { resist: [], immune: [], vuln: m.vuln || [] };   // maxDie pierce: the hit ignores Resistance and Immunity
+    return { resist: [].concat(m.resist || [], (e.conditions || {}).petrified ? ['all'] : [], S.water ? ['fire'] : []).filter(t => !P(C()).ignoreResist.includes(String(t).toLowerCase())), immune: m.immune || [], vuln: m.vuln || [] }; };
   const heroDef = c => { const p = P(c); return { resist: [].concat(p.resist || [], c.resist || []), immune: [].concat(p.immune || [], c.immune || []), vuln: c.vuln || [] }; };
   const defenses0 = d => d.resist.length || d.immune.length || d.vuln.length;
   const heroCondImmune = c => [].concat(P(c).condImmune || [], c.condImmune || [], auraOf(c).condImmune, (c.conditions || {}).petrified ? ['poisoned'] : []).map(x => String(x).toLowerCase());
@@ -2099,7 +2113,7 @@
       case 'skill': { const p = P(c), k = b.dataset.s; return d20Test(T.SKILL_NAMES[k], skillBonus(c, p, k), adv(p, 'skill_' + k, 'check_' + T.SKILLS[k]), 'check', { ability: T.SKILLS[k], skill: k, proficient: !!c.skills[k] }); }
       case 'toggle': return toggleFeature(b.dataset.n);
       case 'feat': return useFeature(b.dataset.n, id, b.dataset.o, +b.dataset.up || 0);
-      case 'runGo': { const r = RUN, ask = { target: S.enemies.find(x => x.id == $('runTo').value), d20s: ($('runD20') || {}).value, dmgs: ($('runDmg') || {}).value }; $('dlg').close(); return useFeature(r.name, r.itemId, r.oi, 0, ask); }
+      case 'runGo': { const r = RUN, ask = { target: S.enemies.find(x => x.id == $('runTo').value), d20s: ($('runD20') || {}).value, dmgs: ($('runDmg') || {}).value }; return afterClose(() => useFeature(r.name, r.itemId, r.oi, 0, ask)); }
       case 'charge': { const it = c.inventory.find(x => x.id == id), max = itemDef(it).charges, left = max - (+it.used || 0); it.used = +b.dataset.i < left ? max - +b.dataset.i : max - +b.dataset.i - 1; break; }
       // A light source burns on the campaign clock: a torch or candle is used up, a lamp or lantern burns a flask of Oil (counted when the inventory has an Oil line).
       case 'light': { const it = c.inventory.find(x => x.id == id), l = T.lightOf(it.name), oil = l.oil && c.inventory.find(x => /^oil\b/i.test(x.name));
@@ -2167,7 +2181,7 @@
       case 'fleetStep': log(`<b>Fleet Step</b>: ${esc(c.name || 'Hero')} takes Step of the Wind (Disengage and Dash, jump distance doubled) with no Bonus Action and no Focus Point.`); break;
       case 'nameTog': { const k = b.dataset.k, n = b.dataset.n, xs = c[k] || []; c[k] = xs.includes(n) ? xs.filter(x => x !== n) : xs.concat(n).slice(-(+b.dataset.max || 99)); const e = P(c).list.find(x => x.name === b.dataset.f); if (e) namesAsk(e.name, e.def.use.names); break; }
       case 'castPicked': return castPicked(b.dataset.n);
-      case 'typePicked': { const r = RUN; $('dlg').close(); return useFeature(r.name, r.itemId, r.oi, 0, { type: b.dataset.t }); }
+      case 'typePicked': { const r = RUN; return afterClose(() => useFeature(r.name, r.itemId, r.oi, 0, { type: b.dataset.t })); }
       case 'makeGo': return makeGo($('mkWhich').value, ($('mkType') || {}).value || '');
       case 'leaveForm': leaveForm(); break;
       case 'hero': S.active = +b.dataset.i; window.scrollTo(0, 0); break;
@@ -2326,7 +2340,14 @@
         if ($('mmEmp') && $('mmEmp').checked && metaPay(c, ['Empowered Spell']).length) { let k = Math.max(1, P(c).mods.cha);   // Empowered Spell: the low dice again, up to CHA modifier of them
           rolls.forEach((r, i) => { if (k <= 0) return; const x = T.rerollLow(r, k); k -= x.n; rolls[i] = Object.assign({}, r, { total: x.total, text: x.text + (x.n ? ' (Empowered)' : '') }); }); }
         { const i = rolls.reduce((b, r, j) => { const w = T.worstDie(r), bw = b < 0 ? null : T.worstDie(rolls[b]); return w && (!bw || w.v / w.d < bw.v / bw.d) ? j : b; }, -1); if (i >= 0) rolls[i] = heroicDie(c, rolls[i], rolls[i].label); }
-        return finishDamage(rolls.reduce((s, r) => s + r.total, 0), rolls.map(r => `${esc(r.label)} ${r.text}`).join('; '), rolls[0], rolls.map((r, i) => ({ amount: r.total, type: atkNow().parts[i].type })));
+        A.pierce = false; P(c).of('maxDie').filter(f => f.on === 'spell' ? A.sp : A.w).forEach(f => rolls.forEach((r, i) => {   // maxDie { explode: 'once' | 'all', pierce }: a die at its highest value (Anointed Blade, Soul of Cinder)
+          const tops = [...r.text.matchAll(/\d+d(\d+)\[([\d,]+)\]/g)].flatMap(m => m[2].split(',').filter(v => +v === +m[1]).map(() => +m[1]));
+          if (tops.length && f.pierce) A.pierce = f.src || true;
+          if (f.explode) { let more = tops, add = 0, guard = 20; const xs = []; while (more.length && guard--) { const rr = more.map(d => T.roll(`1d${d}`).total); add += rr.reduce((a2, v) => a2 + v, 0); xs.push(...rr); more = f.explode === 'all' ? rr.filter((v, j) => v === more[j]) : []; }
+            if (xs.length) rolls[i] = Object.assign({}, r, { total: r.total + add, text: `${r.text} +[${xs.join(',')}] (${f.src || 'highest die'})` }); }
+        }));
+        const done = finishDamage(rolls.reduce((s, r) => s + r.total, 0), rolls.map(r => `${esc(r.label)} ${r.text}`).join('; ') + (A.pierce ? `; ${esc(A.pierce === true ? 'a highest die' : A.pierce)}: ignores Resistance and Immunity` : ''), rolls[0], rolls.map((r, i) => ({ amount: r.total, type: atkNow().parts[i].type })));
+        if (A) A.pierce = false; return done;
       }
       case 'dmgEnter': {
         const ins = [...document.querySelectorAll('#dlgBody [data-dtype]')];
