@@ -146,8 +146,8 @@
   // The words are listed here and explained in docs/mechanics.md; an unknown word is an error, so a typo is reported.
   const M_EVENTS = ['onHit', 'onMiss', 'onRoll', 'onFail', 'onDamaged', 'onDropToZero', 'onInitiative', 'onTurnStart', 'onTurnEnd', 'onRest', 'onUse', 'onCast', 'onFeature'];
   const M_STEP = ['if', 'cost', 'do', 'else'], M_COST = ['res', 'n', 'reaction', 'once'];
-  const M_ACTS = { damage: ['type', 'to'], heal: [], tempHp: [], spend: ['n'], restore: ['n'], save: ['dc', 'fail', 'pass'], condition: ['to', 'end'], switch: ['on'], set: ['to'], add: ['n', 'max'],
-    say: [], reduce: [], bonus: [], reroll: [], minRoll: [], succeed: [], stayAt: [] };
+  const M_ACTS = { damage: ['type', 'to'], heal: [], tempHp: [], spend: ['n'], restore: ['n'], save: ['dc', 'fail', 'pass', 'to'], condition: ['to', 'end'], switch: ['on'], set: ['to'], add: ['n', 'max'],
+    say: [], exhaustion: [], reduce: [], bonus: [], reroll: [], minRoll: [], succeed: [], stayAt: [] };
   const flagsOf = h => (h.st.flags = h.st.flags || {});
   const targetIn = x => x.ctx.target || x.ctx.source || null;
   const M_IF = {
@@ -171,6 +171,8 @@
     ability: (v, x) => !!x.s && !!x.s.o && [].concat(v).includes(x.s.o.ability), skill: (v, x) => !!x.s && !!x.s.o && [].concat(v).includes(x.s.o.skill),
     missBy: (v, x) => !!x.s && !!x.s.o && x.s.o.dc !== undefined && x.s.o.dc - x.s.total <= v,
     damageType: (v, x) => { const want = [].concat(v).map(t => String(t).toLowerCase()); return x.s && x.s.parts ? x.s.parts.some(q => q.amount > 0 && want.includes(q.type)) : want.includes(String((x.ctx.wp || {}).dmgType || '').toLowerCase()); },
+    selfHas: (v, x) => [].concat(v).some(k => x.h.hasCond && x.h.hasCond(k)),   // you have one of these conditions
+    attack: (v, x) => !!x.ctx.attack === v, crit: (v, x) => !!x.ctx.crit === v,   // onDamaged: it came from an attack, a Critical Hit
     hpBelow: (v, x) => x.h.hp() <= (v === 'half' ? x.h.maxHp() / 2 : v === 'max' ? x.h.maxHp() - 1 : v),
     targetType: (v, x) => [].concat(v).some(t => String((targetIn(x) || {}).type || '').toLowerCase().includes(String(t).toLowerCase())),
     targetHas: (v, x) => !!((targetIn(x) || {}).conditions || {})[v], selfHas: (v, x) => x.h.hasCond(v),
@@ -198,12 +200,15 @@
     tempHp(a, x) { const n = amount(a.tempHp, x); x.h.tempHp(n); x.h.log(`${x.label}: ${n} Temporary HP.`); },
     spend(a, x) { x.h.spend(a.spend, a.n === 'all' ? F().left(x.h, a.spend) : a.n === undefined ? 1 : amount(a.n, x)); },   // 'all': whatever is left
     restore(a, x) { const r = x.h.res(a.restore); if (r) x.h.restore(a.restore, a.n === 'all' || a.n === undefined ? r.used : amount(a.n, x)); },
-    save(a, x) { const t = targetIn(x); if (!t) return; run(x.h.save(t, a.save, F().dcOf(x.h, a.dc === undefined ? 'spell' : a.dc, x.ctx.wp), x.label) ? a.pass : a.fail, x); },
+    save(a, x) { const t = a.to === 'self' ? x.h.self : targetIn(x);   // to: 'self': your own save (a Dark Gift's drawback)
+      if (!t) return; const dc = typeof a.dc === 'string' && /DAMAGE|PB|LEVEL/.test(a.dc) ? amount(a.dc, x) : F().dcOf(x.h, a.dc === undefined ? 'spell' : a.dc, x.ctx.wp);   // '5+DAMAGE': Strength of the Grave
+      run(x.h.save(t, a.save, dc, x.label) ? a.pass : a.fail, x); },
     condition(a, x) { const t = a.to === 'self' ? x.h.self : targetIn(x); if (t) x.h.cond(t, a.condition, !a.end); },
     switch(a, x) { x.h.setOn(a.switch, a.on !== false); },
     set(a, x) { flagsOf(x.h)[a.set] = typeof a.to === 'boolean' ? a.to : amount(a.to === undefined ? 1 : a.to, x); },
     add(a, x) { const f = flagsOf(x.h), n = (+f[a.add] || 0) + amount(a.n === undefined ? 1 : a.n, x); f[a.add] = Math.max(0, a.max === undefined ? n : Math.min(n, amount(a.max, x))); },
     say(a, x) { x.h.log(String(a.say).replace(/\$(\w+)/g, (_, k) => +flagsOf(x.h)[k] || 0)); },
+    exhaustion(a, x) { if (x.h.exhaust) x.h.exhaust(a.exhaustion === 'all' ? 'all' : amount(a.exhaustion, x)); },   // +1 or -1 level, 'all' gone
     reduce(a, x) { if (!x.s || !x.s.reduceBy) return; const was = x.s.total; if (a.reduce === 'half') x.s.scaleAll(q => q.amount / 2); else x.s.reduceBy(amount(a.reduce, x)); x.s.notes.push(`${x.label} -${was - x.s.total}`); },
     bonus(a, x) { if (!x.s || x.s.d20 === undefined) return; const n = amount(a.bonus, x); x.s.total += n; x.s.notes.push(`${x.label} ${n < 0 ? '' : '+'}${n}`); },
     reroll(a, x) { if (!x.s || x.s.d20 === undefined) return; const n = x.h.d20(); x.s.notes.push(`${x.label}: rerolled the ${x.s.d20} → ${n}`); if (a.reroll !== 'higher' || n > x.s.d20) x.s.d20 = n; },
@@ -232,7 +237,7 @@
         if (ev === 'onHit' || ev === 'onMiss') { x.ctx = a || {}; x.parts = b || []; }
         else if (ev === 'onRoll' || ev === 'onFail') x.s = a;
         else if (ev === 'onDamaged') { x.s = a; x.ctx = b || {}; }
-        else if (ev === 'onDropToZero') x.ctx = a || {};
+        else if (ev === 'onDropToZero') { x.ctx = a || {}; x.s = { total: (a || {}).damage || 0 }; }   // DAMAGE: the hit that dropped you
         else if (ev === 'onRest') x.kind = a;
         else if (ev === 'onCast') x.cast = a || {};
         else if (ev === 'onFeature') { x.feat = a || {}; x.ctx = { target: (a.env || {}).target }; }

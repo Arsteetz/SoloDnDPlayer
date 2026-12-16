@@ -240,15 +240,16 @@
   // Party auras (Aura of Protection, Aura of Courage): another party member who is up counts as close enough (the app has no map),
   // c.auraOut: you said this hero is too far from the others for their auras (10 ft; 30 ft from Paladin level 18). any: ignore that, to offer the switch.
   function auraOf(c, any) {
-    const out = { save: 0, from: '', condImmune: [] }; if (c.auraOut && !any) return out;
+    const out = { save: 0, from: '', condImmune: [], by: {} }; if (c.auraOut && !any) return out;   // by: a bonus to some saves only (Gestalt Anchor: aura { save: 2, abil: ['int', 'wis', 'cha'] })
     S.roster.forEach(({ char: x }) => { if (x === c || !(+x.hp > 0)) return; const q = P(x);
       q.list.forEach(e => { const a = e.def.aura; if (!a) return;
-        if (a.save) { const v = Math.max(1, F.scale(a.save, e.ctx || q.ctx) || 0); if (v > out.save) { out.save = v; out.from = `${x.name || 'Ally'}'s ${e.name}`; } }
+        if (a.save && a.abil) a.abil.forEach(k => { out.by[k] = Math.max(out.by[k] || 0, F.scale(a.save, e.ctx || q.ctx) || 0); });
+        else if (a.save) { const v = Math.max(1, F.scale(a.save, e.ctx || q.ctx) || 0); if (v > out.save) { out.save = v; out.from = `${x.name || 'Ally'}'s ${e.name}`; } }
         (a.condImmune || []).forEach(k => { if (!out.condImmune.includes(k)) out.condImmune.push(k); }); }); });
     return out;
   }
   const exh = c => 2 * (+c.exhaustion || 0);   // Exhaustion: -2 a level on d20 Tests (E.rules.d20Modifiers' penalty)
-  const saveOf = (c, p, a) => p.saveBonus(a) + auraOf(c).save;
+  const saveOf = (c, p, a) => (o => p.saveBonus(a) + o.save + (o.by[a] || 0))(auraOf(c));
   const adv = (p, ...keys) => [...new Set(keys.flatMap(k => p.advFor(k)))];
   const skillBonus = (c, p, s) => T.skillBonus(c, s) + (p.jack && !c.skills[s] ? Math.floor(p.pb / 2) : 0)
     + p.of('passiveBuff').filter(x => x.target === 'skill_' + s).reduce((n, x) => n + Math.max(1, p.mods[x.mod] || 0), 0);
@@ -314,7 +315,7 @@
     const opts = optionsOf(c, d, p).map((o, i) => [o, i]).filter(([o]) => e.item || ((o.use || o.text) && (o.level || o.min || 1) <= p.level && (!learned || learned.includes(o.name) || !(d.options || []).includes(o))));
     return e.item || opts.length <= 12 ? opts : [];
   }
-  const usable = u => !!u && !!(u.heal || u.tempHp || u.save || u.damage || u.cost || u.run || u.allyTempHp || u.teleport || u.slotToRes || u.resToSlot || u.alsoHeal || u.action || u.self || u.restore || u.slotBack || u.summon || u.weapon || u.item || u.names || u.castPick || u.attacks || u.hitDie || u.foe || u.party || u.exhaustion || u.roll || u.spendSlot || u.release || u.unstore || u.pickType || u.reactions || u.upgrade || u.hdBack || u.tempSpend);
+  const usable = u => !!u && !!(u.heal || u.tempHp || u.save || u.damage || u.cost || u.run || u.allyTempHp || u.teleport || u.slotToRes || u.resToSlot || u.alsoHeal || u.action || u.self || u.restore || u.slotBack || u.summon || u.weapon || u.item || u.names || u.castPick || u.attacks || u.hitDie || u.foe || u.party || u.exhaustion || u.roll || u.spendSlot || u.release || u.unstore || u.pickType || u.reactions || u.upgrade || u.hdBack || u.tempSpend || u.wildShape);
   // The rows of "Features and items": every limited-use feature, every switch (Rage), every magic item with a use.
   function actionRows(c, p) {
     const rows = [], seen = new Set();
@@ -358,7 +359,7 @@
     if (use0.pickType && !(ask && ask.type)) return typeAsk(name, itemId, oi, use0.pickType);   // pickType: [types]: which one first (Mystic Mark's Aegis); TYPE in the use is it
     const tmp = use0.tempSpend ? Math.min(+c.tempHp || 0, F.scale(use0.tempSpend, ctx)) : 0;   // tempSpend: Temporary HP spent (Crystalcasting); TEMP: how many
     if (use0.tempSpend && !tmp) return toast(`<b>${esc(e.name)}</b>: you have no Temporary HP to spend.`);
-    const use = /SLOT|TYPE|TEMP/.test(JSON.stringify(use0)) ? Object.assign(JSON.parse(JSON.stringify(use0).replace(/\bSLOT\b/g, String(+c.lastSlot || 1)).replace(/\bTYPE\b/g, (ask && ask.type) || '').replace(/\bTEMP\b/g, String(tmp))), tmp ? { tempSpend: tmp } : {}) : use0;   // SLOT: the slot level of your last spell (an afterCast button)
+    const use = /SLOT|TYPE|TEMP|LAST/.test(JSON.stringify(use0)) ? Object.assign(JSON.parse(JSON.stringify(use0).replace(/\bLAST\b/g, String(+c.lastDealt || 0)).replace(/\bSLOT\b/g, String(+c.lastSlot || 1)).replace(/\bTYPE\b/g, (ask && ask.type) || '').replace(/\bTEMP\b/g, String(tmp))), tmp ? { tempSpend: tmp } : {}) : use0;   // SLOT: the slot level of your last spell (an afterCast button)
     const live = S.enemies.filter(x => x.hp > 0);   // programmed code (Beast's Strike...) rolls against a target: which one, and in I-roll mode your dice
     if ((use.run || (use.foe && !use.save && !use.damage)) && !ask && live.length && (live.length > 1 || !auto())) return runAsk(name, itemId, oi, live);
     const label = opt ? `${e.name}: ${opt.name}` : e.name;
@@ -393,6 +394,7 @@
       }
     }
     payTurn(c, ak, label); if (use.weapon || use.item) return makeAsk(e, use, label);
+    if (use.wildShape) return openCreatures('wild');   // Adamantine Hide: a Wild Shape form as a Reaction (the form picker spends the use)
     const gave = useMore(c, p, use, ctx, ask && ask.target ? ask.target : live.length === 1 ? live[0] : null, label);   // weapon attacks it gives, Hit Dice, a mark on the target, an effect on the party
     if (gave.length && (use.castPick || use.summon || castDef || (!it && (use.save || use.damage || (use.heal && use.ally))))) log(`<b>${esc(label)}</b>: ${esc(gave.join('; '))}.`);
     if (use.castPick) return castPickAsk(e, use.castPick, label, '');
@@ -423,7 +425,7 @@
     // an option that switches a feature on (Sacred Weapon from Channel Divinity): that switch, paid here
     if (typeof use.toggle === 'string') return toggleFeature(use.toggle, paidWith || (spec ? spec.res : e.name));
     parts.push(...gains(c, p, use, ctx));
-    if (use.roll) { const dice = String(F.dice(use.roll, ctx)); parts.push(auto() ? (r => `rolled <b>${r.total}</b> <span class="muted">(${esc(r.text)})</span>`)(T.roll(dice)) : `roll <b>${esc(dice)}</b>`); }   // a die to add somewhere (Combat Inspiration)
+    if (use.roll) (Array.isArray(use.roll) ? use.roll : [use.roll]).forEach(x => { const dice = String(F.dice(x, ctx)); parts.push(auto() ? (r => `rolled <b>${r.total}</b> <span class="muted">(${esc(r.text)})</span>`)(T.roll(dice)) : `roll <b>${esc(dice)}</b>`); });   // a die to add somewhere (Combat Inspiration); a list: each rolled (Mystical Connection)
     if (use.cast) parts.push(`cast <b>${esc(use.cast)}</b>${use.dc ? ` (save DC ${use.dc})` : ''}`);
     if (use.damage) { const dice = String(F.dice(use.damage.dice, ctx)), ty = esc(use.damage.type || ''); parts.push(auto() ? (r => `<b>${r.total}</b> ${ty} damage <span class="muted">(${esc(r.text)})</span>`)(T.roll(dice)) : `roll <b>${esc(dice)}</b> ${ty} damage`); }
     if (use.save) { const dc = typeof use.save.dc === 'number' ? use.save.dc : 8 + p.pb + (use.save.dc === 'spell' ? (p.mods[spellAbil(c, p)] || 0) + p.spellDC : Math.max(...String(use.save.dc).split('|').map(a => p.mods[a] || 0)));
@@ -1018,7 +1020,7 @@
       if (A.over && kind !== 'heal') parts.forEach(x => { x.dice = String(F.diceMax(x.dice)); });   // Overchannel: the spell's damage dice at their maximum
       if (kind !== 'heal') picksNow().forEach(x => { if (x.dice) parts.push({ label: x.name, dice: T.resolveDice(x.dice, c), type: typeOf(x, sd.type) }); });
       // Supreme Healing: healing dice of a spell or Channel Divinity use their maximum. Disciple of Life: a slot spell heals 2 + slot level more.
-      if (kind === 'heal' && p.of('maxHealing').length && (!A.sp.feature || /^Channel Divinity/.test(A.sp.name))) parts.forEach(x => { x.dice = String(F.diceMax(x.dice)); });
+      if (kind === 'heal' && p.of('maxHealing').some(f => !f.atZero || +((S.roster[A.ally] || HERO()).char.hp) === 0) && (!A.sp.feature || /^Channel Divinity/.test(A.sp.name))) parts.forEach(x => { x.dice = String(F.diceMax(x.dice)); });
       if (kind === 'heal' && p.hooks.discipleOfLife && A.slot > 0 && !A.sp.feature) parts.push({ label: 'Disciple of Life', dice: String(2 + A.slot + (A.high ? 1 : 0)), type: '' });
       return { name: A.sp.name, bonus: A.atk != null ? +A.atk : p.pb + p.mods[ab] + (p.spellAtk || 0), dc: A.dc || 8 + p.pb + p.mods[ab] + p.spellDC, parts, type: tm(sd.type), crit: 20, kind, hits: sd.hits, m };
     }
@@ -1221,6 +1223,7 @@
       const hits = A.outcome === 'multi' ? (A.multi || []).map(id => [S.enemies.find(e => e.id == id), A.msaves[id] === 'fail' ? 1 : A.def && A.def.saveHalf ? 0.5 : 0]).filter(x => x[0] && x[1]) : target ? [[target, 1]] : [];
       const res = hits.map(([t, f]) => [t, damageFoe(t, parts.map(x => Object.assign({}, x, { amount: Math.floor(x.amount * f) })), { crit: A.outcome === 'crit' }), f]);
       const one = res.length === 1 ? res[0][1].total : total, dealt = res.reduce((s, r) => s + r[1].total, 0);
+      C().lastDealt = dealt;   // LAST in a feature's use: the damage you just dealt (Vampiric Bite's heal)
       msg = `<b>${esc(n.name)}</b> ${A.outcome === 'crit' ? 'crits' : 'hits'}${res.length === 1 ? ` ${esc(res[0][0].name)}` : ''} for <b>${one}</b>${res.length === 1 && one !== total ? ` (of ${total})` : ''} ${esc([...new Set(parts.map(x => x.type).filter(Boolean))].join(' + '))}${A.outcome === 'saved' ? ' (saved: half)' : A.outcome === 'miss' ? ' (missed: half, Potent Cantrip)' : ''}${note}${extra.length ? ` <span class="muted">(+ ${esc(extra.map(x => x.text).join(', '))})</span>` : ''}${noteHtml(hostNotes.concat(...res.map(r => r[1].notes)))}`;
       if (res.length === 1) msg += ` → ${res[0][0].hp}/${res[0][0].maxHp} HP${res[0][0].hp <= 0 ? ' <b>Down!</b>' : ''}`;
       else if (res.length > 1) msg += '<br>' + res.map(([t, r, f]) => `${esc(t.name)} takes ${r.total}${f < 1 ? ' (half)' : ''} → ${t.hp}/${t.maxHp}${t.hp <= 0 ? ' <b>Down!</b>' : ''}`).join('<br>');

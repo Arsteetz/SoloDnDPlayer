@@ -631,7 +631,8 @@
       if (![].concat(d.kind || 'save').includes(s.kind) || (d.abil && ![].concat(d.abil).includes(s.o.ability))) return;
       const res = d.res || e.name;   // res: another feature's uses (Greater Mystic Insight spends Mystic Insight)
       if (left(h, res) < 1 || (d.reaction && !h.reactionFree())) return;
-      const flat = /^(STR|DEX|CON|INT|WIS|CHA)$/.test(d.dice) ? Math.max(1, h.p.mods[d.dice.toLowerCase()] || 0) : 0;
+      const flat = d.dice === 'ALLIES' ? Math.min(5, h.allies ? h.allies() : 0) : /^(STR|DEX|CON|INT|WIS|CHA)$/.test(d.dice) ? Math.max(1, h.p.mods[d.dice.toLowerCase()] || 0) : 0;   // ALLIES: one per ally in the party, max 5 (Strength in Unity)
+      if (d.dice === 'ALLIES' && !flat) return;
       if (s.o.dc - s.total > (flat || diceMax(d.dice))) return;                      // out of the die's reach: kept
       if (h.askReroll ? !h.askReroll(e.name, { kind: s.kind, d20: s.d20, total: s.total, dc: s.o.dc, ability: s.o.ability }) : !h.auto) return;
       const n = flat || h.roll(d.dice).total;
@@ -1389,6 +1390,7 @@
   function dcOf(h, spec, wp, cls) {
     if (typeof spec === 'number') return spec;
     if (spec === 'spell') return spellDCOf(h, cls);
+    if (/PB/.test(String(spec))) return String(spec).split('+').reduce((n, x) => n + (x.trim() === 'PB' ? h.p.pb : +x || 0), 0);   // '13+PB' (a Dark Gift's drawback)
     if (spec === 'weapon') return 8 + h.p.pb + (h.p.mods[(wp && wp.ability) || 'str'] || 0);
     const abils = String(spec || 'str').split('|').filter(a => ABILS.includes(a));
     return 8 + h.p.pb + Math.max(...(abils.length ? abils : ['str']).map(a => h.p.mods[a] || 0));

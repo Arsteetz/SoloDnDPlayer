@@ -73,6 +73,7 @@
       selfSave: (abil, dc, label) => h.save({ id: 'self' }, abil, dc, label),
       cond: (t, n, on) => { const x = enemy(t) || ally(t); if (!x) return; x.conditions = x.conditions || {}; x.conditions[n] = !!on; say(`${x.name || 'Target'}: ${on ? '' : 'no longer '}${n}.`); },
       hasCond: n => !!(c.conditions || {})[n],
+      exhaust: n => { const was = +c.exhaustion || 0; c.exhaustion = n === 'all' ? 0 : Math.max(0, Math.min(6, was + n)); if (c.exhaustion !== was) say(`Exhaustion ${was} → ${c.exhaustion}.`); },
       // through the enemy's defenses (resistance, absorption, Undead Fortitude: env.damageFoe, the app's own) when the app gives it
       dmg: (t, amount, type, label) => { const e = enemy(t); if (!e || !amount) return; const d = env.damageFoe ? env.damageFoe(e, [{ amount, type: String(type || '').toLowerCase() }]) : (T.applyDamage(e, amount), { total: amount, notes: [] });
         say(`${label}: ${d.total} ${type} damage to ${e.name} → ${e.hp}/${e.maxHp} HP.${d.notes.length ? ` ${d.notes.join('; ')}.` : ''}`); },
@@ -111,8 +112,8 @@
   }
   // A d20 Test the app rolled: rerolls and bonuses (Halfling Luck, Indomitable, Lucky...). r: { nat, total }. Returns { nat, total, note }.
   function onD20(c, p, env, kind, r, o = {}) {
-    const x = F.rules.onD20(host(c, p, env), kind, { d20: r.nat, total: r.total }, o);
-    return x ? { nat: x.d20, total: x.total, note: x.note, forceHit: x.forceHit } : { nat: r.nat, total: r.total, note: '' };
+    const h = host(c, p, env), x = F.rules.onD20(h, kind, { d20: r.nat, total: r.total }, o), more = (h.notes || []).join(' ');   // what a pack's onRoll said (a Dark Gift's drawback)
+    return x ? { nat: x.d20, total: x.total, note: [x.note, more].filter(Boolean).join(' '), forceHit: x.forceHit } : { nat: r.nat, total: r.total, note: more };
   }
   // A d20 test's extra dice from effects (Bless +1d4, Bane -1d4), rolled: { total, text }
   const fxDice = list => { const rs = list.map(x => { const neg = /^-/.test(x.dice), r = T.roll(String(x.dice).replace(/^[+-]/, '')); return { n: neg ? -r.total : r.total, src: x.src }; });
@@ -141,7 +142,7 @@
     const h = host(c, p, env), r = F.rules.onDamaged(h, adj.parts, ctx);
     const total = r.parts.reduce((s, x) => s + x.amount, 0), was = +c.hp, buffer = was + (+c.tempHp || 0);
     T.applyDamage(c, total);
-    if (was > 0 && +c.hp === 0) { const keep = F.rules.onDropToZero(h, { killed: ctx.killed }); if (keep > 0) { c.hp = keep; h.notes.push(`Still up with ${keep} HP.`); } }
+    if (was > 0 && +c.hp === 0) { const keep = F.rules.onDropToZero(h, { killed: ctx.killed, damage: total }); if (keep > 0) { c.hp = keep; h.notes.push(`Still up with ${keep} HP.`); } }
     // Gift of the Protectors: a party member named in a warlock's Book of Shadows drops to 1 HP instead (once each per Long Rest)
     if (was > 0 && +c.hp === 0 && !ctx.killed && c.name && total - buffer < maxHp(c, p)) { const w = (env.roster || []).find(x => (x.giftNames || []).includes(c.name) && !(x.giftUsed || []).includes(c.name) && F.derive(x).has('Gift of the Protectors'));
       if (w) { c.hp = 1; w.giftUsed = (w.giftUsed || []).concat(c.name); h.notes.push(`Gift of the Protectors (${w.name || 'warlock'}'s Book of Shadows): drops to 1 HP instead.`); } }
