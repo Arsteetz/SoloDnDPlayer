@@ -300,3 +300,14 @@ console.log('exhaustion and heroic inspiration tests passed');
   const c = make({ species: 'Human', cls: 'Fighter', level: 3, sub: 'Champion' }), hp = +c.hp;
   assert.equal(H.takeDamage(c, F.derive(c), { underwater: true }, [{ amount: 9, type: 'fire' }]).total, 4); assert.equal(H.takeDamage(c, F.derive(c), {}, [{ amount: 9, type: 'fire' }]).total, 9);
 }
+
+// SRD buff spells put their effect on the creature they touch: Stoneskin's Resistances, Mind Blank's Immunities, Fly's Speed, Darkvision; Regenerate heals.
+{
+  const S = globalThis.SRDEngine.findSpell, h = make({ species: 'Human', cls: 'Fighter', level: 5 });
+  h.spellFx = ['Stoneskin', 'Mind Blank', 'Fly', 'Darkvision'].map(n => ({ name: n, mods: S(n).effect.mods }));
+  const p = F.derive(h), ofT = t => p.of(t).flatMap(x => [].concat(x.value));
+  assert.ok(['bludgeoning', 'piercing', 'slashing'].every(t => ofT('resist').includes(t)), 'Stoneskin');
+  assert.ok(ofT('immune').includes('psychic') && ofT('condImmune').includes('charmed'), 'Mind Blank');
+  assert.ok(p.senses.includes('Fly Speed 60 ft') && p.senses.includes('Darkvision 150 ft'), p.senses.join());
+  assert.equal(S('Fly').effect.upcastTargets, 1); assert.equal(S('Regenerate').heal.dice, '4d8+15');
+}

@@ -44,6 +44,11 @@
     'Divine Favor': { onHit: { dice: '1d4', type: 'Radiant', appliesTo: 'any' } },
     'True Strike': { onHit: { dice: { 5: '1d6', 11: '2d6', 17: '3d6' }, type: 'Radiant', appliesTo: 'any', once: 'hit', turns: 1 } },
     'Magic Weapon': { effect: ally({ attackBonus: { 2: 1, 3: 2, 6: 3 }, damageBonus: { 2: 1, 3: 2, 6: 3 } }) },
+    // what a buff spell gives the creature it touches (Stoneskin, Mind Blank...), and Regenerate's healing; the rest of their text stays by hand
+    'Stoneskin': { effect: ally({ resist: ['bludgeoning', 'piercing', 'slashing'] }) }, 'Mind Blank': { effect: ally({ immune: ['psychic', 'charmed'] }, 14400) },
+    'Protection from Poison': { effect: ally({ resist: ['poison'] }) }, 'Aura of Life': { effect: { who: 'self', turns: 100, mods: { resist: ['necrotic'] } } },
+    'Fly': { effect: ally({ flySpeed: 60 }, 100, { upcastTargets: 1 }) }, 'Darkvision': { effect: ally({ sense: 'Darkvision 150 ft' }, 4800) },
+    'True Seeing': { effect: ally({ sense: 'Truesight 120 ft' }) }, 'Regenerate': { heal: { dice: '4d8+15', addMod: false } },
     'Aid': { effect: { who: 'allies', targets: 3, turns: 4800, mods: { maxHp: { 2: 5, 3: 10, 4: 15, 5: 20, 6: 25, 7: 30, 8: 35, 9: 40 } } } },
     'Find Steed': { heal: undefined, summon: {} }, 'Find Familiar': { summon: { filter: { type: 'Beast', maxCr: 0 } } }, 'Giant Insect': { summon: {} }, 'Animate Objects': { summon: {} }, 'Summon Dragon': { summon: {} },
     'Animate Dead': { summon: { monster: ['Skeleton', 'Zombie'], count: { 3: 1, 4: 3, 5: 5, 6: 7, 7: 9, 8: 11, 9: 13 } } }, 'Create Undead': { summon: { monster: ['Ghoul'], count: { 6: 3, 7: 4, 8: 5, 9: 6 } } },
