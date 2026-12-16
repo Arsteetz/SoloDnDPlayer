@@ -288,11 +288,11 @@
       { name: 'Fast Movement', level: 5, text: '+10 ft Speed without Heavy armor. Applied automatically.', fx: [{ type: 'speed', value: 10, when: 'notHeavy' }] },
       { name: 'Feral Instinct', level: 7, text: 'Advantage on Initiative. Applied automatically.', fx: [{ type: 'adv', target: 'initiative' }] },
       { name: 'Instinctive Pounce', level: 7, text: 'As part of the Bonus Action to enter Rage, move up to half your Speed. Added to your movement automatically.' },
-      { name: 'Brutal Strike', level: 9, text: 'With Reckless Attack, give up Advantage on one STR attack: on a hit +1d10 damage and a Brutal Strike effect: Forceful Blow (push 15 ft, then move half your Speed toward it) or Hamstring Blow (its Speed -15 ft until your next turn). Used automatically on your first reckless attack each turn (the app picks Hamstring Blow).', hook: 'brutalStrike' },
+      { name: 'Brutal Strike', level: 9, text: 'With Reckless Attack, give up Advantage on one STR attack: on a hit +1d10 damage and a Brutal Strike effect: Forceful Blow (push 15 ft, then move half your Speed toward it) or Hamstring Blow (its Speed -15 ft until your next turn). Pick the effect in the attack dialog when you hit (once a turn).', hook: 'brutalStrike' },
       { name: 'Relentless Rage', level: 11, text: 'Dropping to 0 HP while raging: DC 10 CON save (+5 each use, resets on a rest) to drop to twice your level in HP instead. Applied automatically.', hook: 'relentlessRage' },
-      { name: 'Improved Brutal Strike', level: 13, text: 'New Brutal Strike effects: Staggering Blow (Disadvantage on its next saving throw, and no Opportunity Attacks, until your next turn) and Sundering Blow (the next attack roll by another creature against it before your next turn gets +5). The app picks Staggering Blow.' },
+      { name: 'Improved Brutal Strike', level: 13, text: 'New Brutal Strike effects: Staggering Blow (Disadvantage on its next saving throw, and no Opportunity Attacks, until your next turn) and Sundering Blow (the next attack roll by another creature against it before your next turn gets +5). Both are offered in the Brutal Strike picker when you hit.' },
       { name: 'Persistent Rage', level: 15, uses: 1, recharge: 'long', text: 'When you roll Initiative, regain all Rage uses (1/Long Rest). Rage lasts 10 minutes without extending. Applied automatically.', hook: 'persistentRage' },
-      { name: 'Improved Brutal Strike', level: 17, text: 'Brutal Strike deals 2d10 extra damage, and you use two different Brutal Strike effects on it. Applied automatically (Staggering Blow and Hamstring Blow).' },
+      { name: 'Improved Brutal Strike', level: 17, text: 'Brutal Strike deals 2d10 extra damage, and you use two different Brutal Strike effects on it: the picker takes two (the 2d10 counts once).' },
       { name: 'Indomitable Might', level: 18, text: 'A STR check or save total below your STR score uses the score instead. Applied automatically.', fx: [{ type: 'minTotal', target: 'str' }] },
       { name: 'Primal Champion', level: 20, text: 'STR and CON +4 (max 25). Applied at level-up.', fx: [{ type: 'abil', target: 'str', value: 4, max: 25 }, { type: 'abil', target: 'con', value: 4, max: 25 }] }
     ],
@@ -305,7 +305,7 @@
       { name: 'Countercharm', level: 7, act: 'reaction', text: 'Reaction: you or an ally within 30 ft rerolls a failed save against Charmed or Frightened with Advantage. Used automatically for you.', hook: 'countercharm' },
       { name: 'Magical Secrets', level: 10, text: 'Prepare spells from the Bard, Cleric, Druid and Wizard lists.', spellLists: ['Cleric', 'Druid', 'Wizard'] },
       { name: 'Superior Inspiration', level: 18, text: 'When you roll Initiative, regain Bardic Inspiration up to 2 uses. Applied automatically.', hook: 'superiorInspiration' },
-      { name: 'Words of Creation', level: 20, text: 'Power Word Heal and Power Word Kill always prepared; can target a second creature.', spells: { 20: ['Power Word Heal', 'Power Word Kill'] }, spellsFree: false }
+      { name: 'Words of Creation', level: 20, text: 'Power Word Heal and Power Word Kill always prepared; each can target a second creature within 10 ft of the first (a button in the cast dialog once the first is done).', spells: { 20: ['Power Word Heal', 'Power Word Kill'] }, spellsFree: false, extraTarget: ['Power Word Heal', 'Power Word Kill'] }
     ],
     Cleric: [
       { name: 'Divine Order', level: 1, text: 'Choose a sacred role.', choices: [
@@ -330,7 +330,8 @@
         { name: 'Magician', text: 'One extra cantrip. Add WIS (min +1) to Arcana and Nature checks.', note: 'Extra Druid Cantrip', cantrips: 1, fx: [{ type: 'passiveBuff', target: 'skill_arcana', mod: 'wis' }, { type: 'passiveBuff', target: 'skill_nature', mod: 'wis' }] },
         { name: 'Warden', text: 'Martial weapons and Medium armor training.', note: 'Proficiencies: Martial Weapons, Medium Armor' }] },
       { name: 'Wild Shape', level: 2, uses: { 2: 2, 6: 3, 17: 4 }, recharge: 'shortOne', act: 'bonus', text: 'Bonus Action: take a Beast form you know for half your level in hours; gain Temp HP equal to your Druid level. You know 4 forms of CR 1/4 or lower without a Fly Speed (6 forms up to CR 1/2 at level 4; 8 forms up to CR 1, Fly Speed allowed, at level 8). You keep your HP, Hit Dice, INT, WIS, CHA, class features and proficiencies; you can\'t cast spells in the form.', use: { tempHp: 'LEVEL' } },
-      { name: 'Wild Companion', level: 2, text: 'Spend a slot or a Wild Shape use to cast Find Familiar.', spells: { 2: ['Find Familiar'] }, spellsFree: false },
+      { name: 'Wild Companion', level: 2, act: 'magic', text: 'Cast Find Familiar with a spell slot (Spells page), or press this button to spend a Wild Shape use instead. The familiar is Fey and lasts half your Druid level in hours.', spells: { 2: ['Find Familiar'] }, spellsFree: false,
+        use: { cast: 'Find Familiar', cost: { res: 'Wild Shape', n: 1 } }, summonBoost: { spell: 'Find Familiar', via: 'Wild Companion', asType: 'Fey', note: 'It lasts half your Druid level in hours.' } },
       { name: 'Wild Resurgence', level: 5, uses: 1, recharge: 'long', act: 'free', text: 'Once on each of your turns, with no Wild Shape uses left, spend a spell slot (no action) to gain one. Or spend a Wild Shape use (no action) for a level 1 spell slot, once per Long Rest.',
         options: [{ name: 'Spell slot to Wild Shape use', free: true, text: 'Needs no Wild Shape uses left. Once per turn.', use: { slotToRes: 'Wild Shape', whenEmpty: true, once: 'turn' } },
           { name: 'Wild Shape use to a level 1 slot', text: 'Once per Long Rest.', use: { resToSlot: { res: 'Wild Shape', level: 1 } } }] },
@@ -407,7 +408,7 @@
       { name: 'Roving', level: 6, text: '+10 ft Speed without Heavy armor; Climb and Swim Speed. Applied automatically.', fx: [{ type: 'speed', value: 10, when: 'notHeavy' }] },
       { name: 'Expertise', level: 9, text: 'Expertise in two more skills. You choose them when you gain this feature (or tick the E box).', expertise: { 9: 2 } },
       { name: 'Tireless', level: 10, uses: 'wisMod', recharge: 'long', act: 'magic', text: 'Magic action: gain 1d8 + WIS Temp HP. A Short Rest removes 1 Exhaustion.', use: { tempHp: '1d8+WIS' } },
-      { name: 'Relentless Hunter', level: 13, text: "Damage can't break your concentration on Hunter's Mark." },
+      { name: 'Relentless Hunter', level: 13, text: "Damage can't break your concentration on Hunter's Mark. Applied automatically.", fx: [{ type: 'keepConcentration', spell: "Hunter's Mark" }] },
       { name: "Nature's Veil", level: 14, uses: 'wisMod', recharge: 'long', act: 'bonus', text: 'Bonus Action: Invisible until the end of your next turn.', use: { condition: 'invisible', turns: 1 } },
       { name: 'Precise Hunter', level: 17, text: "Advantage on attacks against the creature marked by your Hunter's Mark. Applied automatically." },
       { name: 'Feral Senses', level: 18, text: 'Blindsight 30 ft.', fx: [{ type: 'sense', value: 'Blindsight 30ft' }] },
@@ -434,12 +435,12 @@
       { name: 'Stroke of Luck', level: 20, uses: 1, recharge: 'short', text: 'Turn a failed d20 Test into a 20. Used automatically on a missed attack or failed save.', hook: 'strokeOfLuck' }
     ],
     Sorcerer: [
-      { name: 'Innate Sorcery', level: 1, uses: 2, recharge: 'long', act: 'bonus', endsOn: 'combat', text: 'Bonus Action for 1 minute: +1 spell save DC and Advantage on Sorcerer spell attacks.', toggle: { endsOn: 'combat', fx: [{ type: 'adv', target: 'attack_spell' }, { type: 'spellDC', value: 1 }] } },
+      { name: 'Innate Sorcery', level: 1, uses: 2, recharge: 'long', act: 'bonus', endsOn: 'combat', text: 'Bonus Action for 1 minute: +1 spell save DC and Advantage on Sorcerer spell attacks.', orCost: { res: 'Font of Magic', n: 2, needs: 'Sorcery Incarnate' }, toggle: { endsOn: 'combat', fx: [{ type: 'adv', target: 'attack_spell' }, { type: 'spellDC', value: 1 }] } },
       { name: 'Font of Magic', level: 2, uses: 'level', recharge: 'long', pool: true, text: 'Sorcery Points (equal to your level): turn slots into points or points into slots (2/3/5/6/7 points for a level 1-5 slot).', options: [{ name: 'Create a spell slot', use: { makeSlot: true } }, { name: 'Turn a slot into points', use: { burnSlot: true } }] },
-      { name: 'Metamagic', level: 2, text: 'Learn 2 Metamagic options (4 at 10, 6 at 17): Careful, Distant, Empowered, Extended, Heightened, Quickened, Seeking, Subtle, Transmuted, Twinned.', metamagic: { 2: 2, 10: 4, 17: 6 } },
+      { name: 'Metamagic', level: 2, text: 'Learn 2 Metamagic options (4 at 10, 6 at 17): Careful, Distant, Empowered, Extended, Heightened, Quickened, Seeking, Subtle, Transmuted, Twinned. They are offered in the cast dialog (Empowered by the damage roll, Seeking on a missed spell attack) and spend the Sorcery Points when the spell is cast.', metamagic: { 2: 2, 10: 4, 17: 6 } },
       { name: 'Sorcerous Restoration', level: 5, uses: 1, recharge: 'long', text: 'On a Short Rest, regain Sorcery Points up to half your level (1/Long Rest). Applied automatically.', hook: 'sorcerousRestoration' },
-      { name: 'Sorcery Incarnate', level: 7, text: 'Spend 2 Sorcery Points to use Innate Sorcery with no uses left; two Metamagic options per spell while it\'s active.' },
-      { name: 'Arcane Apotheosis', level: 20, text: 'While Innate Sorcery is active, one Metamagic option per turn costs no points.' }
+      { name: 'Sorcery Incarnate', level: 7, text: 'Spend 2 Sorcery Points to use Innate Sorcery with no uses left; two Metamagic options per spell while it\'s active. Applied automatically (the Innate Sorcery switch takes the points, the cast dialog takes two options).' },
+      { name: 'Arcane Apotheosis', level: 20, text: 'While Innate Sorcery is active, one Metamagic option per turn costs no points. Applied automatically in the cast dialog.' }
     ],
     Warlock: [
       { name: 'Eldritch Invocations', level: 1, text: 'Gain Invocations (1 at level 1, 3 at 2, 5 at 5, 6 at 7, 7 at 9, 8 at 12, 9 at 15, 10 at 18).', invocations: { 1: 1, 2: 3, 5: 5, 7: 6, 9: 7, 12: 8, 15: 9, 18: 10 } },
@@ -530,7 +531,7 @@
       { name: 'Draconic Spells', level: 3, text: 'Always prepared: Alter Self, Chromatic Orb, Command, Dragon\'s Breath (3); Fear, Fly (5); Arcane Eye, Charm Monster (7); Legend Lore, Summon Dragon (9).' },
       { name: 'Elemental Affinity', level: 6, text: 'Pick Acid, Cold, Fire, Lightning or Poison: Resistance to it, and add CHA to one damage roll of spells of that type.', choices: ['acid', 'cold', 'fire', 'lightning', 'poison'].map(t => ({ name: t[0].toUpperCase() + t.slice(1), text: `Resistance to ${t}; add CHA to one damage roll of spells that deal ${t} damage.`, fx: [{ type: 'resist', value: [t] }, { type: 'dmgBonus', target: 'spell', dmgType: t, value: 'chaRaw' }] })) },
       { name: 'Dragon Wings', level: 14, uses: 1, recharge: 'long', act: 'bonus', text: 'Bonus Action: Fly Speed 60 ft for 1 hour (or spend 3 Sorcery Points to use again).', toggle: { endsOn: 'combat', fx: [{ type: 'sense', value: 'Flying 60ft' }] } },
-      { name: 'Dragon Companion', level: 18, uses: 1, recharge: 'long', text: 'Cast Summon Dragon once per Long Rest without a slot or Concentration (1 minute).' }] },
+      { name: 'Dragon Companion', level: 18, uses: 1, recharge: 'long', act: 'magic', text: 'Cast Summon Dragon once per Long Rest without a slot or Concentration (1 minute). The button casts it and brings the dragon.', use: { cast: 'Summon Dragon', noConc: true } }] },
     'Fiend Patron': { cls: 'Warlock', features: [
       { name: "Dark One's Blessing", level: 3, text: 'When you drop an enemy to 0 HP, gain CHA + Warlock level Temp HP. Applied automatically.', hook: 'darkOnesBlessing' },
       { name: 'Fiend Spells', level: 3, text: 'Always prepared: Burning Hands, Command, Scorching Ray, Suggestion (3); Fireball, Stinking Cloud (5); Fire Shield, Wall of Fire (7); Geas, Insect Plague (9).' },
@@ -559,7 +560,10 @@
     'Gaze of Two Minds': { min: 5, text: 'Perceive through a willing creature\'s senses.' },
     'Gift of the Depths': { min: 5, spells: { 5: ['Water Breathing'] }, spellsFree: true, text: 'Breathe underwater, Swim Speed; Water Breathing once per Long Rest.' },
     'Gift of the Protectors': { min: 9, needs: 'Pact of the Tome', text: 'Creatures named in your Book of Shadows drop to 1 HP instead of 0 (once each per Long Rest).' },
-    'Investment of the Chain Master': { min: 5, needs: 'Pact of the Chain', text: 'Your familiar gains a fly or swim speed, uses your save DC, and can attack as a Bonus Action.' },
+    'Investment of the Chain Master': { min: 5, needs: 'Pact of the Chain', act: 'reaction', text: 'Your familiar gains a Fly or Swim Speed of 40 ft, uses your spell save DC, can attack when you command it with a Bonus Action, and its damage can be Necrotic or Radiant. Reaction (this button): when it takes damage, it has Resistance to that damage.',
+      use: { note: 'Your familiar has Resistance to the damage it just took: halve it on its sheet.' },
+      summonBoost: { spell: 'Find Familiar', speed: 'fly 40ft, swim 40ft', note: 'Uses your spell save DC; your Bonus Action commands it to attack (with its Reaction otherwise); its damage can be Necrotic or Radiant.',
+        features: [{ name: 'Investment of the Chain Master', desc: 'Your warlock can command you to take the Attack action with a Bonus Action. Your attacks can deal Necrotic or Radiant damage instead of their normal type. Your saving throw DCs use your warlock\'s spell save DC.' }] } },
     'Lessons of the First Ones': { min: 2, repeatable: true, text: 'Gain an Origin feat.' },
     'Lifedrinker': { min: 9, needs: 'Pact of the Blade', text: 'Once per turn on a pact-weapon hit, +1d6 Necrotic, Psychic or Radiant damage, and you can spend a Hit Die to heal.', hook: 'lifedrinker' },
     'Mask of Many Faces': { min: 2, spells: { 2: ['Disguise Self'] }, spellsAtWill: true, text: 'Cast Disguise Self at will.' },
@@ -567,8 +571,11 @@
     'Misty Visions': { min: 2, spells: { 2: ['Silent Image'] }, spellsAtWill: true, text: 'Cast Silent Image at will.' },
     'One with Shadows': { min: 5, spells: { 5: ['Invisibility'] }, spellsAtWill: true, text: 'In Dim Light or Darkness, cast Invisibility on yourself without a slot.' },
     'Otherworldly Leap': { min: 2, spells: { 2: ['Jump'] }, spellsAtWill: true, text: 'Cast Jump on yourself at will.' },
-    'Pact of the Blade': { min: 1, text: 'Conjure a pact weapon; use CHA for its attack and damage rolls; it can deal Necrotic, Psychic or Radiant damage.', fx: [{ type: 'pactWeapon' }] },
-    'Pact of the Chain': { min: 1, spells: { 1: ['Find Familiar'] }, spellsAtWill: true, text: 'Find Familiar with special forms; the familiar can attack with its Reaction.' },
+    'Pact of the Blade': { min: 1, act: 'bonus', text: 'Bonus Action: conjure a pact weapon (any Simple or Martial melee weapon, picked with the Conjure button), or bond with a magic weapon you touch; use CHA for its attack and damage rolls; it can deal Necrotic, Psychic or Radiant damage. Press the button again to dismiss it.', fx: [{ type: 'pactWeapon' }],
+      use: { weapon: { name: 'Pact Weapon', pick: { range: 'melee', cat: ['simple', 'martial'] }, types: ['Necrotic', 'Psychic', 'Radiant'] } } },
+    'Pact of the Chain': { min: 1, spells: { 1: ['Find Familiar'] }, spellsAtWill: true, text: 'Find Familiar as a Magic action without a slot, with special forms (Imp, Pseudodragon, Quasit, Skeleton, Slaad Tadpole, Sphinx of Wonder, Sprite, Venomous Snake) offered when you cast it; the familiar can attack with its Reaction when you forgo one of your attacks.',
+      summonAlso: { 'Find Familiar': ['Imp', 'Pseudodragon', 'Quasit', 'Skeleton', 'Slaad Tadpole', 'Sphinx of Wonder', 'Sprite', 'Venomous Snake'] },
+      summonBoost: { spell: 'Find Familiar', features: [{ name: 'Pact of the Chain', desc: 'When your warlock takes the Attack action, they can forgo one of their attacks so you make one attack of your own with your Reaction.' }] } },
     'Pact of the Tome': { min: 1, text: 'Book of Shadows: three cantrips and two level 1 rituals.' },
     'Repelling Blast': { min: 2, text: 'A Warlock cantrip hit can push a Large or smaller creature 10 ft.' },
     'Thirsting Blade': { min: 5, needs: 'Pact of the Blade', text: 'Attack twice with your pact weapon with the Attack action.', fx: [{ type: 'attacks', value: 2 }] },
@@ -577,16 +584,16 @@
     'Witch Sight': { min: 15, text: 'Truesight 30 ft.', fx: [{ type: 'sense', value: 'Truesight 30ft' }] }
   };
   const METAMAGIC = {
-    'Careful Spell': '1 SP: chosen creatures succeed on the spell\'s save (and take no damage from half-damage spells).',
-    'Distant Spell': '1 SP: double the range (touch becomes 30 ft).',
-    'Empowered Spell': '1 SP: reroll up to CHA-mod damage dice.',
-    'Extended Spell': '1 SP: double the duration; Advantage on Concentration saves for it.',
-    'Heightened Spell': '2 SP: one target has Disadvantage on its first save.',
-    'Quickened Spell': '2 SP: cast a 1-action spell as a Bonus Action.',
-    'Seeking Spell': '1 SP: reroll a missed spell attack.',
-    'Subtle Spell': '1 SP: no Verbal, Somatic or Material components.',
-    'Transmuted Spell': '1 SP: change the damage type (acid, cold, fire, lightning, poison, thunder).',
-    'Twinned Spell': '1 SP: a single-target spell gets one more target (by upcasting by one level).'
+    'Careful Spell': '1 SP: up to CHA-mod creatures you choose succeed on the spell\'s save (and take no damage from half-damage spells). Logged with the cast.',
+    'Distant Spell': '1 SP: double the range (touch becomes 30 ft). Logged with the cast.',
+    'Empowered Spell': '1 SP: reroll up to CHA-mod damage dice (the low ones, in Auto mode). A box by the damage roll; works with another option.',
+    'Extended Spell': '1 SP: double the duration; Advantage on Concentration saves for it. Applied automatically.',
+    'Heightened Spell': '2 SP: one target has Disadvantage on its first save (the first target picked). Applied automatically.',
+    'Quickened Spell': '2 SP: cast a 1-action spell as a Bonus Action. The turn bar counts the Bonus Action.',
+    'Seeking Spell': '1 SP: reroll a missed spell attack. Offered on the miss; works with another option.',
+    'Subtle Spell': '1 SP: no Verbal, Somatic or Material components (casting it doesn\'t reveal you).',
+    'Transmuted Spell': '1 SP: change the damage type (acid, cold, fire, lightning, poison, thunder). Pick it in the cast dialog.',
+    'Twinned Spell': '1 SP: a spell that takes one more target per slot level above its own takes one more.'
   };
 
   // ------------------------------------------------------------------

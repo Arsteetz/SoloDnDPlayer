@@ -437,8 +437,10 @@
     const L = clampL(b.level), p = F.derive(sheet || derive(b)), out = [];
     partsOf(b).map(x => RIDERS[x.cls]).filter(Boolean).filter(n => n !== 'Divine Smite' || lvIn(b, 'Paladin') >= 2).map(n => T.RIDER_PRESETS.find(x => x.name === n)).filter(Boolean).forEach(r => out.push(r));   // Hunter's Mark has no preset any more: casting it adds its rider
     Object.keys(T.HOOK_RIDERS).filter(h => p.hooks[h]).forEach(h => { const r = T.HOOK_RIDERS[h]; const e = p.hooks[h], dice = o => String(F.dice(o.dice, e.ctx || p.ctx));
+      const lv = (e.ctx || p.ctx).level || L;   // options that arrive at a higher level (min), and a multi that grows with it ({ 17: 2 })
       out.push(Object.assign({ limit: 'turn', appliesTo: 'any' }, r, { name: e.choice ? e.choice.name : e.name, ask: String((e.choice || e.def).text || '').replace(/ ?(Applied|Used) automatically[^.]*\./, ''),
-        options: r.options.map(o => Object.assign({}, o, o.dice ? { label: `${o.label} +${dice(o)}`.trim(), dice: dice(o) } : {})) })); });
+        multi: typeof r.multi === 'object' ? F.scale(r.multi, { level: lv }) || undefined : r.multi,
+        options: r.options.filter(o => !o.min || lv >= o.min).map(o => Object.assign({}, o, o.dice ? { label: `${o.label} +${dice(o)}`.trim(), dice: dice(o) } : {})) })); });
     // Cunning Strike: trade Sneak Attack dice for an effect (two at Rogue 11), DC 8 + DEX + PB
     if (p.hooks.cunningStrike) { const dc = 8 + p.pb + p.mods.dex, rl = p.classLevel ? p.classLevel('Rogue') : L;
       out.push({ name: 'Cunning Strike', appliesTo: 'any', limit: 'none', multi: rl >= 11 ? 2 : 1, ask: `With Sneak Attack only: each effect costs Sneak Attack dice. Save DC ${dc}.${rl >= 11 ? ' Up to two effects.' : ''}`,

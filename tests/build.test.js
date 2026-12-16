@@ -40,6 +40,8 @@ assert.deepEqual(B.ridersFor(mk('Rogue', 1)).map(r => r.name), ['Sneak Attack'])
 // on-hit features the engine knows by hook become riders, with dice for the level and what they cost
 const stun = B.ridersFor(mk('Monk', 5)).find(r => r.name === 'Stunning Strike'); assert.ok(stun && stun.cost.res === "Monk's Focus" && stun.limit === 'turn');
 assert.equal(B.ridersFor(mk('Barbarian', 17)).find(r => r.name === 'Brutal Strike').options[0].dice, '2d10');
+{ const bs = L => B.ridersFor(mk('Barbarian', L)).find(r => r.name === 'Brutal Strike');   // Improved Brutal Strike: Staggering and Sundering at 13, two effects at 17
+  assert.deepEqual([bs(9).options.length, bs(13).options.length, bs(9).multi, bs(17).multi], [2, 4, undefined, 2]); assert.ok(bs(17).diceOnce); }
 
 // Features that make you pick several things: Expertise goes on the sheet, Weapon Mastery to the engine.
 const rogue = mk('Rogue', 6, { picks: { 'Expertise: expertise': ['stealth', 'athletics'], 'Weapon Mastery': ['Dagger', 'Shortbow'] } });

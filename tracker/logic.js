@@ -63,6 +63,16 @@
     return { total: Math.max(0, r.total + now - best.v), text: r.text.slice(0, best.at) + best.m.replace(/\[[\d,]+\]/, `[${vals.join(',')}]`) + r.text.slice(best.at + best.m.length), was: best.v, now, d: best.d };
   }
   const worstDie = r => { const x = rerollWorst(r, () => 0); return x && { v: x.was, d: x.d }; };
+  // Empowered Spell: roll again up to n of a roll's dice, the ones under their average first (each once). Returns { total, text, n } (n: dice rolled again).
+  function rerollLow(r, n, rng = Math.random) {
+    const dice = []; let m; const re = /([+-]?)(\d+)d(\d+)\[([\d,]+)\]/g;
+    while ((m = re.exec(r.text))) if (m[1] !== '-') m[4].split(',').forEach((v, i) => dice.push({ at: m.index, i, v: +v, d: +m[3] }));
+    const pick = dice.filter(x => x.v < (x.d + 1) / 2).sort((a, b) => a.v / a.d - b.v / b.d).slice(0, Math.max(0, n));
+    let text = r.text, total = r.total;
+    pick.sort((a, b) => b.at - a.at || b.i - a.i).forEach(x => { const end = text.indexOf(']', x.at) + 1, now = d(x.d, rng), seg = text.slice(x.at, end), vals = /\[([\d,]+)\]/.exec(seg)[1].split(','); vals[x.i] = now; total += now - x.v;
+      const ns = seg.replace(/\[[\d,]+\]/, `[${vals.join(',')}]`); text = text.slice(0, x.at) + ns + text.slice(end); });
+    return { total: Math.max(0, total), text, n: pick.length };
+  }
   // The dice roller: every die kept, so one can be rolled again. { dice: [{ d, s, v }], k, total, text }; total may go below 0.
   function diceRoll(expr, rng = Math.random) {
     const dice = [], ts = parseDice(expr); let k = 0;
@@ -109,7 +119,9 @@
   // dice: by class level. cost: a resource the rider spends. whenOn: only while that switch is on.
   const HOOK_RIDERS = {
     stunningStrike: { appliesTo: 'melee', cost: { res: "Monk's Focus", n: 1 }, options: [{ label: 'Stun', note: 'CON save (DC 8 + WIS + Proficiency Bonus) or Stunned until the start of your next turn. On a success its Speed is halved and the next attack against it has Advantage.' }] },
-    brutalStrike: { appliesTo: 'melee', options: [{ label: 'Forceful Blow', dice: { 9: '1d10', 17: '2d10' }, note: 'Push the target 15 ft; you can move half your Speed toward it.' }, { label: 'Hamstring Blow', dice: { 9: '1d10', 17: '2d10' }, note: "The target's Speed drops by 15 ft until the start of your next turn." }] },
+    // Improved Brutal Strike: two more effects at Barbarian 13 (min), and two different ones on one hit at 17 (multi); the dice count once (diceOnce)
+    brutalStrike: { appliesTo: 'melee', multi: { 17: 2 }, diceOnce: true, options: [{ label: 'Forceful Blow', dice: { 9: '1d10', 17: '2d10' }, note: 'Push the target 15 ft; you can move half your Speed toward it.' }, { label: 'Hamstring Blow', dice: { 9: '1d10', 17: '2d10' }, note: "The target's Speed drops by 15 ft until the start of your next turn." },
+      { label: 'Staggering Blow', min: 13, dice: { 9: '1d10', 17: '2d10' }, note: 'Disadvantage on its next saving throw, and it can\'t make Opportunity Attacks, until the start of your next turn.' }, { label: 'Sundering Blow', min: 13, dice: { 9: '1d10', 17: '2d10' }, note: 'The next attack roll another creature makes against it before the start of your next turn gets +5.' }] },
     radiantStrikes: { appliesTo: 'melee', limit: 'none', options: [{ label: 'Radiant', dice: '1d8' }] },
     divineStrike: { options: [{ label: 'Necrotic or Radiant', dice: { 7: '1d8', 14: '2d8' } }] },
     primalStrike: { options: [{ label: 'Cold, Fire, Lightning or Thunder', dice: { 7: '1d8', 15: '2d8' } }] },
@@ -658,7 +670,7 @@
     [/lantern.*bullseye|bullseye.*lantern/i, 'Bright Light in a 60 ft Cone, Dim Light 60 ft more', 6, 'oil'], [/\blantern\b/i, 'Bright Light 30 ft, Dim Light 30 ft more', 6, 'oil']];
   const lightOf = name => { const l = LIGHTS.find(x => x[0].test(String(name || ''))); return l ? { text: l[1], hours: l[2], oil: l[3] === 'oil', keep: l[3] === 'keep' } : null; };
 
-  root.Tracker = { rerollWorst, worstDie, lootDice, lootItem, tableFromText, tableSearch, LIFESTYLES, SCROLLS, scrollName, craft, PRICES, priceOf, coins, buy, sellFor, journalFilter, eatDay, LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
+  root.Tracker = { rerollWorst, rerollLow, worstDie, lootDice, lootItem, tableFromText, tableSearch, LIFESTYLES, SCROLLS, scrollName, craft, PRICES, priceOf, coins, buy, sellFor, journalFilter, eatDay, LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
