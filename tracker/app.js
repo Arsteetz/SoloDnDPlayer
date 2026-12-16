@@ -311,10 +311,26 @@
   const costOf = d => (d.use && d.use.cost) || (d.cd || d.optionOf || (d.cdOption && d.toggle) ? { res: d.optionOf || 'Channel Divinity', n: 1 } : null);
   // An item option with its own uses (an item without charges): what is left, kept on the inventory line
   const optLeft = (it, o, ctx) => F.scale(o.uses, ctx) - (+((it.optUsed || {})[o.name]) || 0);
+  // A situation a button needs (when: docs/mechanics.md section 1): '' when it holds, else what is missing. Its buttons show only while it holds.
+  // creature: a creature that summon (or spell) brought is up in the party; on: a switch (Wild Shape: in a form); bloodied; concentrating (true or a spell); tempHp.
+  function notNow(c, w) {
+    if (!w) return '';
+    const party = S.roster.map(r => r.char).filter(x => x !== c && +x.hp > 0);
+    const brought = k => party.some(x => sameName(x.summonedBy || '', k) || [].concat(((E.SUMMONS || {})[k] || {}).monster || []).includes((x.sidekick || {}).creature));
+    if (w.creature && ![].concat(w.creature).every(brought)) return `needs ${[].concat(w.creature).join(' and ')} in the party`;
+    if (w.on && ![].concat(w.on).some(n => isOn(c, n) || (n === 'Wild Shape' && c.form))) return `only while ${[].concat(w.on).join(' or ')} is on`;
+    if (w.bloodied && !(+c.hp > 0 && +c.hp * 2 <= +c.maxHp)) return 'only while you are Bloodied';
+    if (w.concentrating && !(c.concentrating && (w.concentrating === true || sameName(c.concentrating, w.concentrating)))) return `only while you concentrate${w.concentrating === true ? '' : ' on ' + w.concentrating}`;
+    if (w.tempHp && !(+c.tempHp > 0)) return 'only while you have Temporary HP';
+    return '';
+  }
+  // A feature's or option's situation: its when, a use that needs a switch (whenOn), or one that needs its pool empty (whenEmpty)
+  const offNow = (c, d, o) => [d, o].filter(Boolean).map(x => notNow(c, x.when) || notNow(c, x.use && x.use.whenOn && { on: x.use.whenOn })
+    || (x.use && x.use.whenEmpty && tracked(c, x.use.slotToRes) && left(tracked(c, x.use.slotToRes)) > 0 ? `only with no ${x.use.slotToRes} uses left` : '')).find(Boolean) || '';
   // The option buttons a row shows: an item's all; a feature's that are in reach at this level (the ones you learned, when it makes you pick), as long as they fit.
   function shownOptions(c, p, e) {
     const d = e.def, learned = d.pick ? [].concat((c.choices || {})[d.pick.key] || []) : null;
-    const opts = optionsOf(c, d, p).map((o, i) => [o, i]).filter(([o]) => e.item || ((o.use || o.text) && (o.level || o.min || 1) <= p.level && (!learned || learned.includes(o.name) || !(d.options || []).includes(o))));
+    const opts = optionsOf(c, d, p).map((o, i) => [o, i]).filter(([o]) => e.item || ((o.use || o.text) && (o.level || o.min || 1) <= p.level && (!learned || learned.includes(o.name) || !(d.options || []).includes(o)) && (e.item || !offNow(c, d, o))));
     return e.item || opts.length <= 12 ? opts : [];
   }
   const usable = u => !!u && !!(u.heal || u.tempHp || u.save || u.damage || u.cost || u.run || u.allyTempHp || u.teleport || u.slotToRes || u.resToSlot || u.alsoHeal || u.action || u.self || u.restore || u.slotBack || u.summon || u.weapon || u.item || u.names || u.castPick || u.attacks || u.hitDie || u.foe || u.party || u.exhaustion || u.roll || u.spendSlot || u.release || u.unstore || u.pickType || u.reactions || u.upgrade || u.hdBack || u.tempSpend || u.wildShape || u.stock);
@@ -327,6 +343,7 @@
     });
     p.list.forEach(e => {
       if (seen.has(e)) return; const d = e.def;
+      if (!e.item && offNow(c, d) && !(d.toggle && isOn(c, e.name))) return;   // not in its situation: it shows once it is
       if ((d.cd || d.optionOf) && !d.toggle) return;   // a button on the feature it is an option of (Channel Divinity)
       if (e.item ? (e.itemDef.charges || d.use || d.options) : (d.toggle || usable(d.use) || (d.act && d.use && d.use.note) || shownOptions(c, p, e).some(([o]) => o.use || typeof o.cost === 'object'))) rows.push({ e });
     });
@@ -339,7 +356,8 @@
       : it && e.itemDef.charges ? Array.from({ length: e.itemDef.charges }, (_, i) => `<button class="pip ${i < (e.itemDef.charges - (+it.used || 0)) ? 'on' : ''}" data-act="charge" data-id="${it.id}" data-i="${i}" aria-label="${esc(name)} charge ${i + 1}"></button>`).join('') : '';
     const key = it ? `data-id="${it.id}"` : `data-n="${esc(name)}"`;
     let btns = '';
-    if (d.toggle) btns += `<button class="small ${isOn(c, name) ? 'primary' : ''}" data-act="toggle" data-n="${esc(name)}" aria-pressed="${isOn(c, name)}">${isOn(c, name) ? 'On' : 'Turn on'}</button>`;
+    const off = !it && e && offNow(c, d);   // not in its situation (when): no button yet, the row says what it waits for
+    if (d.toggle && !(off && !isOn(c, name))) btns += `<button class="small ${isOn(c, name) ? 'primary' : ''}" data-act="toggle" data-n="${esc(name)}" aria-pressed="${isOn(c, name)}">${isOn(c, name) ? 'On' : 'Turn on'}</button>`;
     // a feature's own options (the ones you learned, when it makes you pick): a button each, as long as they fit
     const opts = e ? shownOptions(c, p, e) : [];
     // a pool that heals (Lay on Hands, Healing Light): type how much to spend
@@ -347,12 +365,13 @@
     const up = o => (it && e.itemDef.charges && o.use && o.use.up ? Array.from({ length: o.use.up }, (_, k) => k + 1) : []);   // a wand's spell one level higher per extra charge
     if (opts.length) btns += opts.map(([o, i]) => `<button class="small" data-act="feat" ${key} data-o="${i}" title="${esc(o.text)}">${esc(o.name)}${o.cost > 1 ? ` (${o.cost})` : ''}${it && o.uses !== undefined ? ` (${optLeft(it, o, ctx)} left)` : ''}</button>`
       + up(o).map(k => `<button class="small ghost" data-act="feat" ${key} data-o="${i}" data-up="${k}" aria-label="${esc(o.name)} with ${k} more charge${k > 1 ? 's' : ''}">+${k}</button>`).join('')).join('');
-    else if (d.use && !d.toggle) btns += `<button class="small" data-act="feat" ${key}>${d.use.summon ? 'Summon' : d.use.weapon ? ((c.weapons || []).some(w => w.from === name) ? 'Dismiss' : 'Conjure') : d.use.item ? 'Make' : d.use.heal ? `Heal ${esc(F.dice(d.use.heal, ctx))}` : d.use.damage ? `Use: ${esc(F.dice(d.use.damage.dice, ctx))}` : 'Use'}${d.use.cost && d.use.cost.res !== name ? ` (${d.use.cost.n} ${esc(d.use.cost.res)})` : ''}</button>`
+    else if (!off && d.use && !d.toggle) btns += `<button class="small" data-act="feat" ${key}>${d.use.summon ? 'Summon' : d.use.weapon ? ((c.weapons || []).some(w => w.from === name) ? 'Dismiss' : 'Conjure') : d.use.item ? 'Make' : d.use.heal ? `Heal ${esc(F.dice(d.use.heal, ctx))}` : d.use.damage ? `Use: ${esc(F.dice(d.use.damage.dice, ctx))}` : 'Use'}${d.use.cost && d.use.cost.res !== name ? ` (${d.use.cost.n} ${esc(d.use.cost.res)})` : ''}</button>`
       + up({ use: d.use }).map(k => `<button class="small ghost" data-act="feat" ${key} data-up="${k}" aria-label="${esc(name)} with ${k} more charge${k > 1 ? 's' : ''}">+${k}</button>`).join('');
-    else if (d.roll && !d.toggle) btns += `<button class="small" data-act="feat" ${key}>${auto() ? 'Roll' : 'Dice:'} ${esc(F.dice(d.roll, ctx))}</button>`;
-    else if (t && e && !it && !d.toggle && !(d.pool && d.heals) && +t.max <= 10) btns += `<button class="small" data-act="feat" ${key}>Use</button>`;   // spends a use (or its "or spend…" cost) and logs it
-    const sub = t ? ({ long: 'Long Rest', short: 'Short Rest', shortOne: '1 back on Short Rest' }[t.recharge] || '') : it ? 'Magic item' : d.toggle ? 'Switch' : '';
-    return `<div class="res wrap"><div><b>${esc(t ? t.name : name)}</b><small class="muted">${esc(sub)}</small></div><div class="row gap wrap" style="margin:0">${btns}<div class="pips">${pips}</div></div></div>`;
+    else if (!off && d.roll && !d.toggle) btns += `<button class="small" data-act="feat" ${key}>${auto() ? 'Roll' : 'Dice:'} ${esc(F.dice(d.roll, ctx))}</button>`;
+    else if (!off && t && e && !it && !d.toggle && !(d.pool && d.heals) && +t.max <= 10) btns += `<button class="small" data-act="feat" ${key}>Use</button>`;   // spends a use (or its "or spend…" cost) and logs it
+    const sub = t ? ({ long: 'Long Rest', short: 'Short Rest', shortOne: '1 back on Short Rest' }[t.recharge] || '') : it ? 'Magic item' : d.toggle ? 'Switch' : ''
+    const subOff = off && !btns ? ` · ${off}` : '';
+    return `<div class="res wrap"><div><b>${esc(t ? t.name : name)}</b><small class="muted">${esc(sub + subOff)}</small></div><div class="row gap wrap" style="margin:0">${btns}<div class="pips">${pips}</div></div></div>`;
   }
   // A feature's save DC: a number, 'spell', '12+PB' or '8+2*PB' (a flat number plus your PB), or abilities ('str|dex': 8 + PB + the higher)
   const useDc = (dc, c, p) => typeof dc === 'number' ? dc : /^\d+\+(\d\*)?PB$/.test(dc) ? parseInt(dc) + (parseInt(dc.split('+')[1]) || 1) * p.pb : 8 + p.pb + (dc === 'spell' ? (p.mods[spellAbil(c, p)] || 0) + p.spellDC : Math.max(...String(dc).split('|').map(a => p.mods[a] || 0)));
@@ -371,6 +390,7 @@
     const live = S.enemies.filter(x => x.hp > 0);   // programmed code (Beast's Strike...) rolls against a target: which one, and in I-roll mode your dice
     if ((use.run || (use.foe && !use.save && !use.damage)) && !ask && live.length && (live.length > 1 || !auto())) return runAsk(name, itemId, oi, live);
     const label = opt ? `${e.name}: ${opt.name}` : e.name;
+    const why = !it && offNow(c, d, opt); if (why) return toast(`<b>${esc(label)}</b>: ${esc(why)}.`);
     if (typeof use.toggle === 'string' && isOn(c, use.toggle)) return toast(`<b>${esc(use.toggle)}</b> is already on.`);
     if (use.arm) return toast(`<b>${esc(label)}</b> is offered when you hit: pick it in the attack dialog.`);
     if (use.names) return namesAsk(e.name, use.names);
@@ -1469,7 +1489,7 @@
       S.roster.push({ char: f, riders: JSON.parse(JSON.stringify(HERO().riders)), formOf: hid(c), conc: s.conc }); S.active = S.roster.length - 1;
       log(`<b>${esc(c.name)}</b> takes the shape of a <b>${esc(MONSTERS[key].name)}</b> (${esc(s.spell)}, ${f.tempHp} Temporary HP).`);
     } else if (s) { let more = ''; const sb = summonBoosts(c, s, MONSTERS[key]), cnt = Math.max(s.count || 1, ...sb.map(([b]) => +b.count || 0));   // count: Splintered Summons' two
-      for (let i = 0; i < cnt; i++) { const f = window.Build.sidekick(key, { any: true, cls: 'Companion', level: 1, by: c, slot: s.slot, lvCls: s.level }); more = boostCreature(c, s, f, MONSTERS[key]); S.roster.push({ char: f, riders: [], conc: s.conc }); (f.sidekick.riders || []).forEach(r => S.roster[S.roster.length - 1].riders.push(Object.assign({ id: uid() }, JSON.parse(JSON.stringify(r))))); }
+      for (let i = 0; i < cnt; i++) { const f = window.Build.sidekick(key, { any: true, cls: 'Companion', level: 1, by: c, slot: s.slot, lvCls: s.level }); f.summonedBy = s.spell; more = boostCreature(c, s, f, MONSTERS[key]); S.roster.push({ char: f, riders: [], conc: s.conc }); (f.sidekick.riders || []).forEach(r => S.roster[S.roster.length - 1].riders.push(Object.assign({ id: uid() }, JSON.parse(JSON.stringify(r))))); }
       log(`<b>${esc(MONSTERS[key].name)}</b>${cnt > 1 ? ` x${cnt}` : ''} joins the party (${esc(s.spell)}).${esc(more)}`);
       sb.forEach(([b]) => { if (b.whenOn) c.fxOn = (c.fxOn || []).filter(x => x !== b.whenOn); });   // a switch that readies one summon is spent by it
     } else if (pickFor.kind === 'wild') {

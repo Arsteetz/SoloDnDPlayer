@@ -44,6 +44,7 @@ Most features are covered by fields the app already knows (see the top of `engin
 | A button that puts a condition on you | `"use": { "condition": "invisible", "turns": 1 }`: until the end of your next turn (`turns`: how many of your turns from now; leave it out to keep it until it is ended by hand) |
 | Ability modifier on the damage of a Light weapon's extra (Bonus Action) attack | `"fx": [{ "type": "twf" }]` (without it, a positive modifier is left off, as the rules say) |
 | A button that brings back Pact slots | `"use": { "pactRecover": true }`: half of them, rounded up (all with the SRD's Eldritch Master) |
+| A button that shows only in its situation | `"when": { "creature": "Vestige Companion" }` on the feature or an option: its buttons appear only while it holds (a switch shows its Turn on only then). `creature`: a creature that summon or spell brought is up in the party (a list: all of them); `"on": "Rage"` (`"Wild Shape"`: in a form); `"bloodied": true`; `"concentrating": true` (or a spell's name); `"tempHp": true`. A use's `whenOn` and `whenEmpty` hide their button the same way |
 
 More button fields (`"use": {...}` unless the row says otherwise):
 
