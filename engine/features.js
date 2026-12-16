@@ -78,6 +78,7 @@
     }
     const s = String(spec).trim();
     if (/^-?\d+$/.test(s)) return parseInt(s);
+    if (/\+/.test(s)) return s.split('+').reduce((n, x) => n + scale(x.trim(), ctx), 0);   // 'level+wisMod'
     if (s === 'level') return level;
     if (s === 'pb') return ctx.pb || pbFor(level);
     if (s === 'halfUp') return Math.ceil(level / 2);

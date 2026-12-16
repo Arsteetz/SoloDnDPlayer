@@ -350,6 +350,7 @@
   // is spent, a Light weapon attacks once more as a Bonus Action (o.light). Off its turn: an Opportunity Attack, its Reaction.
   function spendAttack(t, n, o = {}) {
     const k = NO_ACTS.find(x => (o.conds || {})[x]); if (k) return spendTurn(t, 'action', o);
+    if (+t.freeAtk > 0) { t.freeAtk--; return { ok: true, kind: 'attack' }; }   // an attack a feature gave (Battle Magic, a Reaction's attack)
     if (o.mine && +t.attacks > 0) { t.attacks--; return { ok: true, kind: 'attack' }; }
     if (o.mine && o.light && +t.attacked && (+t.action || 0) >= 1 + (+t.extra || 0) && !+t.bonus) { t.bonus = 1; return { ok: true, kind: 'bonus' }; }
     const r = spendTurn(t, 'action', o); if (r.ok && r.kind === 'action') { t.attacks = Math.max(0, (+n || 1) - 1); t.attacked = 1; }

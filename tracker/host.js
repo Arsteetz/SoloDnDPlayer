@@ -26,7 +26,8 @@
   }
   // Max HP with what items and effects add (Amulet of Health's CON, Aid, p.hpItems): the sheet's Max HP holds the rest.
   const maxHp = (c, p) => Math.max(1, (+c.maxHp || 0) + ((p && p.hpItems) || 0));
-  const heal = (c, p, n) => { c.hp = Math.min(maxHp(c, p), (+c.hp || 0) + Math.max(0, Math.floor(+n || 0))); };
+  // healBonus fx (Boon of Fortitude): more on any healing. shortcut: not limited to once a turn, add that if a pack needs it.
+  const heal = (c, p, n) => { const b = +n > 0 ? (p.of ? p.of('healBonus') : []).reduce((s, x) => s + Math.max(0, F.scale(x.value, p.ctx)), 0) : 0; c.hp = Math.min(maxHp(c, p), (+c.hp || 0) + Math.max(0, Math.floor(+n || 0)) + b); };
   // What a feature's or item's use does to you besides heal and Temp HP: an effect for a while (use.self: Winged Boots' Fly Speed,
   // a potion), resource uses back (use.restore: {res, n | dice}), a spent spell slot back (use.slotBack: its highest level). Returns notes.
   function useExtras(c, use, o = {}) {
@@ -135,7 +136,7 @@
   // Returns { total, notes } and applies it (temp HP first).
   function takeDamage(c, p, env, parts, ctx = {}) {
     // Resistance, Immunity and Vulnerability first (the profile's and the sheet's own, e.g. a sidekick's stat block), then reactions
-    const adj = T.adjustDamage({ resist: [].concat(p.resist || [], c.resist || [], (c.conditions || {}).petrified ? ['all'] : [], env && env.underwater ? ['fire'] : []),   // Petrified: Resistance to all damage
+    const adj = T.adjustDamage({ resist: [].concat(p.resist || [], c.resist || [], ctx.spell && p.of && p.of('resistSpells').length ? ['all'] : [], (c.conditions || {}).petrified ? ['all'] : [], env && env.underwater ? ['fire'] : []),   // Petrified: Resistance to all damage
        immune: [].concat(p.immune || [], c.immune || []), vuln: c.vuln || [] }, parts);
     const h = host(c, p, env), r = F.rules.onDamaged(h, adj.parts, ctx);
     const total = r.parts.reduce((s, x) => s + x.amount, 0), was = +c.hp, buffer = was + (+c.tempHp || 0);

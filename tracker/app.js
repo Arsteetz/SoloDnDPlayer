@@ -314,7 +314,7 @@
     const opts = optionsOf(c, d, p).map((o, i) => [o, i]).filter(([o]) => e.item || ((o.use || o.text) && (o.level || o.min || 1) <= p.level && (!learned || learned.includes(o.name) || !(d.options || []).includes(o))));
     return e.item || opts.length <= 12 ? opts : [];
   }
-  const usable = u => !!u && !!(u.heal || u.tempHp || u.save || u.damage || u.cost || u.run || u.allyTempHp || u.teleport || u.slotToRes || u.resToSlot || u.alsoHeal || u.action || u.self || u.restore || u.slotBack || u.summon || u.weapon || u.item || u.names || u.castPick);
+  const usable = u => !!u && !!(u.heal || u.tempHp || u.save || u.damage || u.cost || u.run || u.allyTempHp || u.teleport || u.slotToRes || u.resToSlot || u.alsoHeal || u.action || u.self || u.restore || u.slotBack || u.summon || u.weapon || u.item || u.names || u.castPick || u.attacks || u.hitDie || u.foe || u.party);
   // The rows of "Features and items": every limited-use feature, every switch (Rage), every magic item with a use.
   function actionRows(c, p) {
     const rows = [], seen = new Set();
@@ -356,7 +356,7 @@
     const c = C(), p = P(c), e = p.list.find(x => (itemId ? x.item && x.item.id == itemId : !x.item && x.name === name)); if (!e) return;
     const d = e.def, it = e.item, opt = oi != null ? optionsOf(c, d, p)[oi] || null : null, use = opt ? opt.use || {} : d.use || {}, ctx = e.ctx || p.ctx;
     const live = S.enemies.filter(x => x.hp > 0);   // programmed code (Beast's Strike...) rolls against a target: which one, and in I-roll mode your dice
-    if (use.run && !ask && live.length && (live.length > 1 || !auto())) return runAsk(name, itemId, oi, live);
+    if ((use.run || (use.foe && !use.save && !use.damage)) && !ask && live.length && (live.length > 1 || !auto())) return runAsk(name, itemId, oi, live);
     const label = opt ? `${e.name}: ${opt.name}` : e.name;
     if (typeof use.toggle === 'string' && isOn(c, use.toggle)) return toast(`<b>${esc(use.toggle)}</b> is already on.`);
     if (use.arm) return toast(`<b>${esc(label)}</b> is offered when you hit: pick it in the attack dialog.`);
@@ -389,6 +389,8 @@
       }
     }
     payTurn(c, ak, label); if (use.weapon || use.item) return makeAsk(e, use, label);
+    const gave = useMore(c, p, use, ctx, ask && ask.target ? ask.target : live.length === 1 ? live[0] : null, label);   // weapon attacks it gives, Hit Dice, a mark on the target, an effect on the party
+    if (gave.length && (use.castPick || use.summon || castDef || (!it && (use.save || use.damage || (use.heal && use.ally))))) log(`<b>${esc(label)}</b>: ${esc(gave.join('; '))}.`);
     if (use.castPick) return castPickAsk(e, use.castPick, label, '');
     if (use.summon) { log(`<b>${esc(label)}</b>${paidWith ? ` <span class="muted">(paid with ${esc(paidWith)})</span>` : ''}.`); return featSummon(e.name); }   // a feature that brings its creature
     if (use.extraAction && S.combat) { turnOf(c).extra++; turnOf(c).attacks = 0; }   // Action Surge: one more action
@@ -416,13 +418,14 @@
     // an option that switches a feature on (Sacred Weapon from Channel Divinity): that switch, paid here
     if (typeof use.toggle === 'string') return toggleFeature(use.toggle, paidWith || (spec ? spec.res : e.name));
     parts.push(...gains(c, p, use, ctx));
+    if (use.roll) { const dice = String(F.dice(use.roll, ctx)); parts.push(auto() ? (r => `rolled <b>${r.total}</b> <span class="muted">(${esc(r.text)})</span>`)(T.roll(dice)) : `roll <b>${esc(dice)}</b>`); }   // a die to add somewhere (Combat Inspiration)
     if (use.cast) parts.push(`cast <b>${esc(use.cast)}</b>${use.dc ? ` (save DC ${use.dc})` : ''}`);
     if (use.damage) { const dice = String(F.dice(use.damage.dice, ctx)), ty = esc(use.damage.type || ''); parts.push(auto() ? (r => `<b>${r.total}</b> ${ty} damage <span class="muted">(${esc(r.text)})</span>`)(T.roll(dice)) : `roll <b>${esc(dice)}</b> ${ty} damage`); }
     if (use.save) { const dc = typeof use.save.dc === 'number' ? use.save.dc : 8 + p.pb + (use.save.dc === 'spell' ? (p.mods[spellAbil(c, p)] || 0) + p.spellDC : Math.max(...String(use.save.dc).split('|').map(a => p.mods[a] || 0)));
       parts.push(`${ABN[use.save.abil] || ''} save DC <b>${dc}</b>${use.save.half ? ' (half damage on a success)' : ''}${use.conditions ? `, or ${esc(use.conditions.join(', '))}` : ''}`); }
     if (!use.heal && !use.tempHp && !use.damage && (!opt || d.pick) && d.roll) { const dice = F.dice(d.roll, ctx); parts.push(auto() ? (r => `<b>${r.total}</b> <span class="muted">(${esc(r.text)})</span>`)(T.roll(dice)) : `roll <b>${esc(dice)}</b>`); }
     const more = HS.postUse(c, p, Object.assign(env(), ask ? yourDice(ask) : {}), x).concat(HS.useExtras(c, use, { round: S.round, label, allPact: p.has('Eldritch Master') }));   // Arcane Ward, Portent, slots for uses, Temp HP for allies, teleport; an effect on you, uses or a slot back
-    const text = (opt && opt.text) || use.text || use.note || (!parts.length && !more.length && ((e.choice && e.choice.text) || d.text)) || '';
+    more.unshift(...gave); const text = (opt && opt.text) || use.text || use.note || (!parts.length && !more.length && ((e.choice && e.choice.text) || d.text)) || '';
     const msg = `<b>${esc(label)}</b>${paidWith ? ` <span class="muted">(paid with ${esc(paidWith)})</span>` : ''}${parts.length ? ': ' + parts.join(', ') : ''}${text ? `<br><span class="small">${esc(text)}</span>` : ''}${noteHtml(more)}`;
     // Fleet Step: after another Bonus Action, Step of the Wind comes free
     const fleet = ak === 'bonus' && p.has('Fleet Step') && !/Step of the Wind/.test(label) ? '<div class="row gap" style="margin:4px 0 0"><button class="small" data-act="fleetStep">Also: Step of the Wind (Fleet Step)</button></div>' : '';
@@ -439,6 +442,27 @@
     if (use.heal) parts.push(amount(use.heal, 'Heal', n => { if (+c.hp === 0) c.deathSaves = { successes: 0, failures: 0 }; HS.heal(c, p, n); }));
     if (use.tempHp) parts.push(amount(use.tempHp, 'Temp', n => { c.tempHp = Math.max(+c.tempHp || 0, n); }));
     return parts;
+  }
+  // use.attacks: n weapon attacks that don't take the Attack action (Battle Magic's Bonus Action attack); use.hitDie: { n, bonus } spends your
+  // Hit Dice and heals (Durable); use.foe: { cond, turns, name, mods, rounds } marks the target (mods.saveDis: Disadvantage on saves against you);
+  // use.party: { name, mods, rounds, text } an effect on everyone in the party.
+  function useMore(c, p, use, ctx, foe, label) {
+    const out = [];
+    if (use.attacks && S.combat) { const t = turnOf(c), n = F.scale(use.attacks, ctx) || 1; t.freeAtk = (+t.freeAtk || 0) + n; out.push(`${n} weapon attack${n > 1 ? 's' : ''} now (they don't take an action)`); }
+    if (use.hitDie) { const n = F.scale(use.hitDie.n || 1, ctx) || 1; let k = 0;
+      for (let i = 0; i < n; i++) { const x = hdPool(c).filter(y => y.left).sort((a, b) => b.die - a.die)[0]; if (!x) break; spendHitDie(x.die); k++; }
+      if (use.hitDie.bonus && k) { const b = F.scale(use.hitDie.bonus, ctx); if (b) { HS.heal(c, p, b); out.push(`+${b} HP`); } }
+      if (!k) out.push('No Hit Dice left'); }
+    if (use.foe && foe) { const f = use.foe, rounds = F.scale(f.rounds || f.turns || 1, ctx);
+      if (f.cond) { T.condAdd(foe, { k: f.cond, src: f.name || label, rounds: f.turns ? +f.turns + 1 : 0 }); out.push(`${foe.name} is ${f.cond}${f.turns ? ' until the end of its next turn' : ''}`); }
+      if (f.mods || f.name) { addFx(foe, { name: f.name || label, mods: f.mods || {}, text: f.text || '', until: S.round + rounds, turns: rounds }); out.push(`${foe.name}: ${f.name || label}${f.text ? ` (${f.text})` : ''}`); } }
+    else if (use.foe && !use.save && !use.damage) out.push('No target: mark it by hand');
+    if (use.party) { const f = use.party, rounds = F.scale(f.rounds || 10, ctx), xs = S.roster.map(h => h.char).filter(x => +x.hp > 0 && (f.self !== false || x !== c)).slice(0, f.max ? F.scale(f.max, ctx) : 99);
+      xs.forEach(x => addFx(x, { name: f.name || label, mods: f.mods || {}, text: f.text || '', until: S.round + rounds, turns: rounds }));
+      if (f.tempHp) { const v = F.scale(f.tempHp, ctx); xs.forEach(x => { x.tempHp = Math.max(+x.tempHp || 0, v); }); }
+      if (f.heroic) xs.forEach(x => { (x.hook = x.hook || {}).heroic = true; });
+      out.push(`${f.name || label} on ${xs.map(x => x.name || 'Hero').join(', ') || 'nobody'}${f.tempHp ? ` (${F.scale(f.tempHp, ctx)} Temporary HP)` : ''}`); }
+    return out;
   }
   // "When you use X, you can also Y" (alsoOn: 'X'): Y's button, offered with X's message
   const alsoOn = (p, names) => { const ys = p.list.filter(y => !y.item && [].concat(y.def.alsoOn || []).some(n => names.includes(n)));
@@ -671,6 +695,17 @@
   const fxDice = HS.fxDice;   // a d20 test's extra dice from effects (Bless +1d4, Bane -1d4), rolled: { total, text }
   const fxHint = list => list.length ? ` <span class="muted">${esc(list.map(x => `${/^-/.test(x.dice) ? '' : '+'}${x.dice} ${x.src}`).join(', '))}</span>` : '';
   const foeFx = (e, k) => [].concat(...((e && e.spellFx) || []).map(f => (f.mods || {})[k] ? [{ dice: f.mods[k], src: f.name }] : []));
+  // Does a spell fit a feature's filter (afterCast, castAs, dmgSwap)? castTime, slot (cast with one), school, spellClass, level range, cantrip, damage.
+  const fitsCast = (a, d) => (!a.castTime || castKind(d) === a.castTime) && (!a.slot || A.slot > 0) && (!a.school || [].concat(a.school).includes(d.school))
+    && (!a.spellClass || (d.classes || []).includes(a.spellClass) || (A.sp && A.sp.cls === a.spellClass)) && (d.level || 0) >= (a.minLevel || 0) && (d.level || 0) <= (a.maxLevel != null ? a.maxLevel : 9)
+    && (!a.cantrip || !d.level) && (!a.damage || (d.damage || []).length > 0) && (!a.names || [].concat(a.names).some(x => sameName(x, d.name))) && (!a.self || /^self/i.test(d.range || ''));
+  // dmgSwap: { types, on: 'weapon'|'unarmed'|'spell'|'any', spellClass, whenOn }: a damage type you may deal instead (Psychic Spells, Improved Circle Forms)
+  const swapsFor = (c, d) => [...new Set(P(c).list.filter(e => !e.item && e.def.dmgSwap).flatMap(e => { const a = e.def.dmgSwap, on = a.on || 'any';
+    if (a.whenOn && !isOn(c, a.whenOn) && !(a.whenOn === 'Wild Shape' && c.wildShape)) return [];
+    const ok = A.sp ? !A.sp.feature && (on === 'any' || on === 'spell') && d && (!a.spellClass || fitsCast({ spellClass: a.spellClass }, d)) && (!a.school || [].concat(a.school).includes(d.school))
+      : A.w && (on === 'any' || on === 'weapon' || (on === 'unarmed' && /unarmed/i.test(A.w.name)));
+    return ok ? [].concat(a.types) : []; }))];
+  const foeDis = e => !!(A && A.sp && e && (foeFxOn(e, 'saveDis').length || P(C()).list.some(x => !x.item && x.def.saveDis && (x.def.saveDis.self ? (C().conditions || {})[x.def.saveDis.self] : (e.conditions || {})[x.def.saveDis.target]))));   // a mark that gives Disadvantage on saves against your spells (Focused Strike)
   const foeFxOn = (e, k) => ((e && e.spellFx) || []).filter(f => (f.mods || {})[k]).map(f => f.name);
   // What casting a spell gives the caster: Temporary HP, more per slot level, and a note. A pack's spell says it itself: onCast: { tempHp, up, note }.
   const SPELL_XTRA = { 'False Life': { tempHp: '2d4+4', up: 5 } };
@@ -885,7 +920,8 @@
   function openCast(sp) {
     const c = C(), def = spellDef(sp), lvl = def ? def.level : +sp.level || 0, snap = ecSnap(c);
     const noCast = P(c).armorUntrained; if (noCast) return toast(`<b>${esc(c.name || 'Hero')}</b> can't cast spells in ${noCast} armor without training in it. Take it off on the Character page.`);
-    if (!payTurn(c, castKind(def), `cast ${sp.name}`)) return;
+    const bc = def && castKind(def) === 'action' && P(c).list.some(e => !e.item && [].concat(e.def.bonusCast || []).some(x => sameName(x, def.name)));
+    if (!payTurn(c, bc ? 'bonus' : castKind(def), `cast ${sp.name}`)) return;
     const slots = lvl ? Object.entries(c.spellSlots || {}).filter(([n, s]) => +n >= lvl && s.max - s.used > 0).map(([n]) => +n) : [];
     const why = adv(P(c), 'attack_spell');
     const fr = freeLeft(c, sp) > 0, cs = T.choiceOf(def);   // a granted spell: its free cast (no slot) is offered first; an at-will one never asks
@@ -936,7 +972,7 @@
       // a spell with two damage types (Flame Strike, Ice Storm) rolls each part with its type; a higher slot adds to the part with the same die
       const slot = (A.slot || A.lvl) + (A.high ? 1 : 0), die = x => (/d(\d+)/.exec(x || '') || [])[1];
       const each = d && !d.heal && (d.damage || []).length > 1 ? d.damage.map(x => Object.assign(T.spellDice(Object.assign({}, d, { damage: [x], upcast: d.upcast && die(d.upcast.dice) === die(x.dice) ? d.upcast : undefined }), p.level, slot), { type: x.type })) : [sd];
-      const tm = x => (A.transmute && hasMeta('Transmuted Spell') && TRANSMUTE.includes(cap(x)) ? A.transmute : x);   // Transmuted Spell
+      const tm = x => (A.transmute && hasMeta('Transmuted Spell') && TRANSMUTE.includes(cap(x)) ? A.transmute : A.dtype && x ? A.dtype : x);   // Transmuted Spell
       const parts = sd.dice ? each.map((x, i) => ({ label: each.length > 1 ? `${A.sp.name} (${tm(x.type)})` : A.sp.name, dice: x.dice + (plus && !i ? T.sign(plus) : ''), type: tm(x.type) })) : [];
       if (A.over && kind !== 'heal') parts.forEach(x => { x.dice = String(F.diceMax(x.dice)); });   // Overchannel: the spell's damage dice at their maximum
       if (kind !== 'heal') picksNow().forEach(x => { if (x.dice) parts.push({ label: x.name, dice: T.resolveDice(x.dice, c), type: typeOf(x, sd.type) }); });
@@ -951,7 +987,7 @@
     // the Light weapon's extra attack adds no positive ability modifier to damage, unless Two-Weapon Fighting (fx twf)
     const noMod = fits && A.offhand && !p.of('twf').length && p.mods[wp.ability] > 0 ? p.mods[wp.ability] : 0;
     if (noMod) { fits.dmgBonus -= noMod; fits.dmgWhy = wp.dmgWhy.concat(`extra Light weapon attack: no ${wp.ability.toUpperCase()} modifier`); }
-    const mt = (wp || A.w).dmgType || '', parts = T.cunning(T.damageParts(c, A.w, picksNow(), fits), picksNow()).map((x, i) => Object.assign(x, { type: x.type || (i ? typeOf(x, mt) : mt) }));
+    const mt = A.dtype || (wp || A.w).dmgType || '', parts = T.cunning(T.damageParts(c, A.w, picksNow(), fits), picksNow()).map((x, i) => Object.assign(x, { type: x.type || (i ? typeOf(x, mt) : mt) }));
     if (m && /fiend|undead/i.test(m.type) && picksNow().some(x => slotOf(x))) parts.push({ label: 'Divine Smite (Fiend or Undead)', dice: '1d8', type: 'radiant' });
     return { name: A.w.name, bonus: toHit(c, A.w, wp, p), parts, type: (wp || A.w).dmgType || '', crit: p.critRange, kind: 'attack', hits: 1, why: wp ? wp.why.concat(fits.dmgWhy) : [], m };
   }
@@ -989,7 +1025,9 @@
     if (A.slot) { C().spellSlots[A.slot].used++; if (S.combat) C().slotTurn = turnKey(); }
     else if (A.free) { const f = A.sp.free, t = f.res && tracked(C(), f.res.replace(/^Feat: /, '')); if (t) t.used = (+t.used || 0) + (+f.cost || 1); else f.used = 1; }
     if (A.high) { const t = tracked(C(), A.high); if (t) t.used = (+t.used || 0) + 1; }
-    if (A.def && A.def.concentration) { endConcentration(C(), `casting ${A.sp.name}`); C().concentrating = A.sp.name; C().concUntil = durRounds(A.def) ? S.round + durRounds(A.def) * (hasMeta('Extended Spell') ? 2 : 1) : 0; C().concSlot = A.slot || A.lvl; C().concChoice = A.choice || '';
+    const nc = A.def && A.def.concentration && P(C()).list.some(e => !e.item && [].concat(e.def.noConcSpells || []).some(x => sameName(x, A.sp.name)));
+    if (nc) log(`<b>${esc(A.sp.name)}</b>: no Concentration (${esc(P(C()).list.find(e => !e.item && [].concat(e.def.noConcSpells || []).some(x => sameName(x, A.sp.name))).name)}).`);
+    if (A.def && A.def.concentration && !nc) { endConcentration(C(), `casting ${A.sp.name}`); C().concentrating = A.sp.name; C().concUntil = durRounds(A.def) ? S.round + durRounds(A.def) * (hasMeta('Extended Spell') ? 2 : 1) : 0; C().concSlot = A.slot || A.lvl; C().concChoice = A.choice || '';
       C().concAdv = hasMeta('Extended Spell') ? A.sp.name : ''; }   // Extended Spell: Advantage on the Concentration saves for it
     log(`Casts <b>${esc(A.sp.name)}</b>${A.choice ? ` (${esc(ABN[A.choice] || A.choice)})` : ''}${A.slot ? ` with a level ${A.slot} slot` : A.ritual ? ' as a ritual (10 minutes longer, no slot)' : A.free ? ' (free cast)' : A.sp.atWill && A.lvl ? ' (at will)' : ''}${A.high ? ` (${esc(A.high)}: one level higher)` : ''}${A.def && A.def.concentration ? ' (Concentration)' : ''}.${mm.length ? ` Metamagic: ${esc(mm.join(', '))}.${metaNotes()}` : ''}`);
     // packs' rules that answer a cast ("when you cast a spell with a slot..."); a feature's own roll is not a spell
@@ -1022,6 +1060,10 @@
     // slotBoost: true on a feature with uses (a pack's): spend a use and the spell's slot counts one level higher
     const sb = (P(c).list.find(e => e.def && e.def.slotBoost) || {}).name, oc = sb && tracked(c, sb);
     if (A.sp && A.slot && !A.paid && oc && left(oc) > 0) h += `<label class="small"><input type="checkbox" id="castHigh" data-res="${esc(sb)}" ${A.high ? 'checked' : ''}> ${esc(sb)}: the slot counts as level ${A.slot + 1} (1 use)</label>`;
+    // castAs: { n, list/spellClass, minLevel, maxLevel }: the spell takes the place of n attacks of the Attack action (War Magic)
+    if (A.sp && !A.sp.feature && !A.paid && S.combat && A.ec && d && castKind(d) === 'action') P(c).list.filter(e => !e.item && e.def.castAs && fitsCast(e.def.castAs, d)).forEach(e =>
+      { h += `<label class="small"><input type="checkbox" id="castAs" data-n="${+e.def.castAs.n || 1}" ${A.asAtk ? 'checked' : ''}> ${esc(e.name)}: in place of ${+e.def.castAs.n || 1} attack${+e.def.castAs.n > 1 ? 's' : ''} of the Attack action</label>`; });
+    { const sw = swapsFor(c, d); if (sw.length && !A.dmgDone) h += `<label>Damage type <select id="dmgSwap"><option value="">As it is</option>${sw.map(t => `<option ${t === A.dtype ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`; }
     if (A.sp && !A.sp.feature && !A.paid) { const mo = metaOpts(c).filter(o => !LATE_META.includes(o.name) && (o.name !== 'Twinned Spell' || (d && (d.upcastTargets || (ef && ef.upcastTargets)))) && (o.name !== 'Transmuted Spell' || n.parts.some(x => TRANSMUTE.includes(cap(x.type)))) && (o.name !== 'Heightened Spell' || (d && d.save)));
       if (mo.length) h += `<fieldset><legend>Metamagic${metaMax(c) > 1 ? ' (up to 2: Sorcery Incarnate)' : ''}</legend><div class="chips">${mo.map(o => `<button class="chip ${hasMeta(o.name) ? 'on' : ''}" data-act="meta" data-n="${esc(o.name)}" title="${esc(o.text)}">${esc(o.name.replace(/ Spell$/, ''))} (${o.cost.n})</button>`).join('')}</div>
         ${hasMeta('Transmuted Spell') ? `<label>Damage type <select id="mmType">${TRANSMUTE.map(t => `<option ${t === A.transmute ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}</fieldset>`; }
@@ -1070,6 +1112,9 @@
     // Words of Creation (extraTarget: [spells]): the spell takes a second target within 10 ft of the first
     const xt = A.sp && !A.second && (A.dmgDone || done) && P(c).list.find(e => !e.item && [].concat(e.def.extraTarget || []).some(x => sameName(x, A.sp.name)));
     if (xt) h += `<button class="wide" data-act="secondTarget">Second target within 10 ft (${esc(xt.name)})</button>`;
+    // afterCast: { castTime, slot, school, spellClass, minLevel, cantrip, damage }: a feature offered right after such a spell (Battle Magic's attack, Bewitching Magic's Misty Step)
+    if (A.sp && !A.sp.feature && A.paid && d) { const ys = P(c).list.filter(e => !e.item && e.def.afterCast && fitsCast(e.def.afterCast, d));
+      if (ys.length) h += `<div class="row gap wrap">${ys.map(y => `<button class="small" data-act="${y.def.toggle && !y.def.use ? 'toggle' : 'feat'}" data-n="${esc(y.name)}">Also: ${esc(y.name)}</button>`).join('')}</div>`; }
     if (A.sp && d) h += `${d.area && A.dmgDone ? '<p class="small muted">Area spell: give the same damage to the others it caught with their Damage box.</p>' : ''}<details><summary class="small muted">Spell text</summary><p class="small">${esc(d.text || '')}</p></details>`;
     h += `<div class="row end gap">${A.sp && !A.paid && (A.sp.custom || !C().build) ? '<button class="ghost danger small" data-act="spellDel">Remove spell</button>' : ''}<button class="ghost" data-act="close">${done || A.paid ? 'Done' : 'Cancel'}</button></div>`;
     $('dlgBody').innerHTML = h;
@@ -1219,12 +1264,13 @@
     const p = P(c), sp = E.findSpell && E.findSpell(s.spell);
     return p.list.filter(e => !e.item && e.def.summonBoost).flatMap(e => [].concat(e.def.summonBoost).map(b => [b, e.ctx || p.ctx, e.name])).filter(([b]) =>
       (!b.spell || [].concat(b.spell).includes(s.spell)) && (!b.school || (sp && [].concat(b.school).includes(sp.school))) && (!b.feature || (E.SUMMONS[s.spell] || {}).feature)
-      && (!b.via || b.via === s.via) && (!b.slotOnly || +s.slot > 0) && (!b.type || new RegExp(b.type, 'i').test(M.type)) && (!b.monster || [].concat(b.monster).includes(M.name)));
+      && (!b.via || String(s.via || '').startsWith(b.via)) && (!b.slotOnly || +s.slot > 0) && (!b.type || new RegExp(b.type, 'i').test(M.type)) && (!b.monster || [].concat(b.monster).includes(M.name)));
   }
   function boostCreature(c, s, f, M) {
     const out = [];
     summonBoosts(c, s, M).forEach(([b, ctx, from]) => {
       const n = x => { const v = String(F.dice(x, ctx)); return /d/.test(v) ? T.roll(v).total : Math.max(0, E.content.sumOf(v, {})); };   // dice rolled; a sum ("2*7") worked out
+      if (b.hpHalf) { f.maxHp = String(Math.max(1, Math.floor(+f.maxHp / 2))); f.hp = f.maxHp; out.push('half HP'); }
       if (b.hp) { const k = n(b.hp); f.maxHp = String(+f.maxHp + k); f.hp = String(+f.hp + k); out.push(`+${k} HP`); }
       if (b.tempHp) { const k = n(b.tempHp); f.tempHp = String(Math.max(+f.tempHp || 0, k)); out.push(`${k} Temporary HP`); }
       if (b.resist) { f.resist = [...new Set((f.resist || []).concat(b.resist))]; out.push(`Resistance to ${[].concat(b.resist).join(', ')}`); }
@@ -1288,8 +1334,8 @@
     const c = C(), d = E.findSpell(name), m = CP; if (!d || !m) return;
     const lk = (m.cp.lockAfter || {})[d.name];   // Greater Divine Intervention: after Wish, 2d4 Long Rests before it works again
     if (lk) { const n = T.roll(String(lk)).total; c.locks = Object.assign({}, c.locks, { [m.name]: n }); log(`<b>${esc(m.name)}</b> can't be used again for ${n} Long Rests (${esc(lk)}).`); }
-    if (d.concentration) { endConcentration(c, `casting ${d.name}`); c.concentrating = d.name; c.concSlot = d.level; }
-    log(`<b>${esc(m.label)}</b>: casts ${esc(d.name)} (no slot).`); CP = null;
+    if (d.concentration && !m.cp.noConc) { endConcentration(c, `casting ${d.name}`); c.concentrating = d.name; c.concSlot = d.level; }
+    log(`<b>${esc(m.label)}</b>: casts ${esc(d.name)} (no slot${m.cp.noConc && d.concentration ? ', no Concentration' : ''}).`); CP = null;
     A = { sp: { name: d.name, item: m.label }, def: d, lvl: d.level, slots: [], slot: 0, paid: true, ally: S.active, hit: 1, targetId: (S.enemies.find(x => x.hp > 0) || {}).id || '', adv: 'normal', why: [], outcome: null, picks: [], dmgDone: false };
     renderAttack(); if (!$('dlg').open) $('dlg').showModal(); render();
   }
@@ -1934,7 +1980,7 @@
     FA.to.forEach(i => {
       const f = foeShare(i); if (!f) return;
       const c = chOf(i), was = +c.hp, mine = parts.map(x => Object.assign({}, x, { amount: Math.floor(x.amount * f) }));
-      const d = HS.takeDamage(c, P(c), env(), mine, { attack: a.toHit != null, melee: a.kind === 'melee', source: HS.targetOf(e, MONSTERS), crit: FA.outcome === 'crit' });
+      const d = HS.takeDamage(c, P(c), env(), mine, { attack: a.toHit != null, melee: a.kind === 'melee', spell: !!a.spell, source: HS.targetOf(e, MONSTERS), crit: FA.outcome === 'crit' });
       out.push(`${esc(c.name || 'Hero')} takes <b>${d.total}</b>${f < 1 ? ' (half)' : ''} → ${c.hp}/${c.maxHp}${+c.hp === 0 ? ' <b>Down!</b>' : ''}${noteHtml(d.notes)}`);
       if (d.total) concentrationSave(c, d.total);
     });
@@ -1947,7 +1993,7 @@
     const d = E.findSpell && E.findSpell(name.replace(/\s*\(.*\)$/, '')), { dc, hit } = T.foeCasting(monOf(e) || {}, a);
     if (!d || !(d.attack || d.save || (d.damage || []).length)) return null;
     const sd = T.spellDice(d, 1, Math.max(d.level || 0, T.castLevel(name)));   // "(level 3 version)"; shortcut: cantrips stay at their base dice until the books say how they scale
-    return { name, text: d.text, toHit: d.attack ? hit : undefined, save: d.save ? { abil: d.save, dc, half: !!d.saveHalf } : undefined, kind: d.attack === 'melee' ? 'melee' : 'ranged',
+    return { name, spell: true, text: d.text, toHit: d.attack ? hit : undefined, save: d.save ? { abil: d.save, dc, half: !!d.saveHalf } : undefined, kind: d.attack === 'melee' ? 'melee' : 'ranged',
       damage: sd.dice && !d.heal ? [{ dice: sd.dice, type: sd.type || '' }] : [], conditions: T.CONDITIONS.filter(k => new RegExp(`\\b${k}\\b`, 'i').test(d.condition || '')) };
   }
 
@@ -2182,7 +2228,7 @@
         pay(); const n = atkNow(), ab = A.def.save, lines = [];
         A.multi.forEach(i => { const t = S.enemies.find(e => e.id == i), m = monOf(t); if (!t) return;
           const bonus = (m ? ((m.saves || {})[ab] != null ? +m.saves[ab] : T.mod(m.abilities[ab])) : 0) + (ab === 'dex' && COVER[A.cover] || 0), mr = A.sp && !A.sp.feature && hasTrait(m, 'Magic Resistance');
-          const hi = hasMeta('Heightened Spell') && i == A.multi[0], r = T.rollD20(bonus, mr && !hi ? 'adv' : hi && !mr ? 'dis' : 'normal'), x = fxDice(foeFx(t, 'saveBonusDice')), tot = r.total + x.total;   // Heightened Spell: the first target picked
+          const hi = (hasMeta('Heightened Spell') && i == A.multi[0]) || foeDis(t), r = T.rollD20(bonus, mr && !hi ? 'adv' : hi && !mr ? 'dis' : 'normal'), x = fxDice(foeFx(t, 'saveBonusDice')), tot = r.total + x.total;   // Heightened Spell: the first target picked
           let v = tot >= n.dc ? 'saved' : 'fail', lr = false; if (v === 'fail' && lrLeft(t) && auto() && ((A.def && A.def.condition) || n.parts.reduce((s2, q) => s2 + avgOf(q.dice), 0) >= +t.hp / 4)) { foeSpend(t, lrKey(t)); v = 'saved'; lr = true; }
           A.msaves[i] = v; lines.push(`${esc(t.name)} ${ABN[ab]} save <b>${tot}</b> <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(bonus)}${x.text ? ', ' + esc(x.text) : ''}${mr ? ', Magic Resistance' : ''}${hi ? ', Heightened Spell: Disadvantage' : ''})</span> ${v === 'saved' ? 'saved' : 'failed'}${lr ? ' (Legendary Resistance)' : ''}`); });
         A.outcome = 'multi'; A.rollText = `DC ${n.dc}<br>${lines.join('<br>')}`; log(`<b>${esc(n.name)}</b>: ${A.rollText}`); spellLands(); return renderAttack();
@@ -2195,7 +2241,7 @@
       case 'nextHit': A.hit++; A.outcome = null; A.dmgDone = false; A.rollText = ''; return renderAttack();
       case 'saveRoll': {
         pay(); const n = atkNow(), ab = A.def.save, bonus = +((n.m.saves || {})[ab] != null ? n.m.saves[ab] : T.mod(n.m.abilities[ab])) + (ab === 'dex' && COVER[A.cover] || 0);
-        const mr = A.sp && !A.sp.feature && hasTrait(n.m, 'Magic Resistance'), hi = hasMeta('Heightened Spell'), r = T.rollD20(bonus, mr && !hi ? 'adv' : hi && !mr ? 'dis' : 'normal'), fx = fxDice(foeFx(targetNow(), 'saveBonusDice')); r.total += fx.total;   // Heightened Spell: Disadvantage
+        const mr = A.sp && !A.sp.feature && hasTrait(n.m, 'Magic Resistance'), hi = hasMeta('Heightened Spell') || foeDis(targetNow()), r = T.rollD20(bonus, mr && !hi ? 'adv' : hi && !mr ? 'dis' : 'normal'), fx = fxDice(foeFx(targetNow(), 'saveBonusDice')); r.total += fx.total;   // Heightened Spell: Disadvantage
         A.outcome = r.total >= n.dc ? 'saved' : 'fail';
         A.rollText = `${ABN[ab]} save <b>${r.total}</b> <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(bonus)}${fx.text ? ', ' + esc(fx.text) : ''}${mr ? ', Magic Resistance: Advantage' : ''}${hi ? ', Heightened Spell: Disadvantage' : ''}) vs DC ${n.dc}</span>`;
         if (A.outcome === 'fail' && legendaryResist(targetNow(), n)) { A.outcome = 'saved'; A.rollText += ` <b>Legendary Resistance</b>: it succeeds instead (${lrLeft(targetNow())} left).`; }
@@ -2317,7 +2363,7 @@
       case 'foeAdv': FA.adv = b.dataset.v; return renderFoe();
       case 'foeAtk': {
         foeCommit(); const a = FA.a, t = chOf(FA.to[0]), ac = P(t).ac + (COVER[FA.cover] || 0), r = T.rollD20(a.toHit, FA.adv), fx = fxDice(foeFx(foeNow(), 'attackBonusDice')); r.total += fx.total;
-        FA.outcome = r.nat === 20 || (FA.autoCrit && r.nat !== 1 && r.total >= ac) ? 'crit' : r.nat === 1 || r.total < ac ? 'miss' : 'hit';
+        FA.outcome = r.nat === 20 || (FA.autoCrit && r.nat !== 1 && r.total >= ac) ? (P(t).of('noCrit').length ? 'hit' : 'crit') : r.nat === 1 || r.total < ac ? 'miss' : 'hit';
         FA.text = `Attack on ${esc(t.name || 'Hero')}: <b>${r.total}</b> <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(a.toHit)}${fx.text ? ', ' + esc(fx.text) : ''}) vs AC ${ac}</span> <b class="${FA.outcome}">${{ hit: 'Hit!', crit: 'Critical hit!', miss: 'Miss' }[FA.outcome]}</b>`;
         log(`<b>${esc(foeNow().name)}</b> ${esc(a.name)}: ${FA.text}`); return renderFoe();
       }
@@ -2411,6 +2457,11 @@
     else if (t.id === 'mmType') { A.transmute = t.value; renderAttack(); }
     else if (t.id === 'atkMastery') { A.mastery = t.value; }
     else if (t.id === 'castOver') { A.over = t.checked; renderAttack(); }
+    else if (t.id === 'dmgSwap') { A.dtype = t.value; renderAttack(); }
+    else if (t.id === 'castAs') { const c = C(), n = +t.dataset.n || 1; A.ec.x.econ = Object.assign({}, A.ec.was);   // the action back, then n attacks of the Attack action instead
+      if (t.checked) { let ok = true; for (let i = 0; i < n && ok; i++) ok = payTurn(c, 'attack', `cast ${A.sp.name} as an attack`); if (!ok) { A.ec.x.econ = Object.assign({}, A.ec.was); payTurn(c, 'action', `cast ${A.sp.name}`); t.checked = false; } }
+      else payTurn(c, 'action', `cast ${A.sp.name}`);
+      A.asAtk = t.checked; renderAttack(); }
     else if (t.id === 'castHigh') { A.high = t.checked ? t.dataset.res : ''; renderAttack(); }
     else if (t.id === 'castAlly') { A.ally = +t.value; renderAttack(); }
     else if (t.id === 'importFile' && t.files[0]) importSave(t.files[0]);
