@@ -314,7 +314,7 @@
     const opts = optionsOf(c, d, p).map((o, i) => [o, i]).filter(([o]) => e.item || ((o.use || o.text) && (o.level || o.min || 1) <= p.level && (!learned || learned.includes(o.name) || !(d.options || []).includes(o))));
     return e.item || opts.length <= 12 ? opts : [];
   }
-  const usable = u => !!u && !!(u.heal || u.tempHp || u.save || u.damage || u.cost || u.run || u.allyTempHp || u.teleport || u.slotToRes || u.resToSlot || u.alsoHeal || u.action || u.self || u.restore || u.slotBack || u.summon || u.weapon || u.item || u.names || u.castPick || u.attacks || u.hitDie || u.foe || u.party || u.exhaustion || u.roll || u.spendSlot || u.release || u.unstore || u.pickType);
+  const usable = u => !!u && !!(u.heal || u.tempHp || u.save || u.damage || u.cost || u.run || u.allyTempHp || u.teleport || u.slotToRes || u.resToSlot || u.alsoHeal || u.action || u.self || u.restore || u.slotBack || u.summon || u.weapon || u.item || u.names || u.castPick || u.attacks || u.hitDie || u.foe || u.party || u.exhaustion || u.roll || u.spendSlot || u.release || u.unstore || u.pickType || u.reactions);
   // The rows of "Features and items": every limited-use feature, every switch (Rage), every magic item with a use.
   function actionRows(c, p) {
     const rows = [], seen = new Set();
@@ -453,6 +453,7 @@
     const out = [];
     if (use.spendSlot) { const ss = c.spellSlots || {}, lv = Object.keys(ss).map(Number).sort((a, b) => a - b).find(l => l >= +use.spendSlot && +ss[l].max - (+ss[l].used || 0) > 0);
       if (lv) { ss[lv].used = (+ss[lv].used || 0) + 1; out.push(`a level ${lv} spell slot spent`); } else out.push(`no level ${use.spendSlot}+ slot left: by hand`); }
+    if (use.reactions && S.combat) { const t = turnOf(c); t.xr = F.scale(use.reactions, ctx); out.push(`${1 + t.xr} Reactions before your next turn`); }   // Extra Reaction
     if (use.attacks && S.combat) { const t = turnOf(c), n = F.scale(use.attacks, ctx) || 1; t.freeAtk = (+t.freeAtk || 0) + n; out.push(`${n} weapon attack${n > 1 ? 's' : ''} now (they don't take an action)`); }
     if (use.hitDie) { const o = use.hitDie, n = F.scale(o.n || 1, ctx) || 1, rs = [];   // roll: the dice are rolled for something else (Evocation Adept's damage); noCon: no CON modifier
       for (let i = 0; i < n; i++) { const x = hdPool(c).filter(y => y.left).sort((a, b) => b.die - a.die)[0]; if (!x) break;
@@ -470,6 +471,7 @@
       xs.forEach(x => addFx(x, { name: f.name || label, mods: f.mods || {}, text: f.text || '', until: S.round + rounds, turns: rounds }));
       if (f.tempHp) { const v = F.scale(f.tempHp, ctx); xs.forEach(x => { x.tempHp = Math.max(+x.tempHp || 0, v); }); }
       if (f.heroic) xs.forEach(x => { (x.hook = x.hook || {}).heroic = true; });
+      if (f.hpUp) { const v = T.roll(String(F.dice(f.hpUp, ctx))).total; xs.forEach(x => { const g = (x.spellFx || []).find(y => y.name === (f.name || label)); if (g) g.mods = Object.assign({}, g.mods, { maxHp: v }); x.hp = String(+x.hp + v); }); out.push(`+${v} HP maximum and HP`); }   // hpUp: dice, rolled once (Battle Sagas)
       out.push(`${f.name || label} on ${xs.map(x => x.name || 'Hero').join(', ') || 'nobody'}${f.tempHp ? ` (${F.scale(f.tempHp, ctx)} Temporary HP)` : ''}`); }
     return out;
   }
@@ -1017,7 +1019,8 @@
     // the Light weapon's extra attack adds no positive ability modifier to damage, unless Two-Weapon Fighting (fx twf)
     const noMod = fits && A.offhand && !p.of('twf').length && p.mods[wp.ability] > 0 ? p.mods[wp.ability] : 0;
     if (noMod) { fits.dmgBonus -= noMod; fits.dmgWhy = wp.dmgWhy.concat(`extra Light weapon attack: no ${wp.ability.toUpperCase()} modifier`); }
-    const mt = A.dtype || (wp || A.w).dmgType || '', parts = T.cunning(T.damageParts(c, A.w, picksNow(), fits), picksNow()).map((x, i) => Object.assign(x, { type: x.type || (i ? typeOf(x, mt) : mt) }));
+    const wd = (/d(\d+)/.exec(String((wp || A.w).dmgDice || '1d4')) || [])[1] || 4, pk = picksNow().map(x => x.dice && /WDIE/.test(x.dice) ? Object.assign({}, x, { dice: x.dice.replace(/(\d*)WDIE/g, (_, n) => `${n || 1}d${wd}`) }) : x);   // WDIE: one more of the weapon's own die (Rage of the Giants)
+    const mt = A.dtype || (wp || A.w).dmgType || '', parts = T.cunning(T.damageParts(c, A.w, pk, fits), pk).map((x, i) => Object.assign(x, { type: x.type || (i ? typeOf(x, mt) : mt) }));
     if (m && /fiend|undead/i.test(m.type) && picksNow().some(x => slotOf(x))) parts.push({ label: 'Divine Smite (Fiend or Undead)', dice: '1d8', type: 'radiant' });
     return { name: A.w.name, bonus: toHit(c, A.w, wp, p), parts, type: (wp || A.w).dmgType || '', crit: p.critRange, kind: 'attack', hits: 1, why: wp ? wp.why.concat(fits.dmgWhy) : [], m };
   }
@@ -2316,7 +2319,8 @@
       case 'seek': { const u = metaPay(c, ['Seeking Spell']); if (!u.length) return; A.sought = true; A.outcome = null; A.rollText = ''; log(`<b>${esc(A.sp.name)}</b>: Seeking Spell (${esc(u[0])}), the attack is rolled again.`); return renderAttack(); }
       case 'dmgRoll': {
         const dm = P(c).of('dieMax'), mx = x => dm.some(f => String(x.type || '').toLowerCase() === String(f.dtype || '').toLowerCase());   // dieMax { dtype }: damage dice of that type at their maximum (Boon of Poison Mastery)
-        const rolls = atkNow().parts.map(x => ({ ...T.roll(mx(x) ? String(F.diceMax(x.dice)) : x.dice, { crit: A.outcome === 'crit' }), label: x.label }));
+        const cm = A.outcome === 'crit' && A.w ? Math.max(2, ...P(c).of('critDice').map(f => +f.value || 2)) : 2;   // critDice: a weapon crit rolls the dice this many times (Savor the Sting)
+        const rolls = atkNow().parts.map(x => ({ ...T.roll(mx(x) ? String(F.diceMax(x.dice)) : x.dice, { crit: A.outcome === 'crit' ? cm : false }), label: x.label }));
         // dieFloor { value, slot, label }: dice under the value count as it (a slot spell's: Boon of Erupting Spellpower; label: 'Sneak Attack')
         P(c).of('dieFloor').forEach(fl => rolls.forEach((r, i) => { if (fl.label ? new RegExp(fl.label, 'i').test(r.label || '') : A.sp && !A.sp.feature && (!fl.slot || A.slot > 0)) { const x = T.floorDice(r, +fl.value || 1); if (x.n) rolls[i] = Object.assign({}, r, { total: x.total, text: `${x.text} (${fl.src || 'floor'})` }); } }));
         if ($('mmEmp') && $('mmEmp').checked && metaPay(c, ['Empowered Spell']).length) { let k = Math.max(1, P(c).mods.cha);   // Empowered Spell: the low dice again, up to CHA modifier of them

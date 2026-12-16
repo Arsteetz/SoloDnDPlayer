@@ -449,7 +449,7 @@
       const ctx = e.ctx || p.ctx, dice = r.dice ? String(F.dice(r.dice, ctx)) : '', type = r.type && r.type !== 'weapon' ? ' ' + r.type : '';
       const dc = r.save && 8 + p.pb + (r.save.dc === 'spell' ? p.mods[(casterOf(partOf(b, e.def.cls).cls, partOf(b, e.def.cls).sub) || {}).ability] || 0 : Math.max(...String(r.save.dc).split('|').map(a => p.mods[a] || 0)));
       const note = [r.save && `${r.save.abil.toUpperCase()} save DC ${dc}${r.cond ? `, or ${r.cond.join(', ')}` : ''}.`, !r.save && r.cond && `Target: ${r.cond.join(', ')}.`, r.push && `Push ${r.push} ft.`, r.log, (r.effect && r.effect.mods && r.effect.mods.note), !dice && (option || e.def).text].filter(Boolean).join(' ');
-      const opt = Object.assign({ label: (option ? name : '') + (dice ? `${option ? ' ' : ''}+${dice}${type}` : option ? '' : 'Use it') }, dice ? { dice } : {}, note ? { note } : {});
+      const opt = Object.assign({ label: (option ? name : '') + (dice ? `${option ? ' ' : ''}+${String(dice).replace(/^(\d*)WDIE$/, (_, n) => `${n || 1} weapon die`)}${type}` : option ? '' : 'Use it') }, dice ? { dice } : {}, note ? { note } : {});
       const group = option ? e.name : name, had = out.find(x => x.name === group);
       if (had) return had.options.push(opt);
       // spell: on a spell's hit; anyHit: a spell's or a weapon's

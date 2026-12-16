@@ -48,7 +48,7 @@
   // Effect types the rules understand (engine/features.js). Anything else is kept as text and reported.
   const FX_TYPES = ['abil', 'abilSet', 'ac', 'acBase', 'adv', 'attacks', 'attackersAdv', 'attune', 'condImmune', 'critRange', 'dmgBonus', 'evasion', 'gwf', 'hp', 'immune', 'improvisedProf', 'init', 'jack',
     'martialArts', 'mastery', 'masteryExtra', 'maxHealing', 'minTotal', 'noAdvAgainst', 'pactWeapon', 'passiveBuff', 'reliable', 'resist', 'save', 'saveProf',
-    'sense', 'speed', 'spellAtk', 'spellDC', 'toHit', 'twf', 'ignoreResist', 'keepConcentration', 'noCrit', 'tempHpBonus', 'hdMax', 'dieFloor', 'dieMax', 'healBonus', 'resistSpells', 'attackers', 'd20Dice', 'acMin'];
+    'sense', 'speed', 'spellAtk', 'spellDC', 'toHit', 'twf', 'ignoreResist', 'keepConcentration', 'noCrit', 'critDice', 'tempHpBonus', 'hdMax', 'dieFloor', 'dieMax', 'healBonus', 'resistSpells', 'attackers', 'd20Dice', 'acMin'];
   // Programmed triggers (engine/features.js rules). A pack can point a feature at one of these.
   const HOOKS = ['arcaneRecovery', 'archdruid', 'blessedHealer', 'brutalStrike', 'colossusSlayer', 'countercharm', 'cunningStrike', 'cuttingWords', 'darkOnesBlessing',
     'darkOnesLuck', 'deflectAttacks', 'discipleOfLife', 'disciplinedSurvivor', 'divineSmite', 'divineStrike', 'eldritchSmite', 'firesBurn', 'frenzy', 'frostsChill',
@@ -90,7 +90,7 @@
   function checkRider(r, w, rep) {
     [].concat(r).forEach(x => {
       if (!isObj(x)) return rep.error(`${w}: rider must be an object ({dice, type, once, cost, save...})`);
-      if (x.dice !== undefined && !diceOk(x.dice)) rep.error(`${w}: rider dice ${JSON.stringify(x.dice)} isn't dice`);
+      if (x.dice !== undefined && !diceOk(x.dice) && !/^\d*WDIE$/.test(x.dice)) rep.error(`${w}: rider dice ${JSON.stringify(x.dice)} isn't dice`);
       if (x.cost !== undefined && !(isObj(x.cost) && typeof x.cost.res === 'string')) rep.error(`${w}: rider cost must be { res: 'Resource name', n }`);
       if (x.save !== undefined && !(isObj(x.save) && ABILS.includes(x.save.abil))) rep.error(`${w}: rider save must be { abil, dc }`);
       if (x.code !== undefined && !hookOk(x.code)) rep.warn(`${w}: rider code "${x.code}" isn't a hook with code`);
@@ -102,7 +102,7 @@
     list.forEach((x, i) => {
       if (!isObj(x) || !x.type) return rep.error(`${where}: fx #${i + 1} needs a type`);
       if (!FX_TYPES.includes(x.type)) rep.warn(`${where}: effect type "${x.type}" isn't one the rules apply (kept as text)`);
-      if (x.value !== undefined && !Array.isArray(x.value) && typeof x.value !== 'boolean' && !(x.type === 'sense' || x.type === 'martialArts') && !specOk(x.value)) rep.error(`${where}: fx "${x.type}" value ${JSON.stringify(x.value)} isn't a number spec`);
+      if (x.value !== undefined && !Array.isArray(x.value) && typeof x.value !== 'boolean' && !(x.type === 'sense' || x.type === 'martialArts' || x.type === 'attackers') && !specOk(x.value)) rep.error(`${where}: fx "${x.type}" value ${JSON.stringify(x.value)} isn't a number spec`);
       if ((x.type === 'resist' || x.type === 'immune') && (!Array.isArray(x.value) || x.value.some(v => !DAMAGE.includes(String(v).toLowerCase())))) rep.error(`${where}: ${x.type} needs a list of damage types`);
     });
   }

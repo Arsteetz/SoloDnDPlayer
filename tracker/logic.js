@@ -45,7 +45,7 @@
     let total = 0; const parts = [];
     for (const t of parseDice(expr)) {
       if (t.k !== undefined) { total += t.k; parts.push(sign(t.k)); continue; }
-      const n = t.n * (crit ? 2 : 1); const rolls = [];
+      const n = t.n * (crit ? (+crit > 1 ? +crit : 2) : 1); const rolls = [];   // crit: true doubles the dice, a number multiplies them (Savor the Sting: 3)
       for (let i = 0; i < n; i++) rolls.push(d(t.d, rng));
       const sum = rolls.reduce((a, b) => a + b, 0) * t.s;
       total += sum; parts.push(`${t.s < 0 ? '-' : '+'}${n}d${t.d}[${rolls.join(',')}]`);
@@ -349,7 +349,7 @@
     const k = NO_ACTS.find(x => (o.conds || {})[x]); if (k) return { ok: false, why: `it is ${k[0].toUpperCase() + k.slice(1)}, so it can't take actions or Reactions` };
     if (!o.mine && kind === 'bonus') return { ok: false, why: 'a Bonus Action is taken on its own turn' };
     if (!o.mine) kind = 'reaction';
-    if ((+t[kind] || 0) >= (kind === 'action' ? 1 + (+t.extra || 0) : 1)) return { ok: false, why: kind === 'reaction' ? 'its Reaction is used until the start of its next turn' : `its ${TURN_NAMES[kind]} is used this turn` };
+    if ((+t[kind] || 0) >= (kind === 'action' ? 1 + (+t.extra || 0) : kind === 'reaction' ? 1 + (+t.xr || 0) : 1)) return { ok: false, why: kind === 'reaction' ? 'its Reaction is used until the start of its next turn' : `its ${TURN_NAMES[kind]} is used this turn` };
     t[kind] = (+t[kind] || 0) + 1; return { ok: true, kind };
   }
   // One weapon attack: the next attack of the Attack action it took (n attacks with Extra Attack), else a new Attack action; once that
