@@ -1,0 +1,9 @@
+{
+  "id": "dnd-character-tracker",
+  "name": "D&D Character Tracker",
+  "version": "0.1.0",
+  "minAppVersion": "1.4.0",
+  "description": "The D&D character tracker in a tab: heroes, fights, spells, solo play and a journal you can save as notes.",
+  "author": "Arsteetz",
+  "isDesktopOnly": false
+}

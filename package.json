@@ -2,6 +2,7 @@
   "name": "character-tracker",
   "private": true,
   "scripts": {
-    "test": "node tests/tracker.test.js && node tests/build.test.js && node tests/host.test.js && node tests/solo.test.js"
+    "test": "node tests/tracker.test.js && node tests/build.test.js && node tests/host.test.js && node tests/solo.test.js",
+    "obsidian": "node tools/make-obsidian.js"
   }
 }

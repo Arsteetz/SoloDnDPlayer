@@ -289,7 +289,9 @@
   const tracked = (c, name) => (c.trackers || []).find(t => +t.max > 0 && (t.name === name || t.name.startsWith(name + ':') || t.name === 'Feat: ' + name));
   const isOn = (c, name) => (c.fxOn || []).includes(name);
 
-  const askDice = what => { const v = prompt(`${what}\n\nType the total you rolled.`); return v == null || isNaN(parseInt(v, 10)) ? null : Math.max(0, parseInt(v, 10)); };
+  // A typed answer: prompt() in a browser; a host without one (the Obsidian plugin: Electron has no prompt) gives window.trackerAsk, which answers later, so done() renders.
+  const ask = (msg, done) => window.trackerAsk ? window.trackerAsk(msg, v => { done(v); render(); }) : done(prompt(msg));
+  const askDice = (what, done) => ask(`${what}\n\nType the total you rolled.`, v => done(v == null || isNaN(parseInt(v, 10)) ? null : Math.max(0, parseInt(v, 10))));
   const left = t => +t.max - (+t.used || 0);
   // Heroic Inspiration on a die that is not a d20 (damage, healing, a Hit Die): offered when the lowest die is in its bottom third.
   // r: a T.roll result; returns it, or the roll with that die rolled again (and the Inspiration spent).
@@ -1072,7 +1074,8 @@
     if (!A.sp || A.paid) return; A.paid = true;
     const mm = A.meta && A.meta.length ? metaPay(C(), A.meta) : [];
     if (A.over) { const c = C(), k = +c.overUses || 0; c.overUses = k + 1;   // Overchannel: 2d12 Necrotic per slot level from the second use, +1d12 each time after; it ignores Resistance and Immunity
-      if (k) { const dice = `${(k + 1) * A.slot}d12`, r = auto() ? T.roll(dice).total : askDice(`Overchannel: roll ${dice} Necrotic damage to yourself.`) || 0; T.applyDamage(c, r); log(`<b>Overchannel</b>: ${esc(c.name || 'You')} take${c.name ? 's' : ''} <b>${r}</b> Necrotic damage (${dice}, no Resistance) → ${c.hp}/${c.maxHp} HP.`); if (r) concentrationSave(c, r); }
+      if (k) { const dice = `${(k + 1) * A.slot}d12`, hurt = r => { T.applyDamage(c, r); log(`<b>Overchannel</b>: ${esc(c.name || 'You')} take${c.name ? 's' : ''} <b>${r}</b> Necrotic damage (${dice}, no Resistance) → ${c.hp}/${c.maxHp} HP.`); if (r) concentrationSave(c, r); };
+        if (auto()) hurt(T.roll(dice).total); else askDice(`Overchannel: roll ${dice} Necrotic damage to yourself.`, v => hurt(v || 0)); }
       else log('<b>Overchannel</b>: maximum damage (the first use since your Long Rest costs nothing).'); }
     if (/V/.test((A.def || {}).components || '') && !hasMeta('Subtle Spell')) unhide(C(), 'a spell with a Verbal component');
     C().lastSlot = A.slot ? A.slot + (A.high ? 1 : 0) : 0;
@@ -1577,11 +1580,12 @@
     const c = C(), x = hdPool(c).find(y => y.die === die), con = P(c).mods.con;
     if (!x || !x.left) return toast(`No d${die} Hit Dice left.`);
     if (+c.hp < 1) return toast('You need at least 1 HP to spend Hit Dice.');
-    let r;
-    if (!auto()) { const v = askDice(`Hit Die: roll 1d${die}${con ? T.sign(con) : ''}.`); if (v == null) return; r = { total: v, text: 'your dice' }; }
+    if (!auto()) return askDice(`Hit Die: roll 1d${die}${con ? T.sign(con) : ''}.`, v => { if (v != null) heal({ total: v, text: 'your dice' }); });
+    heal();
+    function heal(r) {
     c.hdUsed = Object.assign({}, c.hdUsed, { [die]: x.max - x.left + 1 });
     r = r || (P(c).of('hdMax').length ? { total: die + con, text: `d${die} at its maximum (${P(c).of('hdMax')[0].src || 'feature'})${con ? ' ' + T.sign(con) : ''}` } : heroicDie(c, T.roll(`1d${die}${con ? T.sign(con) : ''}`), 'Hit Die')); const n = Math.max(1, r.total);
-    HS.heal(c, P(c), n); log(`Hit Die: heal <b>${n}</b> <span class="muted">(${esc(r.text)})</span> → ${c.hp}/${HS.maxHp(c, P(c))} HP`);
+    HS.heal(c, P(c), n); log(`Hit Die: heal <b>${n}</b> <span class="muted">(${esc(r.text)})</span> → ${c.hp}/${HS.maxHp(c, P(c))} HP`); }
   }
   // Items that regain charges "at dawn" (recharge 'dawn', none given, or dice): the Dawn button, not every Long Rest.
   const atDawn = rc => !rc || rc === 'dawn' || /\d*d\d/.test(rc);
@@ -1853,13 +1857,14 @@
     malnutrition: 'Malnutrition: a Medium creature needs 1 lb of food a day. On half rations, a DC 10 CON save at the end of the day or 1 Exhaustion. After 5 days with no food: 1 Exhaustion, and 1 more each further day.' };
   function hazard(kind, o = {}) {
     const c = C(), p = P(c), who = esc(c.name || 'Hero'), hurt = (dice, type, label, half) => {
-      let r;
-      if (!auto()) { const v = askDice(`${label}: roll ${dice} ${type} damage${half ? ' (the app halves it)' : ''}.`); if (v == null) return; r = { total: v }; } else r = T.roll(dice);
+      if (!auto()) return askDice(`${label}: roll ${dice} ${type} damage${half ? ' (the app halves it)' : ''}.`, v => { if (v != null) land({ total: v }); });
+      land(T.roll(dice));
+      function land(r) {
       let amt = half ? Math.floor(r.total / 2) : r.total, sf = '';
       if (kind === 'falling' && p.has('Slow Fall') && payTurn(c, 'reaction', 'use Slow Fall')) { const k = 5 * (F.classLevelOf(p, 'Monk') || T.level(c)); sf = `Slow Fall (Reaction): ${Math.min(k, amt)} less`; amt = Math.max(0, amt - k); }   // Monk: 5 x Monk level less
       const d = HS.takeDamage(c, p, env(), [{ amount: amt, type }], {}); if (sf) d.notes = [sf].concat(d.notes || []);
       if (kind === 'falling' && d.total && !heroCondImmune(c).includes('prone')) (c.conditions = c.conditions || {}).prone = true;
-      const m = `<b>${label}</b>: ${who} takes <b>${d.total}</b> ${type} damage <span class="muted">(${dice}${half ? ', halved' : ''})</span> → ${c.hp}/${HS.maxHp(c, p)} HP${kind === 'falling' && d.total ? ', Prone' : ''}${noteHtml(d.notes)}`; log(m); toast(m); if (d.total) concentrationSave(c, d.total); };
+      const m = `<b>${label}</b>: ${who} takes <b>${d.total}</b> ${type} damage <span class="muted">(${dice}${half ? ', halved' : ''})</span> → ${c.hp}/${HS.maxHp(c, p)} HP${kind === 'falling' && d.total ? ', Prone' : ''}${noteHtml(d.notes)}`; log(m); toast(m); if (d.total) concentrationSave(c, d.total); } };
     if (kind === 'burning') hurt('1d4', 'fire', 'Burning');
     else if (kind === 'falling') { const n = Math.min(20, Math.floor((+o.feet || 0) / 10)); if (!n) return toast('A fall of less than 10 ft does no damage.'); hurt(`${n}d6`, 'bludgeoning', `Falls ${+o.feet} ft`, !!o.water); }
     else if (kind === 'malnutrition' && !o.starving) {
@@ -1887,13 +1892,14 @@
     if (R.cond.autoFail) { $('dlg').close(); trapLand(tr, -Infinity); }
   }
   // tot: the save's total (-Infinity: failed outright; null: the trap allows none)
-  function trapLand(tr, tot) {
+  function trapLand(tr, tot, got = []) {   // got: I roll: the damage typed so far, one part at a time
     const c = C(), p = P(c), who = esc(c.name || 'Hero'), x = T.trapAt(tr, T.level(c)), sv = tr.save, ok = sv ? tot >= x.dc : false, out = [];
     if (x.parts.length && (!ok || tr.half)) {
+      const q = x.parts[got.length];
+      if (!auto() && q) return askDice(`${tr.name}: roll ${tr.darts ? '1d3 darts, each ' : ''}${q.dice} ${q.type} damage${ok ? ' (the app halves it)' : ''}.`, a => a == null ? toast(`${esc(tr.name)}: no damage entered. Spring it again to finish.`) : trapLand(tr, tot, got.concat(a)));
       const n = tr.darts && auto() ? T.roll('1d3').total : 1, parts = [];
-      for (const q of x.parts) { let a = 0;
-        if (auto()) for (let i = 0; i < n; i++) a += T.roll(q.dice).total;
-        else { a = askDice(`${tr.name}: roll ${tr.darts ? '1d3 darts, each ' : ''}${q.dice} ${q.type} damage${ok ? ' (the app halves it)' : ''}.`); if (a == null) return toast(`${esc(tr.name)}: no damage entered. Spring it again to finish.`); }
+      for (const [k, q] of x.parts.entries()) { let a = 0;
+        if (auto()) for (let i = 0; i < n; i++) a += T.roll(q.dice).total; else a = got[k];
         parts.push({ amount: ok ? Math.floor(a / 2) : a, type: q.type }); }
       const d = HS.takeDamage(c, p, env(), parts, {}); out.push(`${tr.darts && auto() ? `${n} dart${n > 1 ? 's' : ''}: ` : ''}takes <b>${d.total}</b>${ok ? ' (half)' : ''} → ${c.hp}/${HS.maxHp(c, p)} HP${noteHtml(d.notes)}`); if (d.total) concentrationSave(c, d.total);
     }
@@ -2139,12 +2145,14 @@
         log(`<b>${esc(e.name)}</b> is knocked out instead of killed (a melee attack only): 1 HP and Unconscious until it regains HP or someone wakes it; it starts a Short Rest.`); break; }
       case 'ds': { const k = b.dataset.kind, i = +b.dataset.i; c.deathSaves[k] = c.deathSaves[k] > i ? i : i + 1; break; }
       case 'deathRoll': {
-        const p = P(c), why = adv(p, 'death'), ds = c.deathSaves; if (ds.stable || ds.failures >= 3) return; let r0, mine = '';
-        if (auto()) { r0 = T.rollD20(-exh(c), why.length ? 'adv' : 'normal'); r0.total += fxDice(p.d20Dice('save')).total; }   // a death save is a saving throw: Bless counts
-        else { const v = prompt(`Death save: roll ${why.length ? '2d20 and keep the higher' : 'a d20'}.\n\nType the d20 you keep.`), nat = parseInt(v, 10); if (!(nat >= 1 && nat <= 20)) return; r0 = { nat, total: nat - exh(c), rolls: [nat] }; mine = ', your dice'; }
+        const p = P(c), why = adv(p, 'death'), ds = c.deathSaves; if (ds.stable || ds.failures >= 3) return;
+        if (!auto()) { ask(`Death save: roll ${why.length ? '2d20 and keep the higher' : 'a d20'}.\n\nType the d20 you keep.`, v => { const nat = parseInt(v, 10); if (nat >= 1 && nat <= 20) roll({ nat, total: nat - exh(c), rolls: [nat] }, ', your dice'); }); break; }
+        const r0 = T.rollD20(-exh(c), why.length ? 'adv' : 'normal'); r0.total += fxDice(p.d20Dice('save')).total;   // a death save is a saving throw: Bless counts
+        roll(r0, '');
+        function roll(r0, mine) {
         const r = HS.onD20(c, p, env(), 'death', r0, { dc: 10 }), n = r.nat;
         if (n === 20) { c.hp = 1; c.deathSaves = { successes: 0, failures: 0 }; } else if (n === 1) ds.failures = Math.min(3, ds.failures + 2); else if (r.total >= 10) ds.successes = Math.min(3, ds.successes + 1); else ds.failures = Math.min(3, ds.failures + 1);
-        const m = `Death save: <b>${n}</b>${r.total !== n ? ` (total ${r.total})` : ''}${why.length || mine ? ` <span class="muted">(${esc([why.length && `Advantage: ${why.join(', ')}`].filter(Boolean).join('') + mine).replace(/^, /, '')})</span>` : ''}${n === 20 ? ' — back up with 1 HP!' : n === 1 ? ' — two failures' : r.total >= 10 ? ' — success' : ' — failure'}${noteHtml([r.note])}`; log(m); toast(m);
+        const m = `Death save: <b>${n}</b>${r.total !== n ? ` (total ${r.total})` : ''}${why.length || mine ? ` <span class="muted">(${esc([why.length && `Advantage: ${why.join(', ')}`].filter(Boolean).join('') + mine).replace(/^, /, '')})</span>` : ''}${n === 20 ? ' — back up with 1 HP!' : n === 1 ? ' — two failures' : r.total >= 10 ? ' — success' : ' — failure'}${noteHtml([r.note])}`; log(m); toast(m); }
         break; }
       case 'init': { const p = P(c), notes = HS.onInitiative(c, p, env()); if (notes.length) log(`<b>Initiative</b>${noteHtml(notes)}`); return d20Test('Initiative', p.initBonus, adv(p, 'initiative'), 'initiative'); }
       case 'check': { const p = P(c); return d20Test(`${ABN[b.dataset.a]} check`, p.mods[b.dataset.a], adv(p, 'check_' + b.dataset.a), 'check', { ability: b.dataset.a }); }
@@ -2195,10 +2203,10 @@
       case 'slot': { const s = c.spellSlots[b.dataset.lv]; const left = s.max - s.used; s.used = +b.dataset.i < left ? s.max - +b.dataset.i : s.max - +b.dataset.i - 1; break; }
       case 'rest': rest(b.dataset.kind); break;
       // A Long Rest that is stopped: after at least 1 hour it gives a Short Rest's benefits; picking it up again takes the hours left plus 1 for each interruption.
-      case 'restCut': { const need = +c.lrHours || 8, v = prompt(`How many hours had ${c.name || 'the hero'} rested before the interruption? (0 to ${need - 1})`); if (v == null) return;
+      case 'restCut': { const need = +c.lrHours || 8; ask(`How many hours had ${c.name || 'the hero'} rested before the interruption? (0 to ${need - 1})`, v => { if (v == null) return;
         const h = Math.max(0, Math.min(need - 1, parseInt(v, 10) || 0)); if (h) pass(h);
         if (h >= 1 && +c.hp >= 1) rest('short', true);
-        c.lrHours = need - h + 1; log(`<b>Long Rest interrupted</b> after ${h} hour${h === 1 ? '' : 's'}${h >= 1 ? `: ${esc(c.name || 'the hero')} has a Short Rest's benefits` : ': no benefit'}. Resuming it now takes ${c.lrHours} more hours (1 more for the interruption).`); break; }
+        c.lrHours = need - h + 1; log(`<b>Long Rest interrupted</b> after ${h} hour${h === 1 ? '' : 's'}${h >= 1 ? `: ${esc(c.name || 'the hero')} has a Short Rest's benefits` : ': no benefit'}. Resuming it now takes ${c.lrHours} more hours (1 more for the interruption).`); }); break; }
       case 'dawn': dawn(); break;
       case 'hitDie': spendHitDie(+b.dataset.die); break;
       case 'export': return exportSave();
