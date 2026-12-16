@@ -798,7 +798,9 @@
   function spellLands() {
     const d = A.def; if (!A.sp || !d) return;
     const ids = A.outcome === 'multi' ? (A.multi || []).filter(id => A.msaves[id] === 'fail') : ['hit', 'crit', 'fail'].includes(A.outcome) && targetNow() ? [targetNow().id] : [];
-    const out = [];
+    const out = [], me = C();
+    // a save spell that also works on you: once, not again on "Use again"
+    if (d.effect && d.effect.who === 'self' && d.save && !(me.spellFx || []).some(f => f.name === fxOf(d).name)) { addFx(me, fxOf(d)); out.push(`${me.name || 'Hero'}: ${d.name}`); }
     ids.forEach(id => { const t = S.enemies.find(e => e.id == id); if (!t) return;
       if (d.condition) { out.push(...foeCondition(t, d.condition, d.name));
         const held = T.CONDITIONS.filter(k => (t.conditions || {})[k] && new RegExp(`\\b${k}\\b`, 'i').test(d.condition));
