@@ -934,7 +934,8 @@
     }
     const hide = (o, k, v) => { Object.defineProperty(o, k, { value: v, enumerable: false, configurable: true, writable: true }); return o; };
     // a chosen option with its own resource (a species trait choice: the feature tracks it) or its own button (Rage of the Wilds: Eagle)
-    const withOpt = (f, o) => o.uses === undefined && !o.use && !o.act ? f : Object.assign({}, f, o.uses !== undefined ? { uses: o.uses, recharge: o.recharge } : {}, o.use ? { use: o.use } : {}, o.act ? { act: o.act } : {});
+    // o.options: the chosen option's own buttons (Vestige's Strike: a Bonus Action command, or one attack given up)
+    const withOpt = (f, o) => o.uses === undefined && !o.use && !o.act && !o.options ? f : Object.assign({}, f, o.uses !== undefined ? { uses: o.uses, recharge: o.recharge } : {}, o.use ? { use: o.use } : {}, o.act ? { act: o.act } : {}, o.options ? { options: o.options } : {});
     const pick = (f, cx = ctx) => {
       if ((f.level || 1) > cx.level) return;
       const entry = { name: f.name, source: f.source, def: f, choice: null };

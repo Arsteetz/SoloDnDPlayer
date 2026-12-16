@@ -49,7 +49,7 @@ More button fields (`"use": {...}` unless the row says otherwise):
 
 | You want | Write |
 | --- | --- |
-| A button with several choices | `"options": [{ "name": "...", "text": "...", "use": {...}, "act": "reaction", "free": true }]` (`free`: it costs none of the feature's uses). A feature with options shows only them, so put its main use in an option too |
+| A button with several choices | `"options": [{ "name": "...", "text": "...", "use": {...}, "act": "reaction", "free": true }]` (`free`: it costs none of the feature's uses). A feature with options shows only them, so put its main use in an option too. A `choices` entry can carry its own `"options"` too: the buttons for that pick |
 | Weapon attacks that don't take the Attack action | `"attacks": 1` (or by level, `{ "3": 1, "18": 2 }`) |
 | A save DC other than your spell DC | `"save": { "abil": "wis", "dc": "12+PB" }` (also `"8+2*PB"`, `"spell"`, a number, or abilities such as `"str\|dex"`: 8 + PB + the higher) |
 | An attack roll with another ability | `"attack": "ranged", "atkAbil": "str\|con\|wis"` (PB + the highest of them) |
