@@ -224,6 +224,8 @@ List the creature under `monsters`, then tie it to the spell or feature under `s
 - `summoned` is for a stat block that depends on its summoner. `ac`, `hp`, `multiattack`, `toHit` and `dc` are sums; under `damage`, each action gets its dice, one per damage part, with the sum in `{ }`. The words: `SLOT` (the spell slot's level), `ATK` and `DC` (the summoner's spell attack bonus and save DC), `MOD` (their spellcasting modifier), `PB`, and `LEVEL` (their level; with `"level": "Ranger"`, their level in that class). The plain numbers on the stat block are what it shows when nobody summoned it.
 - The creature joins as a Companion: its own sheet, at its stat block, and it leaves with your Concentration when the spell needs it.
 
+Enemies run from their stat block's text too: a trait that deals "an extra 7 (2d6) damage" is a tick on its attacks, and a reaction that "adds 2 to its AC" (or his, her, their) is offered against a hit.
+
 ## 5. Checking your pack
 
 Load it under **Content packs**. Anything the checks found is listed there with the reason ("unknown condition "meele""), and the rest of the pack still loads. A pack can't replace SRD content or another pack's entries, so give yours their own names.

@@ -106,6 +106,7 @@ console.log('tracker tests passed');
   const viper = { traits: [{ name: 'Sneak Attack', text: 'Once per turn, it deals an extra 7 (2d6) damage when it hits with Advantage.' }] };
   assert.deepEqual(T.foeExtras(viper, { toHit: 5, damage: [{ type: 'piercing' }] }), [{ i: 0, name: 'Sneak Attack', dice: '2d6', type: 'piercing', once: true }]);
   assert.deepEqual(T.foeParry(named('Knight')), { name: 'Parry', n: 2, melee: true });
+  assert.deepEqual(T.foeParry({ reactions: [{ name: 'Parry', text: 'Mira adds 3 to her AC against one melee attack that would hit her.' }] }), { name: 'Parry', n: 3, melee: true });
   // no DC in the text: 8 + PB + the ability it names; to hit: DC - 8
   assert.deepEqual(T.foeCasting({ cr: '5', abilities: { wis: 16 } }, { text: 'It casts one of the following spells, using Wisdom as the spellcasting ability: At Will: Sacred Flame' }), { dc: 14, hit: 6 });
   assert.equal(T.foePB({ cr: '10' }), 4);
