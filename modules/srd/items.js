@@ -13,7 +13,7 @@ SRDEngine.content.register({
     'potion-of-healing-greater': { name: 'Potion of Greater Healing', type: 'potion', rarity: 'uncommon', themes: ['implements', 'relics'], use: { heal: '4d4+4', consumable: true }, text: 'Regain 4d4 + 4 HP.' },
     'potion-of-healing-superior': { name: 'Potion of Superior Healing', type: 'potion', rarity: 'rare', use: { heal: '8d4+8', consumable: true }, text: 'Regain 8d4 + 8 HP.' },
     'potion-of-healing-supreme': { name: 'Potion of Supreme Healing', type: 'potion', rarity: 'very rare', use: { heal: '10d4+20', consumable: true }, text: 'Regain 10d4 + 20 HP.' },
-    'potion-of-heroism': { name: 'Potion of Heroism', type: 'potion', rarity: 'rare', use: { tempHp: 10, consumable: true, text: 'Also under Bless for 1 hour (no Concentration).' }, text: '10 Temporary HP for 1 hour, and Bless for the same time without Concentration.' },
+    'potion-of-heroism': { name: 'Potion of Heroism', type: 'potion', rarity: 'rare', use: { tempHp: 10, consumable: true, self: { name: 'Potion of Heroism', mods: { attackBonusDice: '1d4', saveBonusDice: '1d4' }, rounds: 600 } }, text: '10 Temporary HP for 1 hour, and Bless for the same time without Concentration. Applied automatically.' },
     // ---------- Protection ----------
     'cloak-of-protection': { name: 'Cloak of Protection', type: 'wondrous', rarity: 'uncommon', themes: ['arcana', 'implements'], attune: true, mods: { acBonus: 1, saveBonus: 1 }, text: '+1 to AC and saving throws while you wear it. Applied automatically.' },
     'ring-of-protection': { name: 'Ring of Protection', type: 'ring', rarity: 'rare', attune: true, mods: { acBonus: 1, saveBonus: 1 }, text: '+1 to AC and saving throws while you wear it. Applied automatically.' },
