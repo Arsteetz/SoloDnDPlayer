@@ -437,8 +437,10 @@
     const L = clampL(b.level), p = F.derive(sheet || derive(b)), out = [];
     partsOf(b).map(x => RIDERS[x.cls]).filter(Boolean).filter(n => n !== 'Divine Smite' || lvIn(b, 'Paladin') >= 2).map(n => T.RIDER_PRESETS.find(x => x.name === n)).filter(Boolean).forEach(r => out.push(r));   // Hunter's Mark has no preset any more: casting it adds its rider
     Object.keys(T.HOOK_RIDERS).filter(h => p.hooks[h]).forEach(h => { const r = T.HOOK_RIDERS[h]; const e = p.hooks[h], dice = o => String(F.dice(o.dice, e.ctx || p.ctx));
+      const lv = (e.ctx || p.ctx).level || L;   // options that arrive at a higher level (min), and a multi that grows with it ({ 17: 2 })
       out.push(Object.assign({ limit: 'turn', appliesTo: 'any' }, r, { name: e.choice ? e.choice.name : e.name, ask: String((e.choice || e.def).text || '').replace(/ ?(Applied|Used) automatically[^.]*\./, ''),
-        options: r.options.map(o => Object.assign({}, o, o.dice ? { label: `${o.label} +${dice(o)}`.trim(), dice: dice(o) } : {})) })); });
+        multi: typeof r.multi === 'object' ? F.scale(r.multi, { level: lv }) || undefined : r.multi,
+        options: r.options.filter(o => !o.min || lv >= o.min).map(o => Object.assign({}, o, o.dice ? { label: `${o.label} +${dice(o)}`.trim(), dice: dice(o) } : {})) })); });
     // Cunning Strike: trade Sneak Attack dice for an effect (two at Rogue 11), DC 8 + DEX + PB
     if (p.hooks.cunningStrike) { const dc = 8 + p.pb + p.mods.dex, rl = p.classLevel ? p.classLevel('Rogue') : L;
       out.push({ name: 'Cunning Strike', appliesTo: 'any', limit: 'none', multi: rl >= 11 ? 2 : 1, ask: `With Sneak Attack only: each effect costs Sneak Attack dice. Save DC ${dc}.${rl >= 11 ? ' Up to two effects.' : ''}`,
@@ -447,7 +449,7 @@
       const ctx = e.ctx || p.ctx, dice = r.dice ? String(F.dice(r.dice, ctx)) : '', type = r.type && r.type !== 'weapon' ? ' ' + r.type : '';
       const dc = r.save && 8 + p.pb + (r.save.dc === 'spell' ? p.mods[(casterOf(partOf(b, e.def.cls).cls, partOf(b, e.def.cls).sub) || {}).ability] || 0 : Math.max(...String(r.save.dc).split('|').map(a => p.mods[a] || 0)));
       const note = [r.save && `${r.save.abil.toUpperCase()} save DC ${dc}${r.cond ? `, or ${r.cond.join(', ')}` : ''}.`, !r.save && r.cond && `Target: ${r.cond.join(', ')}.`, r.push && `Push ${r.push} ft.`, r.log, (r.effect && r.effect.mods && r.effect.mods.note), !dice && (option || e.def).text].filter(Boolean).join(' ');
-      const opt = Object.assign({ label: (option ? name : '') + (dice ? `${option ? ' ' : ''}+${dice}${type}` : option ? '' : 'Use it') }, dice ? { dice } : {}, note ? { note } : {});
+      const opt = Object.assign({ label: (option ? name : '') + (dice ? `${option ? ' ' : ''}+${String(dice).replace(/^(\d*)WDIE$/, (_, n) => `${n || 1} weapon die`)}${type}` : option ? '' : 'Use it') }, dice ? { dice } : {}, note ? { note } : {});
       const group = option ? e.name : name, had = out.find(x => x.name === group);
       if (had) return had.options.push(opt);
       // spell: on a spell's hit; anyHit: a spell's or a weapon's
@@ -482,10 +484,11 @@
     c.spellSlots = slotsFor(K.caster, L, c); c.spellAbility = K.caster ? K.caster.ability : '';
   }
   // A feature can change Wild Shape (a pack's): wildShape: { crThird: true (CR up to a third of the Druid level), tempHp: 3 (times the
-  // Druid level), acBase: 13 (AC acBase + WIS if higher than the Beast's) }.
-  const wildShapeRule = druid => (F.derive(druid).list.find(e => e.def && e.def.wildShape) || { def: {} }).def.wildShape || {};
+  // Druid level), acBase: 13 (AC acBase + WIS if higher than the Beast's), crDiv: 4 (CR up to a quarter of the level), formFx: [effects you have in a form] }.
+  // Several features' rules add up (the higher CR limit wins).
+  const wildShapeRule = druid => Object.assign({}, ...F.derive(druid).list.filter(e => e.def && e.def.wildShape).map(e => e.def.wildShape));
   // Wild Shape: the highest CR of beast form at this Druid level.
-  const wildShapeCR = (L, ws) => ws && ws.crThird ? Math.max(1, Math.floor(L / 3)) : L >= 8 ? 1 : L >= 4 ? 0.5 : 0.25;
+  const wildShapeCR = (L, ws = {}) => Math.max(L >= 8 ? 1 : L >= 4 ? 0.5 : 0.25, ws.crThird ? Math.max(1, Math.floor(L / 3)) : 0, ws.crDiv ? Math.floor(L / ws.crDiv) : 0);
   // A Wild Shape form on a druid's sheet (2024): the beast's body (STR, DEX, CON, AC, Speed, attacks with the beast's own
   // Proficiency Bonus, senses), your own mind (INT, WIS, CHA, skill and save proficiencies, HP), your class features and feats,
   // and Temporary HP equal to your Druid level (a wildShape rule can raise both, see above).
@@ -501,6 +504,7 @@
       hp: druid.hp, maxHp: druid.maxHp, tempHp: String(Math.max(+druid.tempHp || 0, (+ws.tempHp || 1) * dl)), ac: String(ws.acBase ? Math.max(+f.ac, +ws.acBase + pd.mods.wis) : f.ac),
       saves: Object.assign({}, f.saves, druid.saves), skills: Object.assign({}, f.skills, druid.skills), expertise: Object.assign({}, druid.expertise), conditions: Object.assign({}, druid.conditions),
       spells, spellAbility: spells.length ? druid.spellAbility || 'wis' : '', spellSlots: JSON.parse(JSON.stringify(druid.spellSlots || f.spellSlots)), concentrating: druid.concentrating, form: { of: druid.name || 'Druid', key } });
+    if (ws.formFx) f.spellFx = (f.spellFx || []).concat({ name: 'Wild Shape', mods: { fx: ws.formFx } });   // Superior Shapeshifter: Advantage on CON saves in a form
     f.trackers = f.trackers.concat((druid.trackers || []).filter(t => +t.max > 0));   // your uses stay yours (the same objects: spending one in form spends it)
     return f;
   }

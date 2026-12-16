@@ -52,6 +52,7 @@
     'Aid': { effect: { who: 'allies', targets: 3, turns: 4800, mods: { maxHp: { 2: 5, 3: 10, 4: 15, 5: 20, 6: 25, 7: 30, 8: 35, 9: 40 } } } },
     'Find Steed': { heal: undefined, summon: {} }, 'Find Familiar': { summon: { filter: { type: 'Beast', maxCr: 0 } } }, 'Giant Insect': { summon: {} }, 'Animate Objects': { summon: {} }, 'Summon Dragon': { summon: {} },
     'Animate Dead': { summon: { monster: ['Skeleton', 'Zombie'], count: { 3: 1, 4: 3, 5: 5, 6: 7, 7: 9, 8: 11, 9: 13 } } }, 'Create Undead': { summon: { monster: ['Ghoul'], count: { 6: 3, 7: 4, 8: 5, 9: 6 } } },
+    'Power Word Heal': { heal: { dice: '0', full: true, addMod: false } },   // all its HP back, and its Charmed, Frightened, Paralyzed, Poisoned and Stunned end (tracker/app.js)
     'Polymorph': { shape: { type: 'Beast', maxCr: 'level' } }, 'True Polymorph': { shape: { maxCr: 'level' } }, 'Shapechange': { shape: { maxCr: 'level', not: ['Construct', 'Undead'] } }, 'Animal Shapes': { shape: { type: 'Beast', maxCr: 4 } },
   };
   Object.entries(SPEC).forEach(([n, x]) => { const s = E.findSpell(n); if (s) Object.assign(s, x); });

@@ -48,7 +48,7 @@
   // Effect types the rules understand (engine/features.js). Anything else is kept as text and reported.
   const FX_TYPES = ['abil', 'abilSet', 'ac', 'acBase', 'adv', 'attacks', 'attackersAdv', 'attune', 'condImmune', 'critRange', 'dmgBonus', 'evasion', 'gwf', 'hp', 'immune', 'improvisedProf', 'init', 'jack',
     'martialArts', 'mastery', 'masteryExtra', 'maxHealing', 'minTotal', 'noAdvAgainst', 'pactWeapon', 'passiveBuff', 'reliable', 'resist', 'save', 'saveProf',
-    'sense', 'speed', 'spellAtk', 'spellDC', 'toHit', 'twf', 'ignoreResist', 'keepConcentration'];
+    'sense', 'speed', 'spellAtk', 'spellDC', 'toHit', 'twf', 'ignoreResist', 'keepConcentration', 'noCrit', 'critDice', 'tempHpBonus', 'hdMax', 'dieFloor', 'dieMax', 'healBonus', 'resistSpells', 'attackers', 'd20Dice', 'acMin', 'maxDie', 'freeCunning', 'potionMax', 'unarmedDie', 'rerollOnes'];
   // Programmed triggers (engine/features.js rules). A pack can point a feature at one of these.
   const HOOKS = ['arcaneRecovery', 'archdruid', 'blessedHealer', 'brutalStrike', 'colossusSlayer', 'countercharm', 'cunningStrike', 'cuttingWords', 'darkOnesBlessing',
     'darkOnesLuck', 'deflectAttacks', 'discipleOfLife', 'disciplinedSurvivor', 'divineSmite', 'divineStrike', 'eldritchSmite', 'firesBurn', 'frenzy', 'frostsChill',
@@ -90,7 +90,7 @@
   function checkRider(r, w, rep) {
     [].concat(r).forEach(x => {
       if (!isObj(x)) return rep.error(`${w}: rider must be an object ({dice, type, once, cost, save...})`);
-      if (x.dice !== undefined && !diceOk(x.dice)) rep.error(`${w}: rider dice ${JSON.stringify(x.dice)} isn't dice`);
+      if (x.dice !== undefined && !diceOk(x.dice) && !/^\d*WDIE$/.test(x.dice)) rep.error(`${w}: rider dice ${JSON.stringify(x.dice)} isn't dice`);
       if (x.cost !== undefined && !(isObj(x.cost) && typeof x.cost.res === 'string')) rep.error(`${w}: rider cost must be { res: 'Resource name', n }`);
       if (x.save !== undefined && !(isObj(x.save) && ABILS.includes(x.save.abil))) rep.error(`${w}: rider save must be { abil, dc }`);
       if (x.code !== undefined && !hookOk(x.code)) rep.warn(`${w}: rider code "${x.code}" isn't a hook with code`);
@@ -102,7 +102,7 @@
     list.forEach((x, i) => {
       if (!isObj(x) || !x.type) return rep.error(`${where}: fx #${i + 1} needs a type`);
       if (!FX_TYPES.includes(x.type)) rep.warn(`${where}: effect type "${x.type}" isn't one the rules apply (kept as text)`);
-      if (x.value !== undefined && !Array.isArray(x.value) && typeof x.value !== 'boolean' && !(x.type === 'sense' || x.type === 'martialArts') && !specOk(x.value)) rep.error(`${where}: fx "${x.type}" value ${JSON.stringify(x.value)} isn't a number spec`);
+      if (x.value !== undefined && !Array.isArray(x.value) && typeof x.value !== 'boolean' && !(x.type === 'sense' || x.type === 'martialArts' || x.type === 'attackers' || x.type === 'freeCunning' || x.type === 'unarmedDie') && !specOk(x.value)) rep.error(`${where}: fx "${x.type}" value ${JSON.stringify(x.value)} isn't a number spec`);
       if ((x.type === 'resist' || x.type === 'immune') && (!Array.isArray(x.value) || x.value.some(v => !DAMAGE.includes(String(v).toLowerCase())))) rep.error(`${where}: ${x.type} needs a list of damage types`);
     });
   }
@@ -146,8 +146,8 @@
   // The words are listed here and explained in docs/mechanics.md; an unknown word is an error, so a typo is reported.
   const M_EVENTS = ['onHit', 'onMiss', 'onRoll', 'onFail', 'onDamaged', 'onDropToZero', 'onInitiative', 'onTurnStart', 'onTurnEnd', 'onRest', 'onUse', 'onCast', 'onFeature'];
   const M_STEP = ['if', 'cost', 'do', 'else'], M_COST = ['res', 'n', 'reaction', 'once'];
-  const M_ACTS = { damage: ['type', 'to'], heal: [], tempHp: [], spend: ['n'], restore: ['n'], save: ['dc', 'fail', 'pass'], condition: ['to', 'end'], switch: ['on'], set: ['to'], add: ['n', 'max'],
-    say: [], reduce: [], bonus: [], reroll: [], minRoll: [], succeed: [], stayAt: [] };
+  const M_ACTS = { damage: ['type', 'to'], heal: [], tempHp: [], spend: ['n'], restore: ['n'], save: ['dc', 'fail', 'pass', 'to'], condition: ['to', 'end'], switch: ['on'], set: ['to'], add: ['n', 'max'],
+    say: [], exhaustion: [], reduce: [], bonus: [], reroll: [], minRoll: [], succeed: [], stayAt: [] };
   const flagsOf = h => (h.st.flags = h.st.flags || {});
   const targetIn = x => x.ctx.target || x.ctx.source || null;
   const M_IF = {
@@ -157,6 +157,7 @@
     bonusAttack: (v, x) => !!x.ctx.bonusAttack === v,
     // onCast: the slot spent is at least this level (1: any slot, so not a cantrip or a free cast), the spell's school, the class it is cast as
     slot: (v, x) => ((x.cast || {}).slot || 0) >= v, school: (v, x) => [].concat(v).some(t => String(t).toLowerCase() === String((x.cast || {}).school || '').toLowerCase()),
+    spellName: (v, x) => { const n = String((x.cast || {}).name || '').toLowerCase(); return [].concat(v).some(t => String(t).toLowerCase() === n); },   // onCast: one of these spells (Timekeeper's Chronomancy Savant list)
     spellClass: (v, x) => { const s = x.cast || {}; return [].concat(v).some(t => (s.cls ? s.cls === t : (s.classes || []).includes(t))); },
     // onFeature: which feature (or option) was used, and whether its switch was turned off
     feature: (v, x) => { const f = x.feat || {}; return [].concat(v).some(t => t === (f.u || {}).name || t === (f.opt || {}).name); }, ended: (v, x) => !!(x.feat || {}).off === v,
@@ -171,20 +172,21 @@
     ability: (v, x) => !!x.s && !!x.s.o && [].concat(v).includes(x.s.o.ability), skill: (v, x) => !!x.s && !!x.s.o && [].concat(v).includes(x.s.o.skill),
     missBy: (v, x) => !!x.s && !!x.s.o && x.s.o.dc !== undefined && x.s.o.dc - x.s.total <= v,
     damageType: (v, x) => { const want = [].concat(v).map(t => String(t).toLowerCase()); return x.s && x.s.parts ? x.s.parts.some(q => q.amount > 0 && want.includes(q.type)) : want.includes(String((x.ctx.wp || {}).dmgType || '').toLowerCase()); },
+    selfHas: (v, x) => [].concat(v).some(k => x.h.hasCond && x.h.hasCond(k)),   // you have one of these conditions
     hpBelow: (v, x) => x.h.hp() <= (v === 'half' ? x.h.maxHp() / 2 : v === 'max' ? x.h.maxHp() - 1 : v),
     targetType: (v, x) => [].concat(v).some(t => String((targetIn(x) || {}).type || '').toLowerCase().includes(String(t).toLowerCase())),
-    targetHas: (v, x) => !!((targetIn(x) || {}).conditions || {})[v], selfHas: (v, x) => x.h.hasCond(v),
+    targetHas: (v, x) => !!((targetIn(x) || {}).conditions || {})[v],
     flag: (v, x) => (isObj(v) ? Object.entries(v).every(([k, n]) => (+flagsOf(x.h)[k] || 0) >= n) : !!flagsOf(x.h)[v]),
     level: (v, x) => (x.dctx.level || 1) >= v, inCombat: (v, x) => !!(x.h.inCombat && x.h.inCombat()) === v,
     any: (v, x) => v.some(c => passes(c, x)), not: (v, x) => !passes(v, x)
   };
   const passes = (c, x) => Object.entries(c || {}).every(([k, v]) => M_IF[k](v, x));
-  // A number: 3, 'PB', '1d6+LEVEL', 'WIS', '2d8+$stacks' ($name: a counter), 'DAMAGE' (the damage coming in), 'HALFHP' (half your HP maximum),
+  // A number: 3, 'PB', '1d6+LEVEL', 'WIS', 'HALFINT' (half the modifier, round up), '2d8+$stacks' ($name: a counter), 'DAMAGE' (the damage coming in), 'HALFHP' (half your HP maximum),
   // '1+3*LEVEL', or dice that grow with level ({ 3: '1d6', 5: '1d8' }). Dice are rolled.
   function amount(v, x, crit) {
     if (typeof v === 'number') return v;
     if (isObj(v)) v = F().dice(v, x.dctx);
-    const s = F().dice(String(v).replace(/\$(\w+)/g, (_, k) => +flagsOf(x.h)[k] || 0).replace(/\bDAMAGE\b/g, (x.s && x.s.total) || 0).replace(/\bHALFHP\b/g, Math.floor(x.h.maxHp() / 2)).replace(/\bSLOT\b/g, (x.cast || {}).slot || 0), x.dctx)
+    const s = F().dice(String(v).replace(/\bHALF(STR|DEX|CON|INT|WIS|CHA)\b/g, (_, a) => Math.ceil(Math.max(1, ((x.dctx || {}).mods || {})[a.toLowerCase()] || 0) / 2)).replace(/\$(\w+)/g, (_, k) => +flagsOf(x.h)[k] || 0).replace(/\bDAMAGE\b/g, (x.s && x.s.total) || 0).replace(/\bHALFHP\b/g, Math.floor(x.h.maxHp() / 2)).replace(/\bSLOT\b/g, (x.cast || {}).slot || 0), x.dctx)
       .replace(/\s+/g, '').replace(/(\d+)\*(\d+)/g, (_, a, b) => a * b);
     return /d\d/.test(s) ? x.h.roll(s, { crit: !!crit }).total : (s.match(/[+-]?\d+/g) || []).reduce((n, t) => n + parseInt(t, 10), 0);
   }
@@ -198,12 +200,15 @@
     tempHp(a, x) { const n = amount(a.tempHp, x); x.h.tempHp(n); x.h.log(`${x.label}: ${n} Temporary HP.`); },
     spend(a, x) { x.h.spend(a.spend, a.n === 'all' ? F().left(x.h, a.spend) : a.n === undefined ? 1 : amount(a.n, x)); },   // 'all': whatever is left
     restore(a, x) { const r = x.h.res(a.restore); if (r) x.h.restore(a.restore, a.n === 'all' || a.n === undefined ? r.used : amount(a.n, x)); },
-    save(a, x) { const t = targetIn(x); if (!t) return; run(x.h.save(t, a.save, F().dcOf(x.h, a.dc === undefined ? 'spell' : a.dc, x.ctx.wp), x.label) ? a.pass : a.fail, x); },
+    save(a, x) { const t = a.to === 'self' ? x.h.self : targetIn(x);   // to: 'self': your own save (a Dark Gift's drawback)
+      if (!t) return; const dc = typeof a.dc === 'string' && /DAMAGE|PB|LEVEL/.test(a.dc) ? amount(a.dc, x) : F().dcOf(x.h, a.dc === undefined ? 'spell' : a.dc, x.ctx.wp);   // '5+DAMAGE': Strength of the Grave
+      run(x.h.save(t, a.save, dc, x.label) ? a.pass : a.fail, x); },
     condition(a, x) { const t = a.to === 'self' ? x.h.self : targetIn(x); if (t) x.h.cond(t, a.condition, !a.end); },
     switch(a, x) { x.h.setOn(a.switch, a.on !== false); },
     set(a, x) { flagsOf(x.h)[a.set] = typeof a.to === 'boolean' ? a.to : amount(a.to === undefined ? 1 : a.to, x); },
     add(a, x) { const f = flagsOf(x.h), n = (+f[a.add] || 0) + amount(a.n === undefined ? 1 : a.n, x); f[a.add] = Math.max(0, a.max === undefined ? n : Math.min(n, amount(a.max, x))); },
     say(a, x) { x.h.log(String(a.say).replace(/\$(\w+)/g, (_, k) => +flagsOf(x.h)[k] || 0)); },
+    exhaustion(a, x) { if (x.h.exhaust) x.h.exhaust(a.exhaustion === 'all' ? 'all' : amount(a.exhaustion, x)); },   // +1 or -1 level, 'all' gone
     reduce(a, x) { if (!x.s || !x.s.reduceBy) return; const was = x.s.total; if (a.reduce === 'half') x.s.scaleAll(q => q.amount / 2); else x.s.reduceBy(amount(a.reduce, x)); x.s.notes.push(`${x.label} -${was - x.s.total}`); },
     bonus(a, x) { if (!x.s || x.s.d20 === undefined) return; const n = amount(a.bonus, x); x.s.total += n; x.s.notes.push(`${x.label} ${n < 0 ? '' : '+'}${n}`); },
     reroll(a, x) { if (!x.s || x.s.d20 === undefined) return; const n = x.h.d20(); x.s.notes.push(`${x.label}: rerolled the ${x.s.d20} → ${n}`); if (a.reroll !== 'higher' || n > x.s.d20) x.s.d20 = n; },
@@ -216,9 +221,10 @@
       const id = `${path}${i}`;
       if (!M_STEP.some(k => st[k] !== undefined)) return M_RUN[Object.keys(st).find(k => M_RUN[k])](st, x);
       const c = st.cost || {}, n = c.n || 1, key = `m:${x.name}:${x.ev}:${id}`, turn = (x.h.st.turn = x.h.st.turn || {});
-      const ok = passes(st.if, x) && (!c.res || F().left(x.h, c.res) >= n) && (!c.reaction || x.h.reactionFree()) && (c.once !== 'turn' || !turn[key]);
+      const res = c.res === 'SELF' ? (x.e || {}).name : c.res;   // SELF: the uses of the feature that carries the hook (a species trait picked as any of its slots)
+      const ok = passes(st.if, x) && (!res || F().left(x.h, res) >= n) && (!c.reaction || x.h.reactionFree()) && (c.once !== 'turn' || !turn[key]);
       if (!ok) return run(st.else, x, `${id}e`);
-      if (c.res) x.h.spend(c.res, n); if (c.reaction) x.h.useReaction(); if (c.once === 'turn') turn[key] = true;
+      if (res) x.h.spend(res, n); if (c.reaction) x.h.useReaction(); if (c.once === 'turn') turn[key] = true;
       if (st.if && st.if.armed && x.h.st.armed) delete x.h.st.armed[x.e.name];
       run(st.do, x, `${id}.`);
     });
@@ -232,7 +238,7 @@
         if (ev === 'onHit' || ev === 'onMiss') { x.ctx = a || {}; x.parts = b || []; }
         else if (ev === 'onRoll' || ev === 'onFail') x.s = a;
         else if (ev === 'onDamaged') { x.s = a; x.ctx = b || {}; }
-        else if (ev === 'onDropToZero') x.ctx = a || {};
+        else if (ev === 'onDropToZero') { x.ctx = a || {}; x.s = { total: (a || {}).damage || 0 }; }   // DAMAGE: the hit that dropped you
         else if (ev === 'onRest') x.kind = a;
         else if (ev === 'onCast') x.cast = a || {};
         else if (ev === 'onFeature') { x.feat = a || {}; x.ctx = { target: (a.env || {}).target }; }

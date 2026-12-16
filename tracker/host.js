@@ -26,12 +26,13 @@
   }
   // Max HP with what items and effects add (Amulet of Health's CON, Aid, p.hpItems): the sheet's Max HP holds the rest.
   const maxHp = (c, p) => Math.max(1, (+c.maxHp || 0) + ((p && p.hpItems) || 0));
-  const heal = (c, p, n) => { c.hp = Math.min(maxHp(c, p), (+c.hp || 0) + Math.max(0, Math.floor(+n || 0))); };
+  // healBonus fx (Boon of Fortitude): more on any healing. shortcut: not limited to once a turn, add that if a pack needs it.
+  const heal = (c, p, n) => { const b = +n > 0 ? (p.of ? p.of('healBonus') : []).reduce((s, x) => s + Math.max(0, F.scale(x.value, p.ctx)), 0) : 0; c.hp = Math.min(maxHp(c, p), (+c.hp || 0) + Math.max(0, Math.floor(+n || 0)) + b); };
   // What a feature's or item's use does to you besides heal and Temp HP: an effect for a while (use.self: Winged Boots' Fly Speed,
   // a potion), resource uses back (use.restore: {res, n | dice}), a spent spell slot back (use.slotBack: its highest level). Returns notes.
   function useExtras(c, use, o = {}) {
     const out = [], x = use.self, r = use.restore, sb = use.slotBack;
-    if (x) { const f = { name: x.name || o.label || 'Effect', mods: x.mods || {}, text: x.text || '', turns: x.rounds || 10, until: (o.round || 1) + (x.rounds || 10) };
+    if (x) { const f = Object.assign({ name: x.name || o.label || 'Effect', mods: x.mods || {}, text: x.text || '', turns: x.rounds || 10, until: (o.round || 1) + (x.rounds || 10) }, x.swapTo ? { swapTo: x.swapTo } : {});
       c.spellFx = (c.spellFx || []).filter(g => g.name !== f.name).concat(f); out.push(`${f.name} works on you${x.rounds ? ` for ${x.rounds >= 10 ? `${x.rounds / 10} minute${x.rounds === 10 ? '' : 's'}` : `${x.rounds} round${x.rounds === 1 ? '' : 's'}`}` : ''}.`); }
     // a condition on yourself (Nature's Veil: Invisible); turns: until the end of your Nth next turn (counted down at each turn's end)
     if (use.condition) { T.condAdd(c, { k: use.condition, src: o.label || 'Feature', rounds: use.turns ? +use.turns + 1 : 0 }); out.push(`You are ${use.condition}${use.turns ? ` until the end of your ${use.turns > 1 ? use.turns + ' turns from now' : 'next turn'}` : ''}.`); }
@@ -62,7 +63,7 @@
       roll: (e, o) => (env.roll || T.roll)(String(e), o), d20: () => d20(0, 'normal').nat,
       askHeroic: env.askHeroic && (x => env.askHeroic(Object.assign({ name: c.name || 'Hero' }, x))),   // Heroic Inspiration is the player's choice: the app asks; with no one to ask (a test), the engine decides
       log: say, hp: () => +c.hp, maxHp: () => maxHp(c, p),
-      heal: n => { heal(c, p, n); }, tempHp: n => { if (n > (+c.tempHp || 0)) c.tempHp = n; },
+      heal: n => { heal(c, p, n); }, tempHp: n => { n += (p.of ? p.of('tempHpBonus') : []).reduce((s, x) => s + F.scale(x.value, p.ctx), 0); if (n > (+c.tempHp || 0)) c.tempHp = n; },
       allies: () => (env.roster || []).filter(x => x !== c && +x.hp > 0).length,
       save: (t, abil, dc, label) => {
         const e = enemy(t), who = e || ally(t); if (!who) return true;
@@ -72,6 +73,7 @@
       selfSave: (abil, dc, label) => h.save({ id: 'self' }, abil, dc, label),
       cond: (t, n, on) => { const x = enemy(t) || ally(t); if (!x) return; x.conditions = x.conditions || {}; x.conditions[n] = !!on; say(`${x.name || 'Target'}: ${on ? '' : 'no longer '}${n}.`); },
       hasCond: n => !!(c.conditions || {})[n],
+      exhaust: n => { const was = +c.exhaustion || 0; c.exhaustion = n === 'all' ? 0 : Math.max(0, Math.min(6, was + n)); if (c.exhaustion !== was) say(`Exhaustion ${was} → ${c.exhaustion}.`); },
       // through the enemy's defenses (resistance, absorption, Undead Fortitude: env.damageFoe, the app's own) when the app gives it
       dmg: (t, amount, type, label) => { const e = enemy(t); if (!e || !amount) return; const d = env.damageFoe ? env.damageFoe(e, [{ amount, type: String(type || '').toLowerCase() }]) : (T.applyDamage(e, amount), { total: amount, notes: [] });
         say(`${label}: ${d.total} ${type} damage to ${e.name} → ${e.hp}/${e.maxHp} HP.${d.notes.length ? ` ${d.notes.join('; ')}.` : ''}`); },
@@ -81,7 +83,7 @@
       bonusFree: () => !(env.combat && c.econ && +c.econ.bonus), useBonus: () => { if (env.combat && c.econ) c.econ.bonus = (+c.econ.bonus || 0) + 1; }, move: (k, ft, label) => say(`${label}: move ${ft} ft.`),
       other: t => { const o = (env.enemies || []).find(e => e.hp > 0 && (!t || e.id != t.id)); return o ? targetOf(o, env.monsters) : null; },
       retaliate: () => say('You can make a melee attack against the attacker as a Reaction.'), cleave: () => say('Cleave: you can attack a second creature within 5 ft of the first with the same weapon (no ability modifier to damage unless negative).'),
-      slotsLeft: () => Object.values(slots()).reduce((s, x) => s + (+x.max - (+x.used || 0)), 0),
+      slotsLeft: (min = 1) => Object.entries(slots()).filter(([l]) => +l >= min).reduce((s, [, x]) => s + (+x.max - (+x.used || 0)), 0),
       smiteSlot: () => { const lv = Object.keys(slots()).map(Number).sort((a, b) => a - b).find(l => slots()[l].max - slots()[l].used > 0); if (!lv) return 0; slots()[lv].used++; return lv; },
       spendPactSlot: () => h.smiteSlot(),
       spendSlot: (min = 1) => { const lv = Object.keys(slots()).map(Number).sort((a, b) => a - b).find(l => l >= min && slots()[l].max - slots()[l].used > 0); if (!lv) return 0; slots()[lv].used++; return lv; },
@@ -110,8 +112,8 @@
   }
   // A d20 Test the app rolled: rerolls and bonuses (Halfling Luck, Indomitable, Lucky...). r: { nat, total }. Returns { nat, total, note }.
   function onD20(c, p, env, kind, r, o = {}) {
-    const x = F.rules.onD20(host(c, p, env), kind, { d20: r.nat, total: r.total }, o);
-    return x ? { nat: x.d20, total: x.total, note: x.note, forceHit: x.forceHit } : { nat: r.nat, total: r.total, note: '' };
+    const h = host(c, p, env), x = F.rules.onD20(h, kind, { d20: r.nat, total: r.total }, o), more = (h.notes || []).join(' ');   // what a pack's onRoll said (a Dark Gift's drawback)
+    return x ? { nat: x.d20, total: x.total, note: [x.note, more].filter(Boolean).join(' '), forceHit: x.forceHit } : { nat: r.nat, total: r.total, note: more };
   }
   // A d20 test's extra dice from effects (Bless +1d4, Bane -1d4), rolled: { total, text }
   const fxDice = list => { const rs = list.map(x => { const neg = /^-/.test(x.dice), r = T.roll(String(x.dice).replace(/^[+-]/, '')); return { n: neg ? -r.total : r.total, src: x.src }; });
@@ -121,7 +123,7 @@
   // Bless and Bane, and only then the features that answer a failed roll. o: { vs: [conditions it would cause], against, plus }.
   // Returns { total, ok, auto (why it fails with no roll), bonus, mode, text, note }; o.dry: no roll, just bonus and mode.
   function save(c, p, env, ab, dc, o = {}) {
-    const why = [...new Set(['save_' + ab].concat([].concat(o.vs || []).map(k => 'save_vs_' + k)).flatMap(k => p.advFor(k)))];
+    const why = [...new Set(['save_' + ab].concat([].concat(o.vs || []).map(k => 'save_vs_' + k)).flatMap(k => p.advFor(k)).concat(o.adv || []))];   // o.adv: Advantage this save has from elsewhere (Extended Spell)
     const cm = E.rules.d20Modifiers('save', { name: c.name, conditions: c.conditions || {}, effects: (c.effects || []).concat(armorFx(c, p)), exhaustion: +c.exhaustion || 0 }, { ability: ab, against: o.against, reasons: why });
     const bonus = (env.saveOf ? env.saveOf(c, ab) : p.saveBonus(ab)) - cm.penalty + (+o.plus || 0), mode = cm.mode;   // o.plus: cover on a DEX save
     if (cm.autoFail) return { total: -Infinity, ok: false, auto: cm.autoFail, bonus, mode, text: cm.autoFail, note: '' };
@@ -135,12 +137,15 @@
   // Returns { total, notes } and applies it (temp HP first).
   function takeDamage(c, p, env, parts, ctx = {}) {
     // Resistance, Immunity and Vulnerability first (the profile's and the sheet's own, e.g. a sidekick's stat block), then reactions
-    const adj = T.adjustDamage({ resist: [].concat(p.resist || [], c.resist || [], (c.conditions || {}).petrified ? ['all'] : [], env && env.underwater ? ['fire'] : []),   // Petrified: Resistance to all damage
+    const adj = T.adjustDamage({ resist: [].concat(p.resist || [], c.resist || [], ctx.spell && p.of && p.of('resistSpells').length ? ['all'] : [], (c.conditions || {}).petrified ? ['all'] : [], env && env.underwater ? ['fire'] : []),   // Petrified: Resistance to all damage
        immune: [].concat(p.immune || [], c.immune || []), vuln: c.vuln || [] }, parts);
     const h = host(c, p, env), r = F.rules.onDamaged(h, adj.parts, ctx);
     const total = r.parts.reduce((s, x) => s + x.amount, 0), was = +c.hp, buffer = was + (+c.tempHp || 0);
     T.applyDamage(c, total);
-    if (was > 0 && +c.hp === 0) { const keep = F.rules.onDropToZero(h, { killed: ctx.killed }); if (keep > 0) { c.hp = keep; h.notes.push(`Still up with ${keep} HP.`); } }
+    if (was > 0 && +c.hp === 0) { const keep = F.rules.onDropToZero(h, { killed: ctx.killed, damage: total }); if (keep > 0) { c.hp = keep; h.notes.push(`Still up with ${keep} HP.`); } }
+    // Gift of the Protectors: a party member named in a warlock's Book of Shadows drops to 1 HP instead (once each per Long Rest)
+    if (was > 0 && +c.hp === 0 && !ctx.killed && c.name && total - buffer < maxHp(c, p)) { const w = (env.roster || []).find(x => (x.giftNames || []).includes(c.name) && !(x.giftUsed || []).includes(c.name) && F.derive(x).has('Gift of the Protectors'));
+      if (w) { c.hp = 1; w.giftUsed = (w.giftUsed || []).concat(c.name); h.notes.push(`Gift of the Protectors (${w.name || 'warlock'}'s Book of Shadows): drops to 1 HP instead.`); } }
     // At 0 HP: damage left over that equals the Hit Point maximum kills outright; other damage while down is a failed death save (two on a crit).
     if (+c.hp === 0 && total) { const ds = c.deathSaves = c.deathSaves || { successes: 0, failures: 0 };
       if (total - buffer >= maxHp(c, p)) { ds.failures = 3; h.notes.push('Massive damage: dies outright.'); }
