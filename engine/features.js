@@ -48,7 +48,7 @@
 //   attacks {value}      attacks per Attack action      critRange {value}
 //   hp {value}           extra Max HP (spec, e.g. 'level')
 //   toHit {target, value}   dmgBonus {target, value}   spellDC {value}
-//   passiveBuff {target:'skill_x', mod}   jack   reliable   evasion   gwf   attackersAdv   noAdvAgainst
+//   passiveBuff {target:'skill_x', mod | value}  (mod: add that ability's modifier, min +1; value: a flat bonus)   jack   reliable   evasion   gwf   attackersAdv   noAdvAgainst
 //   abil {target, value, max}  (items and effects: applied here; class features and feats: the creator puts them in the scores)
 //   keepConcentration    taking damage never breaks your Concentration
 //   spellAtk {value}     ignoreResist {value:[damage types]}: your damage of these types ignores Resistance
