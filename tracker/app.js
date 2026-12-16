@@ -315,7 +315,7 @@
     const opts = optionsOf(c, d, p).map((o, i) => [o, i]).filter(([o]) => e.item || ((o.use || o.text) && (o.level || o.min || 1) <= p.level && (!learned || learned.includes(o.name) || !(d.options || []).includes(o))));
     return e.item || opts.length <= 12 ? opts : [];
   }
-  const usable = u => !!u && !!(u.heal || u.tempHp || u.save || u.damage || u.cost || u.run || u.allyTempHp || u.teleport || u.slotToRes || u.resToSlot || u.alsoHeal || u.action || u.self || u.restore || u.slotBack || u.summon || u.weapon || u.item || u.names || u.castPick || u.attacks || u.hitDie || u.foe || u.party || u.exhaustion || u.roll || u.spendSlot || u.release || u.unstore || u.pickType || u.reactions || u.upgrade || u.hdBack || u.tempSpend || u.wildShape);
+  const usable = u => !!u && !!(u.heal || u.tempHp || u.save || u.damage || u.cost || u.run || u.allyTempHp || u.teleport || u.slotToRes || u.resToSlot || u.alsoHeal || u.action || u.self || u.restore || u.slotBack || u.summon || u.weapon || u.item || u.names || u.castPick || u.attacks || u.hitDie || u.foe || u.party || u.exhaustion || u.roll || u.spendSlot || u.release || u.unstore || u.pickType || u.reactions || u.upgrade || u.hdBack || u.tempSpend || u.wildShape || u.stock);
   // The rows of "Features and items": every limited-use feature, every switch (Rage), every magic item with a use.
   function actionRows(c, p) {
     const rows = [], seen = new Set();
@@ -356,10 +356,10 @@
   function useFeature(name, itemId, oi, up = 0, ask) {
     const c = C(), p = P(c), e = p.list.find(x => (itemId ? x.item && x.item.id == itemId : !x.item && x.name === name)); if (!e) return;
     const d = e.def, it = e.item, opt = oi != null ? optionsOf(c, d, p)[oi] || null : null, use0 = opt ? opt.use || {} : d.use || {}, ctx = e.ctx || p.ctx;
-    if (use0.pickType && !(ask && ask.type)) return typeAsk(name, itemId, oi, use0.pickType);   // pickType: [types]: which one first (Mystic Mark's Aegis); TYPE in the use is it
+    if (use0.pickType && !(ask && ask.type)) return typeAsk(name, itemId, oi, use0.pickType, use0.pickRoll);   // pickType: [types]: which one first (Mystic Mark's Aegis); TYPE in the use is it
     const tmp = use0.tempSpend ? Math.min(+c.tempHp || 0, F.scale(use0.tempSpend, ctx)) : 0;   // tempSpend: Temporary HP spent (Crystalcasting); TEMP: how many
     if (use0.tempSpend && !tmp) return toast(`<b>${esc(e.name)}</b>: you have no Temporary HP to spend.`);
-    const use = /SLOT|TYPE|TEMP|LAST/.test(JSON.stringify(use0)) ? Object.assign(JSON.parse(JSON.stringify(use0).replace(/\bLAST\b/g, String(+c.lastDealt || 0)).replace(/\bSLOT\b/g, String(+c.lastSlot || 1)).replace(/\bTYPE\b/g, (ask && ask.type) || '').replace(/\bTEMP\b/g, String(tmp))), tmp ? { tempSpend: tmp } : {}) : use0;   // SLOT: the slot level of your last spell (an afterCast button)
+    const use = /SLOT|TYPE|TEMP|LAST/.test(JSON.stringify(use0)) ? Object.assign(JSON.parse(JSON.stringify(use0).replace(/\bLAST\b/g, String(+c.lastDealt || 0)).replace(/\bSLOT(?=d\d|\b)/g, String(+c.lastSlot || 1)).replace(/\bTYPE\b/g, (ask && ask.type) || '').replace(/\bTEMP\b/g, String(tmp))), tmp ? { tempSpend: tmp } : {}) : use0;   // SLOT: the slot level of your last spell (an afterCast button)
     const live = S.enemies.filter(x => x.hp > 0);   // programmed code (Beast's Strike...) rolls against a target: which one, and in I-roll mode your dice
     if ((use.run || (use.foe && !use.save && !use.damage)) && !ask && live.length && (live.length > 1 || !auto())) return runAsk(name, itemId, oi, live);
     const label = opt ? `${e.name}: ${opt.name}` : e.name;
@@ -397,6 +397,7 @@
     if (use.wildShape) return openCreatures('wild');   // Adamantine Hide: a Wild Shape form as a Reaction (the form picker spends the use)
     const gave = useMore(c, p, use, ctx, ask && ask.target ? ask.target : live.length === 1 ? live[0] : null, label);   // weapon attacks it gives, Hit Dice, a mark on the target, an effect on the party
     if (gave.length && (use.castPick || use.summon || castDef || (!it && (use.save || use.damage || (use.heal && use.ally))))) log(`<b>${esc(label)}</b>: ${esc(gave.join('; '))}.`);
+    if (use.stock) { if (gave.length) log(`<b>${esc(label)}</b>: ${esc(gave.join('; '))}.`); return stockAsk(e, use, label); }   // Stock Dungeon: keep a fallen creature, bring it back for one action
     if (use.castPick) return castPickAsk(e, use.castPick, label, '');
     if (use.release || use.unstore) return storedUse(c, p, e, use, label);
     if (use.summon) { log(`<b>${esc(label)}</b>${paidWith ? ` <span class="muted">(paid with ${esc(paidWith)})</span>` : ''}.`); return featSummon(e.name); }   // a feature that brings its creature
@@ -416,7 +417,7 @@
       const dc = use.save ? (typeof use.save.dc === 'number' ? use.save.dc : 8 + p.pb + (use.save.dc === 'spell' ? (p.mods[spellAbil(c, p)] || 0) + p.spellDC : Math.max(...String(use.save.dc).split('|').map(a => p.mods[a] || 0)))) : 0;
       const type = use.damage ? (use.damage.type === 'ancestry' ? p.ancestry() || 'Fire' : use.damage.type || '') : '';
       const def = { name: label, level: 0, text: (opt && opt.text) || d.text || '', attack: use.attack || undefined, area: !!use.area, save: use.save && use.save.abil, saveHalf: !!(use.save && use.save.half), condition: (use.conditions || []).join(', '),
-        damage: use.damage ? [{ dice: String(F.dice(use.damage.dice, ctx)), type }] : use.sear && p.has('Sear Undead') ? [{ dice: `${Math.max(1, p.mods.wis)}d8`, type: 'Radiant' }] : [], heal: use.heal ? { dice: String(F.dice(use.heal, ctx)) } : undefined };   // Sear Undead: WIS-mod d8 Radiant to the Undead that fail
+        damage: use.damage ? [{ dice: String(F.dice(use.damage.dice, ctx)), type }] : use.sear && p.has('Sear Undead') ? [{ dice: `${Math.max(1, p.mods.wis)}d8`, type: 'Radiant' }] : [], heal: use.heal ? { dice: String(F.dice(use.heal, ctx)), temp: !!use.healTemp } : undefined };   // Sear Undead: WIS-mod d8 Radiant to the Undead that fail
       log(`<b>${esc(label)}</b>${paidWith ? ` <span class="muted">(paid with ${esc(paidWith)})</span>` : ''}${dc ? `: ${ABN[use.save.abil]} save DC ${dc}` : ''}.`);
       A = { sp: { name: label, feature: true }, def, lvl: 0, slots: [], slot: 0, paid: true, dc, ally: S.active, hit: 1, targetId: (S.enemies.find(e => e.hp > 0) || {}).id || '', adv: 'normal', why: [], outcome: null, picks: [], dmgDone: false };
       renderAttack(); $('dlg').showModal(); return render();
@@ -490,9 +491,9 @@
   let RUN = null;
   // the dialog's close event clears it after the fact: what opens the next dialog waits for it
   const afterClose = f => { if (!$('dlg').open) return f(); $('dlg').addEventListener('close', () => f(), { once: true }); $('dlg').close(); };
-  function typeAsk(name, itemId, oi, types) {
-    RUN = { name, itemId, oi };
-    $('dlgBody').innerHTML = `<h2>${esc(name)}</h2><p class="small muted">Which damage type?</p><div class="chips">${[].concat(types).map(t => `<button class="chip" data-act="typePicked" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+  function typeAsk(name, itemId, oi, types, roll) {   // roll: a chip that rolls for it (Eyes of the Observer's d4)
+    RUN = { name, itemId, oi, types: [].concat(types) };
+    $('dlgBody').innerHTML = `<h2>${esc(name)}</h2><p class="small muted">Which damage type?</p><div class="chips">${[].concat(types).map(t => `<button class="chip" data-act="typePicked" data-t="${esc(t)}">${esc(t)}</button>`).join('')}${roll ? `<button class="chip" data-act="typePicked" data-t="">Roll 1d${[].concat(types).length}</button>` : ''}</div>
       <div class="row end"><button class="ghost" data-act="close">Cancel</button></div>`;
     if (!$('dlg').open) $('dlg').showModal();
   }
@@ -1033,7 +1034,7 @@
     const wd = (/d(\d+)/.exec(String((wp || A.w).dmgDice || '1d4')) || [])[1] || 4, pk = picksNow().map(x => x.dice && /WDIE/.test(x.dice) ? Object.assign({}, x, { dice: x.dice.replace(/(\d*)WDIE/g, (_, n) => `${n || 1}d${wd}`) }) : x);   // WDIE: one more of the weapon's own die (Rage of the Giants)
     const mt = A.dtype || (wp || A.w).dmgType || '', parts = T.cunning(T.damageParts(c, A.w, pk, fits), pk).map((x, i) => Object.assign(x, { type: x.type || (i ? typeOf(x, mt) : mt) }));
     if (m && /fiend|undead/i.test(m.type) && picksNow().some(x => slotOf(x))) parts.push({ label: 'Divine Smite (Fiend or Undead)', dice: '1d8', type: 'radiant' });
-    return { name: A.w.name, bonus: toHit(c, A.w, wp, p), parts, type: (wp || A.w).dmgType || '', crit: p.critRange, kind: 'attack', hits: 1, why: wp ? wp.why.concat(fits.dmgWhy) : [], m };
+    return { name: A.w.name, bonus: toHit(c, A.w, wp, p), parts, type: (wp || A.w).dmgType || '', crit: /unarmed/i.test(A.w.name) ? p.critUnarmed : p.critRange, kind: 'attack', hits: 1, why: wp ? wp.why.concat(fits.dmgWhy) : [], m };
   }
   // A rider's damage type: its own, or the one its label names ("+1d6 Force damage"), or the weapon's.
   const TRANSMUTE = ['Acid', 'Cold', 'Fire', 'Lightning', 'Poison', 'Thunder'], cap = t => String(t || '').replace(/^./, x => x.toUpperCase());
@@ -1041,7 +1042,7 @@
   // ---------- Metamagic in the cast dialog ----------
   // The options you learned (Metamagic, a feat's Metamagic Adept), each with its cost. Empowered and Seeking come later in the cast (damage, a miss).
   const LATE_META = ['Empowered Spell', 'Seeking Spell'];
-  const metaOpts = c => { const p = P(c); return p.list.filter(e => !e.item && e.def.metamagic).flatMap(e => optionsOf(c, e.def, p)).filter((o, i, a) => a.findIndex(x => x.name === o.name) === i); };
+  const metaOpts = c => { const p = P(c); return p.list.filter(e => !e.item && (e.def.metamagic || e.def.metaOptions)).flatMap(e => e.def.metamagic ? optionsOf(c, e.def, p) : (e.def.options || []).filter(o => [].concat(e.def.metaOptions).includes(o.name) && o.cost)).filter((o, i, a) => a.findIndex(x => x.name === o.name) === i); };   // metaOptions: [option names] a feature offers in the cast dialog as Metamagic (Time in a Bottle)
   // Sorcery Incarnate: two options on one spell while Innate Sorcery is on
   const metaMax = c => (P(c).has('Sorcery Incarnate') && isOn(c, 'Innate Sorcery') ? 2 : 1);
   // Pay for Metamagic options: Arcane Apotheosis makes one a turn free while Innate Sorcery is on. Returns what was used, or null when the points ran out.
@@ -1198,7 +1199,8 @@
       if (A.def && A.def.heal && A.def.heal.full) { total = Math.max(0, HS.maxHp(ch, P(ch)) - +ch.hp); text = 'all of its Hit Points';   // Power Word Heal
         const gone = ['charmed', 'frightened', 'paralyzed', 'poisoned', 'stunned'].filter(k => (ch.conditions || {})[k]); gone.forEach(k => { ch.conditions[k] = false; });
         if (gone.length) A.healNote = `${gone.join(', ')} ends.`; }
-      HS.heal(ch, P(ch), total); msg = `<b>${esc(n.name)}</b> heals ${esc(ch.name || 'hero')} for <b>${total}</b>${A.def && A.def.heal && A.def.heal.full ? ' (all of it)' : note} → ${ch.hp}/${HS.maxHp(ch, P(ch))} HP${A.healNote ? `. ${esc(A.healNote)}` : ''}`; A.healNote = '';
+      HS.heal(ch, P(ch), total); if (A.def && A.def.heal && A.def.heal.temp) ch.tempHp = Math.max(+ch.tempHp || 0, total);   // healTemp: as many Temporary HP (Somnolent Stimulation)
+      msg = `<b>${esc(n.name)}</b> heals ${esc(ch.name || 'hero')} for <b>${total}</b>${A.def && A.def.heal && A.def.heal.full ? ' (all of it)' : note} → ${ch.hp}/${HS.maxHp(ch, P(ch))} HP${A.healNote ? `. ${esc(A.healNote)}` : ''}`; A.healNote = '';
       // Blessed Healer: a slot spell that heals someone else heals you for 2 + slot level
       const me = C(); if (A.slot > 0 && !A.sp.feature && ch !== me && P(me).hooks.blessedHealer) { const k = 2 + A.slot + (A.high ? 1 : 0); HS.heal(me, P(me), k); msg += `<br>${esc(me.name || 'You')}: <b>${k}</b> HP back (Blessed Healer) → ${me.hp}/${HS.maxHp(me, P(me))} HP`; }
     } else {
@@ -1364,6 +1366,24 @@
       if (own) own.qty = (+own.qty || 1) + qty; else c.inventory.push(Object.assign({ id: uid(), name: choice, qty, from: m.name }, it.until ? { temp: it.until } : {}));
       msg = `<b>${esc(m.label)}</b>: ${qty > 1 ? `${qty} x ` : ''}${esc(choice)} added to the inventory${it.until ? ` (until your next ${it.until === 'short' ? 'rest' : 'Long Rest'})` : ''}.${m.use.note ? ` ${esc(m.use.note)}` : ''}`; }
     MAKE = null; if ($('dlg').open) $('dlg').close(); log(msg); toast(msg); render();
+  }
+  // use.stock: 'store' keeps a creature of the enemy list at 0 HP in c.stock (stockMax: how many, the oldest goes); 'summon' brings one into the party
+  let STOCK = null;
+  function stockAsk(e, use, label) {
+    const c = C(), store = use.stock === 'store', xs = store ? S.enemies.filter(x => +x.hp <= 0 && x.key && MONSTERS[x.key]) : (c.stock || []);
+    if (!xs.length) return toast(store ? 'Nothing to store: the creature must be on the enemy list at 0 HP.' : 'Your dungeon is empty.');
+    STOCK = { store, label, max: Math.max(1, F.scale(use.stockMax || 1, e.ctx || P(c).ctx)), xs };
+    $('dlgBody').innerHTML = `<h2>${esc(label)}</h2><p class="small muted">${store ? `It is kept Incapacitated in your dungeon (room for ${STOCK.max}).` : 'It appears within 30 ft and takes one action from its stat block, then returns.'}</p>
+      <div class="chips">${xs.map((x, i) => `<button class="chip" data-act="stockPick" data-i="${i}">${esc(x.name)}</button>`).join('')}</div><div class="row end"><button class="ghost" data-act="close">Cancel</button></div>`;
+    if (!$('dlg').open) $('dlg').showModal();
+  }
+  function stockPick(i) {
+    const c = C(), m = STOCK, x = m && m.xs[i]; if (!x) return; c.stock = c.stock || [];
+    if (m.store) { c.stock.push({ key: x.key, name: x.name }); S.enemies = S.enemies.filter(y => y !== x); let msg = `<b>${esc(m.label)}</b>: ${esc(x.name)} is stored in your dungeon.`;
+      while (c.stock.length > m.max) msg += ` ${esc(c.stock.shift().name)} is released.`; log(msg); }
+    else { const f = window.Build.sidekick(x.key, { any: true, cls: 'Companion', level: 1 }); f.name = `${x.name} (from your dungeon)`; S.roster.push({ char: f, riders: [] });
+      log(`<b>${esc(m.label)}</b>: ${esc(x.name)} appears within 30 ft for one action of its stat block (your spell attack and DC if higher), then returns: remove it from the party after.`); }
+    STOCK = null; $('dlg').close(); render();
   }
   // ---------- a feature that casts a spell you pick (Divine Intervention: any Cleric spell of level 5 or lower), free ----------
   // use.castPick: { list: 'Cleric' | [classes], maxLevel: 5, minLevel, school, names: [...], also: { 'Greater Divine Intervention': ['Wish'] }, lockAfter: { Wish: '2d4' } }
@@ -2184,7 +2204,8 @@
       case 'fleetStep': log(`<b>Fleet Step</b>: ${esc(c.name || 'Hero')} takes Step of the Wind (Disengage and Dash, jump distance doubled) with no Bonus Action and no Focus Point.`); break;
       case 'nameTog': { const k = b.dataset.k, n = b.dataset.n, xs = c[k] || []; c[k] = xs.includes(n) ? xs.filter(x => x !== n) : xs.concat(n).slice(-(+b.dataset.max || 99)); const e = P(c).list.find(x => x.name === b.dataset.f); if (e) namesAsk(e.name, e.def.use.names); break; }
       case 'castPicked': return castPicked(b.dataset.n);
-      case 'typePicked': { const r = RUN; return afterClose(() => useFeature(r.name, r.itemId, r.oi, 0, { type: b.dataset.t })); }
+      case 'stockPick': return stockPick(+b.dataset.i);
+      case 'typePicked': { const r = RUN, k = b.dataset.t || (n => { const t = r.types[n - 1]; log(`<b>${esc(r.name)}</b>: rolled ${n} on 1d${r.types.length}: ${esc(t)}.`); return t; })(T.roll(`1d${r.types.length}`).total); return afterClose(() => useFeature(r.name, r.itemId, r.oi, 0, { type: k })); }
       case 'makeGo': return makeGo($('mkWhich').value, ($('mkType') || {}).value || '');
       case 'leaveForm': leaveForm(); break;
       case 'hero': S.active = +b.dataset.i; window.scrollTo(0, 0); break;

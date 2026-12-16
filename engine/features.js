@@ -1086,7 +1086,8 @@
     p.immune = [...new Set([].concat(...p.of('immune').map(x => x.value)))];
     p.condImmune = [...new Set([].concat(...p.of('condImmune').map(x => x.value)))];
     p.attacks = Math.max(1, ...p.of('attacks').map(x => p.val(x)));
-    p.critRange = Math.min(20, ...p.of('critRange').map(x => p.val(x)));
+    p.critRange = Math.min(20, ...p.of('critRange').filter(x => !x.unarmed).map(x => p.val(x)));
+    p.critUnarmed = Math.min(p.critRange, ...p.of('critRange').filter(x => x.unarmed).map(x => p.val(x)));   // unarmed: true, Unarmed Strikes only (Eloc's Armaments)
     p.hpBonus = p.of('hp').reduce((s, x) => s + p.val(x), 0);
     // Max HP the sheet doesn't hold yet: items' and effects' (Aid, Amulet of Health's CON): add it to the sheet's Max HP
     p.hpItems = p.of('hp').filter(x => x._worn).reduce((s, x) => s + p.val(x), 0) + level * (mods.con - con0);

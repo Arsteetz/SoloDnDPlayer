@@ -157,6 +157,7 @@
     bonusAttack: (v, x) => !!x.ctx.bonusAttack === v,
     // onCast: the slot spent is at least this level (1: any slot, so not a cantrip or a free cast), the spell's school, the class it is cast as
     slot: (v, x) => ((x.cast || {}).slot || 0) >= v, school: (v, x) => [].concat(v).some(t => String(t).toLowerCase() === String((x.cast || {}).school || '').toLowerCase()),
+    spellName: (v, x) => { const n = String((x.cast || {}).name || '').toLowerCase(); return [].concat(v).some(t => String(t).toLowerCase() === n); },   // onCast: one of these spells (Timekeeper's Chronomancy Savant list)
     spellClass: (v, x) => { const s = x.cast || {}; return [].concat(v).some(t => (s.cls ? s.cls === t : (s.classes || []).includes(t))); },
     // onFeature: which feature (or option) was used, and whether its switch was turned off
     feature: (v, x) => { const f = x.feat || {}; return [].concat(v).some(t => t === (f.u || {}).name || t === (f.opt || {}).name); }, ended: (v, x) => !!(x.feat || {}).off === v,
@@ -172,7 +173,6 @@
     missBy: (v, x) => !!x.s && !!x.s.o && x.s.o.dc !== undefined && x.s.o.dc - x.s.total <= v,
     damageType: (v, x) => { const want = [].concat(v).map(t => String(t).toLowerCase()); return x.s && x.s.parts ? x.s.parts.some(q => q.amount > 0 && want.includes(q.type)) : want.includes(String((x.ctx.wp || {}).dmgType || '').toLowerCase()); },
     selfHas: (v, x) => [].concat(v).some(k => x.h.hasCond && x.h.hasCond(k)),   // you have one of these conditions
-    attack: (v, x) => !!x.ctx.attack === v, crit: (v, x) => !!x.ctx.crit === v,   // onDamaged: it came from an attack, a Critical Hit
     hpBelow: (v, x) => x.h.hp() <= (v === 'half' ? x.h.maxHp() / 2 : v === 'max' ? x.h.maxHp() - 1 : v),
     targetType: (v, x) => [].concat(v).some(t => String((targetIn(x) || {}).type || '').toLowerCase().includes(String(t).toLowerCase())),
     targetHas: (v, x) => !!((targetIn(x) || {}).conditions || {})[v], selfHas: (v, x) => x.h.hasCond(v),
@@ -181,12 +181,12 @@
     any: (v, x) => v.some(c => passes(c, x)), not: (v, x) => !passes(v, x)
   };
   const passes = (c, x) => Object.entries(c || {}).every(([k, v]) => M_IF[k](v, x));
-  // A number: 3, 'PB', '1d6+LEVEL', 'WIS', '2d8+$stacks' ($name: a counter), 'DAMAGE' (the damage coming in), 'HALFHP' (half your HP maximum),
+  // A number: 3, 'PB', '1d6+LEVEL', 'WIS', 'HALFINT' (half the modifier, round up), '2d8+$stacks' ($name: a counter), 'DAMAGE' (the damage coming in), 'HALFHP' (half your HP maximum),
   // '1+3*LEVEL', or dice that grow with level ({ 3: '1d6', 5: '1d8' }). Dice are rolled.
   function amount(v, x, crit) {
     if (typeof v === 'number') return v;
     if (isObj(v)) v = F().dice(v, x.dctx);
-    const s = F().dice(String(v).replace(/\$(\w+)/g, (_, k) => +flagsOf(x.h)[k] || 0).replace(/\bDAMAGE\b/g, (x.s && x.s.total) || 0).replace(/\bHALFHP\b/g, Math.floor(x.h.maxHp() / 2)).replace(/\bSLOT\b/g, (x.cast || {}).slot || 0), x.dctx)
+    const s = F().dice(String(v).replace(/\bHALF(STR|DEX|CON|INT|WIS|CHA)\b/g, (_, a) => Math.ceil(Math.max(1, ((x.dctx || {}).mods || {})[a.toLowerCase()] || 0) / 2)).replace(/\$(\w+)/g, (_, k) => +flagsOf(x.h)[k] || 0).replace(/\bDAMAGE\b/g, (x.s && x.s.total) || 0).replace(/\bHALFHP\b/g, Math.floor(x.h.maxHp() / 2)).replace(/\bSLOT\b/g, (x.cast || {}).slot || 0), x.dctx)
       .replace(/\s+/g, '').replace(/(\d+)\*(\d+)/g, (_, a, b) => a * b);
     return /d\d/.test(s) ? x.h.roll(s, { crit: !!crit }).total : (s.match(/[+-]?\d+/g) || []).reduce((n, t) => n + parseInt(t, 10), 0);
   }
@@ -221,9 +221,10 @@
       const id = `${path}${i}`;
       if (!M_STEP.some(k => st[k] !== undefined)) return M_RUN[Object.keys(st).find(k => M_RUN[k])](st, x);
       const c = st.cost || {}, n = c.n || 1, key = `m:${x.name}:${x.ev}:${id}`, turn = (x.h.st.turn = x.h.st.turn || {});
-      const ok = passes(st.if, x) && (!c.res || F().left(x.h, c.res) >= n) && (!c.reaction || x.h.reactionFree()) && (c.once !== 'turn' || !turn[key]);
+      const res = c.res === 'SELF' ? (x.e || {}).name : c.res;   // SELF: the uses of the feature that carries the hook (a species trait picked as any of its slots)
+      const ok = passes(st.if, x) && (!res || F().left(x.h, res) >= n) && (!c.reaction || x.h.reactionFree()) && (c.once !== 'turn' || !turn[key]);
       if (!ok) return run(st.else, x, `${id}e`);
-      if (c.res) x.h.spend(c.res, n); if (c.reaction) x.h.useReaction(); if (c.once === 'turn') turn[key] = true;
+      if (res) x.h.spend(res, n); if (c.reaction) x.h.useReaction(); if (c.once === 'turn') turn[key] = true;
       if (st.if && st.if.armed && x.h.st.armed) delete x.h.st.armed[x.e.name];
       run(st.do, x, `${id}.`);
     });
