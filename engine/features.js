@@ -320,9 +320,10 @@
       { name: 'Blessed Strikes', level: 7, text: 'Choose Divine Strike or Potent Spellcasting.', choices: [
         { name: 'Divine Strike', text: 'Once per turn, a weapon hit deals +1d8 Necrotic or Radiant (2d8 at 14). Applied automatically.', hook: 'divineStrike' },
         { name: 'Potent Spellcasting', text: 'Add WIS to Cleric cantrip damage (and at 14, cantrips grant Temp HP = 2x WIS). Applied automatically.', fx: [{ type: 'dmgBonus', target: 'cantrip', cls: 'Cleric', value: 'wisRaw' }] }] },
-      { name: 'Divine Intervention', level: 10, uses: 1, recharge: 'long', act: 'magic', text: 'Cast any Cleric spell of level 5 or lower without a slot or Material components.' },
+      { name: 'Divine Intervention', level: 10, uses: 1, recharge: 'long', act: 'magic', text: 'Cast any Cleric spell of level 5 or lower without a slot or Material components: the button lists them.',
+        use: { castPick: { list: 'Cleric', maxLevel: 5, also: { 'Greater Divine Intervention': ['Wish'] }, lockAfter: { Wish: '2d4' } } } },
       { name: 'Improved Blessed Strikes', level: 14, text: 'Divine Strike becomes 2d8, or Potent Spellcasting cantrips also give Temp HP. Applied automatically.' },
-      { name: 'Greater Divine Intervention', level: 20, text: 'Divine Intervention can cast Wish (then 2d4 Long Rests before using it again).' }
+      { name: 'Greater Divine Intervention', level: 20, text: 'Divine Intervention can cast Wish (offered in its list); afterwards it can\'t be used for 2d4 Long Rests (rolled and counted down for you).' }
     ],
     Druid: [
       { name: 'Druidic', level: 1, text: 'Secret language; Speak with Animals always prepared.', spells: { 1: ['Speak with Animals'] } },
@@ -339,7 +340,7 @@
         { name: 'Potent Spellcasting', text: 'Add WIS to Druid cantrip damage. Applied automatically.', fx: [{ type: 'dmgBonus', target: 'cantrip', cls: 'Druid', value: 'wisRaw' }] },
         { name: 'Primal Strike', text: 'Once per turn, a weapon or Beast-form hit deals +1d8 Cold, Fire, Lightning or Thunder (2d8 at 15). Applied automatically.', hook: 'primalStrike' }] },
       { name: 'Improved Elemental Fury', level: 15, text: 'Primal Strike becomes 2d8, or Potent Spellcasting cantrips reach 300 ft farther.' },
-      { name: 'Beast Spells', level: 18, text: 'Cast spells in Beast form.' },
+      { name: 'Beast Spells', level: 18, text: 'Cast spells in Beast form. Applied automatically: the form\'s sheet keeps your spells.' },
       { name: 'Archdruid', level: 20, uses: 1, recharge: 'long', act: 'free', text: 'Regain a Wild Shape use when you roll Initiative with none left (automatic). Press (once per Long Rest) to turn your Wild Shape uses into one spell slot, 2 slot levels per use. You age slowly.', hook: 'archdruid', use: { resToSlot: { res: 'Wild Shape', level: 2, perUse: true } } }
     ],
     Fighter: [
@@ -351,7 +352,7 @@
       { name: 'Extra Attack', level: 5, text: 'Attack twice with the Attack action (3 at 11, 4 at 20).', fx: [{ type: 'attacks', value: { 5: 2, 11: 3, 20: 4 } }] },
       { name: 'Tactical Shift', level: 5, text: 'When you use Second Wind, move up to half your Speed without Opportunity Attacks. Offered automatically.' },
       { name: 'Indomitable', level: 9, uses: { 9: 1, 13: 2, 17: 3 }, recharge: 'long', text: 'Reroll a failed save with a bonus equal to your Fighter level. Used automatically.', hook: 'indomitable' },
-      { name: 'Tactical Master', level: 9, text: 'When you attack with a weapon whose mastery you use, you can swap it for Push, Sap or Slow.' },
+      { name: 'Tactical Master', level: 9, text: 'When you attack with a weapon whose mastery you use, you can swap it for Push, Sap or Slow: a Mastery picker in the attack dialog.' },
       { name: 'Two Extra Attacks', level: 11, text: 'Attack three times with the Attack action.' },
       { name: 'Studied Attacks', level: 13, text: 'After you miss a creature, you have Advantage on your next attack against it. Applied automatically.', hook: 'studiedAttacks' },
       { name: 'Three Extra Attacks', level: 20, text: 'Attack four times with the Attack action.' }
@@ -369,10 +370,10 @@
       { name: 'Unarmored Movement', level: 2, text: '+10 ft Speed without armor or shield (15 at 6, 20 at 10, 25 at 14, 30 at 18). Applied automatically.', fx: [{ type: 'speed', value: { 2: 10, 6: 15, 10: 20, 14: 25, 18: 30 }, when: 'noArmor' }] },
       { name: 'Uncanny Metabolism', level: 2, uses: 1, recharge: 'long', text: 'When you roll Initiative, regain all Focus Points and heal Martial Arts die + Monk level. Used automatically.', hook: 'uncannyMetabolism' },
       { name: 'Deflect Attacks', level: 3, act: 'reaction', text: 'Reaction when hit by an attack (Bludgeoning, Piercing, Slashing; any type at 13): reduce the damage by 1d10 + DEX + Monk level. Used automatically.', hook: 'deflectAttacks' },
-      { name: 'Slow Fall', level: 4, text: 'Reaction: reduce falling damage by 5 x Monk level.' },
+      { name: 'Slow Fall', level: 4, text: 'Reaction: reduce falling damage by 5 x Monk level. Applied automatically to a fall on the Solo page\'s Falling hazard (it takes your Reaction in a fight).' },
       { name: 'Extra Attack', level: 5, text: 'Attack twice with the Attack action.', fx: [{ type: 'attacks', value: 2 }] },
       { name: 'Stunning Strike', level: 5, text: 'Once per turn on a Monk weapon or Unarmed hit, spend 1 Focus: CON save or Stunned until your next turn (on a success, half Speed and the next attack against it has Advantage). Used automatically.', hook: 'stunningStrike' },
-      { name: 'Empowered Strikes', level: 6, text: 'Your Unarmed Strikes can deal Force damage.' },
+      { name: 'Empowered Strikes', level: 6, text: 'Your Unarmed Strikes can deal Force damage: a "Force Strike (Unarmed Strike)" attack is added next to your Unarmed Strike.', weapon: { name: 'Force Strike (Unarmed Strike)', dmgDice: '1', dmgType: 'Force', ability: 'finesse' } },
       { name: 'Evasion', level: 7, text: 'DEX saves for half damage: none on a success, half on a failure. Applied automatically.', fx: [{ type: 'evasion' }] },
       { name: 'Acrobatic Movement', level: 9, text: 'Move along vertical surfaces and across liquids on your turn.' },
       { name: 'Heightened Focus', level: 10, text: 'Flurry of Blows makes 3 strikes; Patient Defense gives Temp HP; Step of the Wind can carry an ally.' },
@@ -502,16 +503,16 @@
     'Warrior of the Open Hand': { cls: 'Monk', features: [
       { name: 'Open Hand Technique', level: 3, text: 'Flurry of Blows hits can Addle (no Opportunity Attacks), Push (STR save, 15 ft) or Topple (DEX save or Prone). Used automatically.', hook: 'openHand' },
       { name: 'Wholeness of Body', level: 6, uses: 'wisMod', recharge: 'long', act: 'bonus', heals: true, roll: { 6: '1d8+WIS', 11: '1d10+WIS', 17: '1d12+WIS' }, text: 'Bonus Action: regain Martial Arts die + WIS HP.', use: { heal: { 6: '1d8+WIS', 11: '1d10+WIS', 17: '1d12+WIS' } }, auto: 'lowHp' },
-      { name: 'Fleet Step', level: 11, text: 'After another Bonus Action, also use Step of the Wind.' },
+      { name: 'Fleet Step', level: 11, text: 'After another Bonus Action, also use Step of the Wind: offered with the message of any feature you use as a Bonus Action.' },
       { name: 'Quivering Palm', level: 17, text: 'On an Unarmed hit spend 4 Focus; later end it: CON save, 10d12 Force (half on a success).', use: { cost: { res: "Monk's Focus", n: 4 }, save: { abil: 'con', dc: 'wis', half: true }, damage: { dice: '10d12', type: 'force' } }, act: 'action' }] },
     'Oath of Devotion': { cls: 'Paladin', features: [
       { name: 'Oath of Devotion Spells', level: 3, text: 'Always prepared: Protection from Evil and Good, Shield of Faith (3); Aid, Zone of Truth (5); Beacon of Hope, Dispel Magic (9); Freedom of Movement, Guardian of Faith (13); Commune, Flame Strike (17).' },
       { name: 'Sacred Weapon', level: 3, act: 'free', text: 'Channel Divinity with the Attack action: add CHA (min +1) to attack rolls with a melee weapon for 10 minutes; it can deal Radiant damage.', cdOption: { name: 'Sacred Weapon', use: { toggle: true } }, toggle: { endsOn: 'combat', fx: [{ type: 'toHit', target: 'melee', value: 'chaMod' }] }, auto: 'combatStart' },
       { name: 'Aura of Devotion', level: 7, text: 'You and allies in your aura are immune to Charmed. Applied automatically.', fx: [{ type: 'condImmune', value: ['charmed'] }], aura: { condImmune: ['charmed'] } },
-      { name: 'Smite of Protection', level: 15, text: 'When you cast Divine Smite, you and allies in your aura have Half Cover.' },
+      { name: 'Smite of Protection', level: 15, text: 'When you cast Divine Smite, you and allies in your aura have Half Cover (+2 AC and DEX saves) until the start of your next turn. Applied automatically to the party when you smite.' },
       { name: 'Holy Nimbus', level: 20, uses: 1, recharge: 'long', act: 'bonus', text: 'Bonus Action for 10 minutes: Advantage on saves against Fiends and Undead; enemies starting their turn in your aura take CHA + PB Radiant damage (on the sheet it is dealt at the start of your turn to every enemy that is up: heal back any that are outside the aura).', toggle: { endsOn: 'combat', fx: [] }, hook: 'holyNimbus', auto: 'combatStart' }] },
     'Hunter': { cls: 'Ranger', features: [
-      { name: "Hunter's Lore", level: 3, text: "You know the Immunities, Resistances and Vulnerabilities of a creature marked by your Hunter's Mark." },
+      { name: "Hunter's Lore", level: 3, text: "You know the Immunities, Resistances and Vulnerabilities of a creature marked by your Hunter's Mark: every enemy card on the Play page lists them." },
       { name: "Hunter's Prey", level: 3, text: 'Choose Colossus Slayer or Horde Breaker (swap on a rest).', choices: [
         { name: 'Colossus Slayer', text: 'Once per turn, +1d8 weapon damage to a creature missing any HP. Applied automatically.', hook: 'colossusSlayer' },
         { name: 'Horde Breaker', text: 'Once per Attack action, attack a second creature within 5 ft of the first. Applied automatically.', hook: 'hordeBreaker' }] },
@@ -525,7 +526,7 @@
       { name: 'Second-Story Work', level: 3, text: 'Climb Speed equal to your Speed; jump with DEX instead of STR.', fx: [{ type: 'sense', value: 'Climb Speed' }] },
       { name: 'Supreme Sneak', level: 9, text: 'Cunning Strike option Stealth Attack (1d6): attacking doesn\'t end Hide\'s Invisible if you end the turn behind Three-Quarters or Total Cover. Pick it with the Cunning Strike button.', cunning: { name: 'Stealth Attack', cost: 1, text: '1d6: this attack doesn\'t end Hide\'s Invisible condition if you end the turn behind cover.' } },
       { name: 'Use Magic Device', level: 13, text: 'Attune to 4 magic items (applied in the Inventory); when you use a charge, roll 1d6: on a 6 it isn\'t spent; use any Spell Scroll (INT; a level 2+ scroll needs an Arcana check, DC 10 + spell level).', fx: [{ type: 'attune', value: 4 }] },
-      { name: "Thief's Reflexes", level: 17, text: 'Take two turns in the first round of combat (second at Initiative - 10).' }] },
+      { name: "Thief's Reflexes", level: 17, text: 'Take two turns in the first round of combat (second at Initiative - 10). Applied automatically: the turn order has your second turn in round 1.' }] },
     'Draconic Sorcery': { cls: 'Sorcerer', features: [
       { name: 'Draconic Resilience', level: 3, text: '+3 Max HP and +1 per Sorcerer level after 3; without armor, AC = 10 + DEX + CHA. Applied automatically.', fx: [{ type: 'hp', value: 'level' }, { type: 'acBase', add: ['dex', 'cha'], shield: true }] },
       { name: 'Draconic Spells', level: 3, text: 'Always prepared: Alter Self, Chromatic Orb, Command, Dragon\'s Breath (3); Fear, Fly (5); Arcane Eye, Charm Monster (7); Legend Lore, Summon Dragon (9).' },
@@ -540,10 +541,10 @@
       { name: 'Hurl Through Hell', level: 14, uses: 1, recharge: 'long', text: 'Once per turn on a hit: CHA save or the target takes 8d10 Psychic (non-Fiends) and is Incapacitated until your next turn. Used automatically on your first hit.', hook: 'hurlThroughHell' }] },
     'Evoker': { cls: 'Wizard', features: [
       { name: 'Evocation Savant', level: 3, text: 'Add two Evocation spells to your spellbook for free (one more each time you gain a spell level).' },
-      { name: 'Potent Cantrip', level: 3, text: 'Your damaging cantrips deal half damage on a miss or a successful save.' },
-      { name: 'Sculpt Spells', level: 6, text: 'Protect 1 + spell level creatures from your Evocation spells: they succeed on the save and take no damage.' },
+      { name: 'Potent Cantrip', level: 3, text: 'Your damaging cantrips deal half damage on a miss or a successful save. Applied automatically in the cast dialog.' },
+      { name: 'Sculpt Spells', level: 6, text: 'Protect 1 + spell level creatures from your Evocation spells: they succeed on the save and take no damage. The app never deals your spells\' damage to your party; the cast dialog says how many you protect.' },
       { name: 'Empowered Evocation', level: 10, text: 'Add INT to one damage roll of your Wizard Evocation spells. Applied automatically to Evocation spells that deal damage.', fx: [{ type: 'dmgBonus', target: 'spell', school: 'Evocation', cls: 'Wizard', value: 'intRaw' }] },
-      { name: 'Overchannel', level: 14, text: 'A level 1-5 damage spell deals maximum damage; repeated use before a Long Rest costs 2d12 Necrotic per slot level (rising).' }] }
+      { name: 'Overchannel', level: 14, text: 'A level 1-5 damage spell deals maximum damage; repeated use before a Long Rest costs 2d12 Necrotic per slot level (rising). A box in the cast dialog; the uses and the Necrotic damage are counted for you.' }] }
   };
 
   // Warlock Eldritch Invocations (SRD). minLevel and needs (another invocation/pact).
@@ -559,7 +560,8 @@
     'Fiendish Vigor': { min: 2, spells: { 2: ['False Life'] }, spellsAtWill: true, text: 'Cast False Life on yourself at will; you get the highest number on its dice (12 Temp HP).', act: 'magic', use: { tempHp: '12' } },
     'Gaze of Two Minds': { min: 5, text: 'Perceive through a willing creature\'s senses.' },
     'Gift of the Depths': { min: 5, spells: { 5: ['Water Breathing'] }, spellsFree: true, text: 'Breathe underwater, Swim Speed; Water Breathing once per Long Rest.' },
-    'Gift of the Protectors': { min: 9, needs: 'Pact of the Tome', text: 'Creatures named in your Book of Shadows drop to 1 HP instead of 0 (once each per Long Rest).' },
+    'Gift of the Protectors': { min: 9, needs: 'Pact of the Tome', act: 'magic', text: 'Creatures named in your Book of Shadows drop to 1 HP instead of 0 (once each per Long Rest). The button picks the party members whose names are in the book (up to your CHA modifier); the app keeps them up for you.',
+      use: { names: { key: 'giftNames', max: 'chaMod', text: 'A Magic action writes a name on the page (or erases one).' } } },
     'Investment of the Chain Master': { min: 5, needs: 'Pact of the Chain', act: 'reaction', text: 'Your familiar gains a Fly or Swim Speed of 40 ft, uses your spell save DC, can attack when you command it with a Bonus Action, and its damage can be Necrotic or Radiant. Reaction (this button): when it takes damage, it has Resistance to that damage.',
       use: { note: 'Your familiar has Resistance to the damage it just took: halve it on its sheet.' },
       summonBoost: { spell: 'Find Familiar', speed: 'fly 40ft, swim 40ft', note: 'Uses your spell save DC; your Bonus Action commands it to attack (with its Reaction otherwise); its damage can be Necrotic or Radiant.',
@@ -577,7 +579,7 @@
       summonAlso: { 'Find Familiar': ['Imp', 'Pseudodragon', 'Quasit', 'Skeleton', 'Slaad Tadpole', 'Sphinx of Wonder', 'Sprite', 'Venomous Snake'] },
       summonBoost: { spell: 'Find Familiar', features: [{ name: 'Pact of the Chain', desc: 'When your warlock takes the Attack action, they can forgo one of their attacks so you make one attack of your own with your Reaction.' }] } },
     'Pact of the Tome': { min: 1, text: 'Book of Shadows: three cantrips and two level 1 rituals.' },
-    'Repelling Blast': { min: 2, text: 'A Warlock cantrip hit can push a Large or smaller creature 10 ft.' },
+    'Repelling Blast': { min: 2, text: 'A Warlock cantrip hit can push a Large or smaller creature 10 ft: pick it in the attack dialog on a spell hit.', rider: { spell: true, log: 'Warlock cantrip with an attack roll only: push a Large or smaller target up to 10 ft straight away from you.' } },
     'Thirsting Blade': { min: 5, needs: 'Pact of the Blade', text: 'Attack twice with your pact weapon with the Attack action.', fx: [{ type: 'attacks', value: 2 }] },
     'Visions of Distant Realms': { min: 9, spells: { 9: ['Arcane Eye'] }, spellsAtWill: true, text: 'Cast Arcane Eye at will.' },
     'Whispers of the Grave': { min: 7, spells: { 7: ['Speak with Dead'] }, spellsAtWill: true, text: 'Cast Speak with Dead at will.' },
@@ -796,6 +798,7 @@
     Object.entries(m.abilSet || {}).forEach(([a, v]) => out.push({ type: 'abilSet', target: a, value: v }));
     [['flySpeed', 'Fly'], ['swimSpeed', 'Swim'], ['climbSpeed', 'Climb']].forEach(([k, n]) => { if (m[k]) out.push({ type: 'sense', value: m[k] === 'speed' ? `${n} Speed equal to your Speed` : `${n} Speed ${m[k]} ft` }); });
     [].concat(m.sense || []).forEach(v => out.push({ type: 'sense', value: v }));
+    [].concat(m.fx || []).forEach(x => out.push(Object.assign({}, x)));   // any effect kind as it is (Smite of Protection's +2 DEX saves)
     return out;
   }
   const ARMOR_WORDS = /\b(armor|armour|mail|plate|leather|hide|breastplate|splint|scale|padded)\b/;

@@ -141,6 +141,9 @@
     const total = r.parts.reduce((s, x) => s + x.amount, 0), was = +c.hp, buffer = was + (+c.tempHp || 0);
     T.applyDamage(c, total);
     if (was > 0 && +c.hp === 0) { const keep = F.rules.onDropToZero(h, { killed: ctx.killed }); if (keep > 0) { c.hp = keep; h.notes.push(`Still up with ${keep} HP.`); } }
+    // Gift of the Protectors: a party member named in a warlock's Book of Shadows drops to 1 HP instead (once each per Long Rest)
+    if (was > 0 && +c.hp === 0 && !ctx.killed && c.name && total - buffer < maxHp(c, p)) { const w = (env.roster || []).find(x => (x.giftNames || []).includes(c.name) && !(x.giftUsed || []).includes(c.name) && F.derive(x).has('Gift of the Protectors'));
+      if (w) { c.hp = 1; w.giftUsed = (w.giftUsed || []).concat(c.name); h.notes.push(`Gift of the Protectors (${w.name || 'warlock'}'s Book of Shadows): drops to 1 HP instead.`); } }
     // At 0 HP: damage left over that equals the Hit Point maximum kills outright; other damage while down is a failed death save (two on a crit).
     if (+c.hp === 0 && total) { const ds = c.deathSaves = c.deathSaves || { successes: 0, failures: 0 };
       if (total - buffer >= maxHp(c, p)) { ds.failures = 3; h.notes.push('Massive damage: dies outright.'); }
