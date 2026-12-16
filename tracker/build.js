@@ -484,10 +484,11 @@
     c.spellSlots = slotsFor(K.caster, L, c); c.spellAbility = K.caster ? K.caster.ability : '';
   }
   // A feature can change Wild Shape (a pack's): wildShape: { crThird: true (CR up to a third of the Druid level), tempHp: 3 (times the
-  // Druid level), acBase: 13 (AC acBase + WIS if higher than the Beast's) }.
-  const wildShapeRule = druid => (F.derive(druid).list.find(e => e.def && e.def.wildShape) || { def: {} }).def.wildShape || {};
+  // Druid level), acBase: 13 (AC acBase + WIS if higher than the Beast's), crDiv: 4 (CR up to a quarter of the level), formFx: [effects you have in a form] }.
+  // Several features' rules add up (the higher CR limit wins).
+  const wildShapeRule = druid => Object.assign({}, ...F.derive(druid).list.filter(e => e.def && e.def.wildShape).map(e => e.def.wildShape));
   // Wild Shape: the highest CR of beast form at this Druid level.
-  const wildShapeCR = (L, ws) => ws && ws.crThird ? Math.max(1, Math.floor(L / 3)) : L >= 8 ? 1 : L >= 4 ? 0.5 : 0.25;
+  const wildShapeCR = (L, ws = {}) => Math.max(L >= 8 ? 1 : L >= 4 ? 0.5 : 0.25, ws.crThird ? Math.max(1, Math.floor(L / 3)) : 0, ws.crDiv ? Math.floor(L / ws.crDiv) : 0);
   // A Wild Shape form on a druid's sheet (2024): the beast's body (STR, DEX, CON, AC, Speed, attacks with the beast's own
   // Proficiency Bonus, senses), your own mind (INT, WIS, CHA, skill and save proficiencies, HP), your class features and feats,
   // and Temporary HP equal to your Druid level (a wildShape rule can raise both, see above).
@@ -503,6 +504,7 @@
       hp: druid.hp, maxHp: druid.maxHp, tempHp: String(Math.max(+druid.tempHp || 0, (+ws.tempHp || 1) * dl)), ac: String(ws.acBase ? Math.max(+f.ac, +ws.acBase + pd.mods.wis) : f.ac),
       saves: Object.assign({}, f.saves, druid.saves), skills: Object.assign({}, f.skills, druid.skills), expertise: Object.assign({}, druid.expertise), conditions: Object.assign({}, druid.conditions),
       spells, spellAbility: spells.length ? druid.spellAbility || 'wis' : '', spellSlots: JSON.parse(JSON.stringify(druid.spellSlots || f.spellSlots)), concentrating: druid.concentrating, form: { of: druid.name || 'Druid', key } });
+    if (ws.formFx) f.spellFx = (f.spellFx || []).concat({ name: 'Wild Shape', mods: { fx: ws.formFx } });   // Superior Shapeshifter: Advantage on CON saves in a form
     f.trackers = f.trackers.concat((druid.trackers || []).filter(t => +t.max > 0));   // your uses stay yours (the same objects: spending one in form spends it)
     return f;
   }

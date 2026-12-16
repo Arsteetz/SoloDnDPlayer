@@ -48,7 +48,7 @@
   // Effect types the rules understand (engine/features.js). Anything else is kept as text and reported.
   const FX_TYPES = ['abil', 'abilSet', 'ac', 'acBase', 'adv', 'attacks', 'attackersAdv', 'attune', 'condImmune', 'critRange', 'dmgBonus', 'evasion', 'gwf', 'hp', 'immune', 'improvisedProf', 'init', 'jack',
     'martialArts', 'mastery', 'masteryExtra', 'maxHealing', 'minTotal', 'noAdvAgainst', 'pactWeapon', 'passiveBuff', 'reliable', 'resist', 'save', 'saveProf',
-    'sense', 'speed', 'spellAtk', 'spellDC', 'toHit', 'twf', 'ignoreResist', 'keepConcentration', 'noCrit', 'critDice', 'tempHpBonus', 'hdMax', 'dieFloor', 'dieMax', 'healBonus', 'resistSpells', 'attackers', 'd20Dice', 'acMin', 'maxDie'];
+    'sense', 'speed', 'spellAtk', 'spellDC', 'toHit', 'twf', 'ignoreResist', 'keepConcentration', 'noCrit', 'critDice', 'tempHpBonus', 'hdMax', 'dieFloor', 'dieMax', 'healBonus', 'resistSpells', 'attackers', 'd20Dice', 'acMin', 'maxDie', 'freeCunning', 'potionMax', 'unarmedDie'];
   // Programmed triggers (engine/features.js rules). A pack can point a feature at one of these.
   const HOOKS = ['arcaneRecovery', 'archdruid', 'blessedHealer', 'brutalStrike', 'colossusSlayer', 'countercharm', 'cunningStrike', 'cuttingWords', 'darkOnesBlessing',
     'darkOnesLuck', 'deflectAttacks', 'discipleOfLife', 'disciplinedSurvivor', 'divineSmite', 'divineStrike', 'eldritchSmite', 'firesBurn', 'frenzy', 'frostsChill',
@@ -102,7 +102,7 @@
     list.forEach((x, i) => {
       if (!isObj(x) || !x.type) return rep.error(`${where}: fx #${i + 1} needs a type`);
       if (!FX_TYPES.includes(x.type)) rep.warn(`${where}: effect type "${x.type}" isn't one the rules apply (kept as text)`);
-      if (x.value !== undefined && !Array.isArray(x.value) && typeof x.value !== 'boolean' && !(x.type === 'sense' || x.type === 'martialArts' || x.type === 'attackers') && !specOk(x.value)) rep.error(`${where}: fx "${x.type}" value ${JSON.stringify(x.value)} isn't a number spec`);
+      if (x.value !== undefined && !Array.isArray(x.value) && typeof x.value !== 'boolean' && !(x.type === 'sense' || x.type === 'martialArts' || x.type === 'attackers' || x.type === 'freeCunning' || x.type === 'unarmedDie') && !specOk(x.value)) rep.error(`${where}: fx "${x.type}" value ${JSON.stringify(x.value)} isn't a number spec`);
       if ((x.type === 'resist' || x.type === 'immune') && (!Array.isArray(x.value) || x.value.some(v => !DAMAGE.includes(String(v).toLowerCase())))) rep.error(`${where}: ${x.type} needs a list of damage types`);
     });
   }
@@ -175,7 +175,7 @@
     selfHas: (v, x) => [].concat(v).some(k => x.h.hasCond && x.h.hasCond(k)),   // you have one of these conditions
     hpBelow: (v, x) => x.h.hp() <= (v === 'half' ? x.h.maxHp() / 2 : v === 'max' ? x.h.maxHp() - 1 : v),
     targetType: (v, x) => [].concat(v).some(t => String((targetIn(x) || {}).type || '').toLowerCase().includes(String(t).toLowerCase())),
-    targetHas: (v, x) => !!((targetIn(x) || {}).conditions || {})[v], selfHas: (v, x) => x.h.hasCond(v),
+    targetHas: (v, x) => !!((targetIn(x) || {}).conditions || {})[v],
     flag: (v, x) => (isObj(v) ? Object.entries(v).every(([k, n]) => (+flagsOf(x.h)[k] || 0) >= n) : !!flagsOf(x.h)[v]),
     level: (v, x) => (x.dctx.level || 1) >= v, inCombat: (v, x) => !!(x.h.inCombat && x.h.inCombat()) === v,
     any: (v, x) => v.some(c => passes(c, x)), not: (v, x) => !passes(v, x)

@@ -85,6 +85,8 @@
     if (s === 'halfDown') return Math.floor(level / 2);
     let m = s.match(/^(str|dex|con|int|wis|cha)Mod$/);
     if (m) return Math.max(1, (ctx.mods || {})[m[1]] || 0);
+    m = s.match(/^half(str|dex|con|int|wis|cha)Mod$/i);   // 'halfIntMod': half the modifier (min 1), round up
+    if (m) return Math.ceil(Math.max(1, (ctx.mods || {})[m[1].toLowerCase()] || 0) / 2);
     m = s.match(/^(str|dex|con|int|wis|cha)Raw$/);
     if (m) return (ctx.mods || {})[m[1]] || 0;
     m = s.match(/^(\d+)\s*\*\s*(.+)$/);   // '2*level', '2*wisMod'
@@ -1018,6 +1020,7 @@
         if (o.rider && (!picked || !picked.length || picked.includes(o.name))) [].concat(o.rider).forEach(r => riders.push({ e, r, name: r.name || o.name, option: o }));
         // effects of the options you learned (pick), and of those that need no pick
         if (o.fx && picked && (o.always || picked.includes(o.name))) o.fx.forEach(x => { if (live(x)) fx.push(own(e, Object.assign({ src: `${e.name} (${o.name})` }, x))); });
+        if (o.hook && picked && picked.includes(o.name)) { hooks[o.hook] = e; if (CODE[o.hook]) extList.push({ e, code: CODE[o.hook] }); }   // a picked option's trigger (Spiked Armour)
       });
     });
     const p = { level, pb, scores, mods, ctx, cls: d.className || '', sub: d.subClass || '', species: d.race || '', list, fx, hooks, riders, ext: extList, feats, choices, on, d, items,
@@ -1138,6 +1141,7 @@
       const cur = parseInt(String(dmgDice).split('d')[1]) || 1, ma = parseInt(p.martialArts.split('d')[1]);
       if (!/d/.test(dmgDice) || ma > cur) { dmgDice = p.martialArts; why.push(`Martial Arts die ${p.martialArts}`); }
     }
+    if (wi.cat === 'unarmed') p.of('unarmedDie').forEach(x => { if ((parseInt(String(x.value).split('d')[1]) || 0) > (parseInt(String(dmgDice).split('d')[1]) || 1) || !/d/.test(dmgDice)) { dmgDice = x.value; why.push(`${x.src || 'Unarmed'}: ${x.value}`); } });   // unarmedDie: a bigger die for Unarmed Strikes (Spiked Gauntlets)
     if (finesse && p.mods.dex > p.mods[ability] && ability === 'str') { ability = 'dex'; why.push('Finesse: DEX'); }
     if (p.pactWeapon && !ranged && p.mods.cha > p.mods[ability] && wi.cat !== 'unarmed') { ability = 'cha'; why.push('Pact of the Blade: CHA'); }
     const untrained = !improvised && !weaponTrained(p, wi, ranged);
@@ -1290,7 +1294,9 @@
         // Cunning Strike: the effects you picked with its button (one, two from level 11), else the app's own pick.
         const want = [].concat(h.st.cunning || []);
         if (rl >= 5 && want.length) {
-          if (!want.includes('None')) want.slice(0, rl >= 11 ? 2 : 1).forEach(s => { const cs = cunningOption(p, s); if (cs && n - cs.cost >= 0 && !strikes.includes(s)) { n -= cs.cost; strikes.push(s); } });
+          // freeCunning { value: 'Poison', types: ['necrotic', 'poison'] }: that option costs no die when the Sneak Attack deals one of these types (Efficient Poison)
+          const freeOf = s => p.of('freeCunning').some(f => f.value === s && (!f.types || f.types.includes(String(typeOf).toLowerCase())));
+          if (!want.includes('None')) want.slice(0, rl >= 11 ? 2 : 1).forEach(s => { const cs = cunningOption(p, s), k = cs && freeOf(s) ? 0 : cs && cs.cost; if (cs && n - k >= 0 && !strikes.includes(s)) { n -= k; strikes.push(s); } });
         } else {
           if (rl >= 5 && n >= 3 && !hasCond(t, 'prone') && sizeIdx(t) <= 3 && melee) { n -= 1; strikes.push('Trip'); }
           if (rl >= 11 && n >= 4 && !hasCond(t, 'poisoned') && h.hasItem && h.hasItem(/poisoner/i)) { n -= 1; strikes.push('Poison'); }
