@@ -32,6 +32,13 @@
   const VERSATILE = 'Versatile';
   const fPages = () => [...new Set(askChoices().map(c => c.name).concat(askMulti().map(m => m.name)))].concat(askHuman() ? [VERSATILE] : []);
   const fPage = () => { const ps = fPages(); st.fi = Math.max(0, Math.min(st.fi || 0, ps.length - 1)); return ps[st.fi]; };
+  // ⓘ beside each spell opens its card (what it does) right below it; a phone has no hover for a title tooltip
+  const spInfo = s => `<button class="chip info" data-c="spInfo" data-v="${esc(s.name)}" aria-pressed="${st.info === s.name}" aria-label="What ${esc(s.name)} does">ⓘ</button>`;
+  const spCard = s => `<div class="spellCard"><div class="row"><b>${esc(s.name)}</b><button class="ghost small" data-c="spInfo" data-v="${esc(s.name)}">Close</button></div>
+    <p class="small muted">${[s.level ? `Level ${s.level}` : 'Cantrip', s.school, s.castTimeText, s.range, s.components, (s.concentration ? 'Concentration, ' : '') + (s.duration || ''), s.ritual && 'Ritual'].filter(Boolean).map(esc).join(' · ')}</p>
+    <p class="small">${esc(s.text || 'This spell has no description.')}</p></div>`;
+  // a feature's spell pick (Magic Initiate, Fey-Touched, Pact of the Tome...): its options are spells, so they get the ⓘ too
+  const spellOf = (m, o) => (/: spells( \d+)?$/.test(m.key) && E.SPELLS[E.spellSlug(o.name)]) || null;
   const hidden = () => !!st.prev && !st.all && (B.choicesOf(b()).some(c => !c.fixed) || B.multiOf(b()).length > 0) && !askChoices().length && !askMulti().length;
 
   // ---------- which steps apply ----------
@@ -145,7 +152,8 @@
       ? `<p class="small">${c.options.length ? `<b>${esc(c.options[0].name)}</b>: ${esc(c.options[0].text || '')} ` : ''}<span class="muted">Your ${B.ordinal((c.from.index || 0) + 1)} pick in ${esc(c.from.key)}.</span></p>` :
         c.options.map(o => `<button class="pickcard" data-c="pick" data-f="${esc(c.name)}" data-v="${esc(o.name)}" aria-pressed="${b().picks[c.name] === o.name}"><b>${esc(o.name)}</b><span>${esc(o.text || '')}</span></button>`).join(''))).join('') +
       askMulti().filter(m => m.name === pg).map(m => { const got = mine(m); return `<h3>${esc(/: expertise$/.test(m.key) ? (m.name === 'Expertise' ? m.name : m.name + ': Expertise') : m.key)}: pick ${m.count} <span class="muted small">(${got.length} picked) ${esc(m.source || '')}</span></h3>` + (m.ordered ? '<p class="small muted">In order: the 1st you tap is your primary, then 2nd, 3rd…</p>' : '') +
-        (m.options[0].label ? `<div class="chips">${m.options.map(o => `<button class="chip ${got.includes(o.name) ? 'on' : ''}" data-c="multi" data-k="${esc(m.key)}" data-v="${esc(o.name)}" aria-pressed="${got.includes(o.name)}">${esc(o.label)}${m.ordered && got.includes(o.name) ? ` (${B.ordinal(got.indexOf(o.name) + 1)})` : ''}</button>`).join('')}</div>`
+        (m.options[0].label ? `<div class="chips">${m.options.map(o => { const sp = spellOf(m, o), btn = `<button class="chip ${got.includes(o.name) ? 'on' : ''}" data-c="multi" data-k="${esc(m.key)}" data-v="${esc(o.name)}" aria-pressed="${got.includes(o.name)}">${esc(o.label)}${m.ordered && got.includes(o.name) ? ` (${B.ordinal(got.indexOf(o.name) + 1)})` : ''}</button>`;
+          return sp ? `<span class="pick">${btn}${spInfo(sp)}</span>${st.info === sp.name ? spCard(sp) : ''}` : btn; }).join('')}</div>`
           : m.options.map(o => `<button class="pickcard" data-c="multi" data-k="${esc(m.key)}" data-v="${esc(o.name)}" aria-pressed="${got.includes(o.name)}"><b>${esc(o.name)}</b><span>${esc(o.text || '')}</span></button>`).join('')); }).join('') +
       (pg === VERSATILE ? `<h3>Versatile <span class="muted small">Human: an Origin feat</span></h3>` + Object.keys(F.FEATS).filter(k => F.FEATS[k].cat === 'origin' && B.featAllowed(b(), k))
         .map(k => card('originFeat', k, b().originFeat === k, k, F.FEATS[k].text)).join('') : ''); },
@@ -165,13 +173,8 @@
       const every = B.spellList(cls, sub(), maxL, b().picks['Spell schools'], L()), SCH = [...new Set(every.map(s => s.school).filter(Boolean))].sort(), lim = (b().schools || []).filter(x => SCH.includes(x));
       const all = lim.length ? every.filter(s => lim.includes(s.school) || v.src.cantrips.includes(s.name) || v.src.spells.includes(s.name)) : every, q = (st.q || '').toLowerCase(), always = B.alwaysPrepared(b());
       const list = lv => all.filter(s => s.level === lv && (!q || s.name.toLowerCase().includes(q)));
-      // ⓘ beside each spell opens its card (what it does) right below it; a phone has no hover for a title tooltip
-      const info = s => `<button class="chip info" data-c="spInfo" data-v="${esc(s.name)}" aria-pressed="${st.info === s.name}" aria-label="What ${esc(s.name)} does">ⓘ</button>`;
-      const card = s => `<div class="spellCard"><div class="row"><b>${esc(s.name)}</b><button class="ghost small" data-c="spInfo" data-v="${esc(s.name)}">Close</button></div>
-        <p class="small muted">${[s.level ? `Level ${s.level}` : 'Cantrip', s.school, s.castTimeText, s.range, s.components, (s.concentration ? 'Concentration, ' : '') + (s.duration || ''), s.ritual && 'Ritual'].filter(Boolean).map(esc).join(' · ')}</p>
-        <p class="small">${esc(s.text || 'This spell has no description.')}</p></div>`;
       const grp = (lv, key, title) => { const xs = list(lv), open = xs.find(s => s.name === st.info); return xs.length ? `<details data-d="lv${lv}" ${q ? 'data-q' : ''} ${q || open || (st.open['lv' + lv] ?? lv <= 1) ? 'open' : ''}><summary>${title} <span class="muted small">(${xs.filter(s => v.src[key].includes(s.name)).length} picked)</span></summary><div class="chips">${
-        xs.map(s => `<span class="pick">${always.includes(s.name) ? chip('', s.name, true, s.name + ' ✓', 'disabled') : chip(key, s.name, v.src[key].includes(s.name), s.name)}${info(s)}</span>${s === open ? card(s) : ''}`).join('')}</div></details>` : ''; };
+        xs.map(s => `<span class="pick">${always.includes(s.name) ? chip('', s.name, true, s.name + ' ✓', 'disabled') : chip(key, s.name, v.src[key].includes(s.name), s.name)}${spInfo(s)}</span>${s === open ? spCard(s) : ''}`).join('')}</div></details>` : ''; };
       return (cs.length > 1 ? `<div class="seg" role="group" aria-label="Whose spells">${cs.map((x, i) => `<button data-c="sc" data-v="${i}" aria-pressed="${x.cls === cls}">${esc(x.cls)} ${x.level}</button>`).join('')}</div>` : '') +
         `<p class="small">${nC() ? `Cantrips: <b>${v.src.cantrips.length}/${nC()}</b> · ` : ''}Prepared spells: <b>${v.src.spells.length}/${nS()}</b>${always.length ? ` · Always prepared (✓): ${always.length}` : ''}</p>
         <div class="row gap"><input id="crQ" placeholder="Search spells" value="${esc(st.q || '')}" data-in="q" aria-label="Search spells"><button class="small" data-c="suggest">Suggest</button></div>
