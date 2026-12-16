@@ -95,6 +95,16 @@ assert.equal(B.kindOf(B.sidekick('wolf', { any: true, cls: 'Companion', level: 1
   const r = B.derive({ species: 'Human', cls: 'Warlock', level: 5, sub: 'Relic Patron', bg: 'Sage', base: B.suggestScores('Warlock'), picks: { 'Relic Spells': 'Storm' }, cantrips: [], spells: [], kit: 0 });
   assert.ok(r.spells.some(s => s.name === 'Thunderwave'), 'the chosen domain\'s spells are prepared');
   C.unregister('test-dom'); }
+// A chosen option's own buttons (options on a choice): Vestige's Strike, a Bonus Action command or one attack given up
+{ const C = globalThis.SRDEngine.content, u = { attack: 'ranged', damage: { dice: '1d6+3+CHA', type: 'Fire' } };
+  C.register({ id: 'test-optbtn', name: 'Test option buttons', version: 1, subclasses: { 'Relic Patron': { cls: 'Warlock', features: [
+    { name: 'Relic Companion', level: 3, text: 'x', choices: [{ name: 'Fiend', text: 'x' }] },
+    { name: 'Relic Strike', level: 3, text: 'x', choiceFrom: { key: 'Relic Companion' }, choices: [{ name: 'Fiend', text: 'x', use: u,
+      options: [{ name: 'Command', act: 'bonus', text: 'x', use: u }, { name: 'Instead of an attack', act: 'attack', text: 'x', use: u }] }] }] } } });
+  const r = B.derive({ species: 'Human', cls: 'Warlock', level: 3, sub: 'Relic Patron', bg: 'Sage', base: B.suggestScores('Warlock'), picks: { 'Relic Companion': 'Fiend' }, cantrips: [], spells: [], kit: 0 });
+  const e = F.derive(r).list.find(x => x.name === 'Relic Strike');
+  assert.deepEqual(e.def.options.map(o => o.act), ['bonus', 'attack'], 'the pick brings its own buttons');
+  C.unregister('test-optbtn'); }
 // Packs load in any order: the one that builds on another waits for it (no load-order file).
 { const C = globalThis.SRDEngine.content, feat = { cat: 'origin', text: 'x' };
   const sub = { id: 'order-sub', name: 'Order sub', version: 1, subclasses: { 'Way of Order': { cls: 'Orderly', features: [{ name: 'A', level: 3, text: 'x', hook: 'orderMech' }] } }, backgrounds: { 'Clerk': { abilities: ['str', 'dex', 'con'], skills: ['history', 'insight'], feat: 'Filing' } } };
