@@ -330,7 +330,7 @@
   // A reaction that adds to its AC against a hit (Parry, Warp Reality, Shield): { name, n, melee } (melee: only against melee attacks).
   function foeParry(m) {
     for (const r of (m && m.reactions) || []) { const t = String(r.text || ''); if (/wearer|another creature/i.test(t)) continue;
-      const x = /adds (\d+) to its AC|\+(\d+) (?:bonus )?(?:to (?:its )?)?AC/i.exec(t) || (/\bcasts? Shield\b/i.test(t) && [0, 5]);
+      const x = /adds (\d+) to (?:its|his|her|their) AC|\+(\d+) (?:bonus )?(?:to (?:its )?)?AC/i.exec(t) || (/\bcasts? Shield\b/i.test(t) && [0, 5]);
       if (x) return { name: r.name, n: +(x[1] || x[2]), melee: /melee/i.test(t) && !/ranged/i.test(t) }; }
     return null;
   }
