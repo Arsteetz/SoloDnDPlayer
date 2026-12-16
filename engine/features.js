@@ -907,6 +907,7 @@
     const choices = d.choices || {};
     const on = new Set((d.trackers || []).filter(t => t.isToggledOn).map(t => String(t.name).replace(/^Feat:\s*/, '').replace(/\s*\(.*\)$/, '')));
     (d.fxOn || []).forEach(n => on.add(n));
+    if (d.form) on.add('Wild Shape');   // a Wild Shape form's sheet: effects with whenOn: 'Wild Shape' count (Improved Circle Forms)
     const list = [];
     // Each class's features scale with that class's level (its own ctx); feats, species and items with the character level.
     // A single class uses the one ctx, so its profile is what it always was.

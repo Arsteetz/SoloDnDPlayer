@@ -227,12 +227,14 @@ console.log('spell and item audit tests passed');
   assert.equal(T.attackBonus(ab, ten), M.aboleth.actions.find(a => a.name === 'Tentacle').toHit); assert.equal(+ab.hp, M.aboleth.hp);
   assert.equal(B.sidekick('goat', { any: true, cls: 'Companion', level: 1 }).weapons[0].dmgDice, '1');
   globalThis.SRDEngine.content.register({ id: 'test-moon', name: 'Test Moon', version: 1, subclasses: { 'Test Circle': { cls: 'Druid', features: [{ name: 'Circle Forms', wildShape: { crThird: true, tempHp: 3, acBase: 13 }, level: 3, text: 'Forms.' },
-    { name: 'Test Circle Spells', level: 3, formCast: true, spells: { 3: ['Cure Wounds'] }, text: 'Castable in a form.' }] } } });
+    { name: 'Test Circle Spells', level: 3, formCast: true, spells: { 3: ['Cure Wounds'] }, text: 'Castable in a form.' },
+    { name: 'Form Saves', level: 6, text: 'WIS to CON saves in a form.', fx: [{ type: 'save', target: 'con', value: 'wisRaw', whenOn: 'Wild Shape' }] }] } } });
   const dru = B.derive({ species: 'Human', cls: 'Druid', sub: 'Test Circle', level: 9, bg: 'Sage', base: B.suggestScores('Druid'), kit: 0, picks: {}, cantrips: [], spells: ['Moonbeam'] });
   const bb = key('Brown Bear'), f = B.wildShape(bb, dru), pf = F.derive(f);
   assert.equal(T.attackBonus(f, f.weapons.find(w => w.name === 'Bite')), M[bb].actions.find(a => a.name === 'Bite').toHit, "the beast's own PB");
   assert.equal(+f.tempHp, 27); assert.equal(+f.ac, Math.max(M[bb].ac, 13 + pf.mods.wis)); assert.ok(pf.has('Circle Forms'));
   assert.deepEqual(f.spells.map(x => x.name), ['Cure Wounds']); assert.equal(f.spellAbility, 'wis');
+  assert.equal(pf.saveExtra('con'), pf.mods.wis, 'whenOn Wild Shape counts in a form'); assert.equal(F.derive(dru).saveExtra('con'), 0, 'and not out of it');
   globalThis.SRDEngine.content.register({ id: 'test-sk', name: 'Test SK', version: 1, classes: { 'Test Expert': { sidekick: true, hitDie: 8, saves: [], caster: { type: 'full', ability: 'int' },
     features: [{ name: 'Coordinated', level: 1, rider: { dice: '2d6', type: 'weapon', once: 'turn' }, text: 'Extra damage.' },
       { name: 'Empowered', level: 1, text: 'Evocation with a slot.', fx: [{ type: 'dmgBonus', target: 'spell', school: 'Evocation', value: 3, slotOnly: true }] }] } } });
