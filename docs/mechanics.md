@@ -94,7 +94,7 @@ The site's own code holds only the free SRD rules. Everything else about a class
 | --- | --- |
 | A class or subclass | `"desc": "One line for the creator's card."` |
 | A class or species | `"icon": "🧪"`: the emoji on its creator card. Without one, a class gets ✨ (it casts spells) or ⚔️, and a species 👤. |
-| A class or subclass whose list is "every spell of the schools you chose" | `"spellSchools": { "count": { "1": 2, "3": 3 }, "also": ["Prestidigitation"] }` (how many schools by level, and cantrips any of them may take). Optional: `"alsoCount": 1` (at most that many of the `also` cantrips) and `"prepared": [[2, 1], [2, 2], [3, 2, 1], …]` (one row per level 1–20: the most level 1+ spells from the primary, secondary… school, in the order the schools were picked) |
+| A class or subclass whose list is "every spell of the schools you chose" | `"spellSchools": { "count": { "1": 2, "3": 3 }, "also": ["Prestidigitation"] }` (how many schools by level, and cantrips any of them may take) |
 | A subclass that casts as a one-third caster | `"caster": { "type": "third", "ability": "int", "list": "Wizard" }` |
 | A spell that works on its caster (immunities, a Fly Speed, more attacks) | `"effect": { "who": "self", "turns": 100, "mods": { "immune": ["cold"], "flySpeed": 60, "fx": [{ "type": "attacks", "value": 2 }] } }` (`turns`: rounds, 10 a minute). It lands when the spell is cast, and also when the spell also forces a save (a cone it breathes on cast), once per casting |
 | A spell that gives its caster Temporary HP | `"onCast": { "tempHp": "5", "up": 5, "note": "..." }` (`up`: more per slot level above the spell's) |
@@ -258,6 +258,7 @@ The `.json` keeps all the content; the `.js` holds only code. Under `on` you nam
 | `rest` | `hero`, `kind` (`'short'` or `'long'`) | `x.say(text)` |
 | `itemControls` | `hero`, `item`, `isWeapon` | return a list of `{ label, value, options, set(v) }`: a picker on that item (leave `options` out for a text box) |
 | `status` | `hero` | return a list of short texts: shown as tags under the hero on the Play page (a ward's HP, dice you hold) |
+| `spells` | `build`, `cls`, `sub`, `level` (that class's level), `cantrips`, `spells` (the names picked) | return `{ notes: [texts], problem: text }`: notes show on the creator's Spells step; a problem keeps it from going on (a class's own limits, such as spells per school) |
 
 Rules that keep packs from stepping on each other:
 

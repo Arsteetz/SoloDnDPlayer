@@ -292,11 +292,6 @@ console.log('monster and companion fix tests passed');
   const ch = B.choicesOf(th), thr = ch.find(c => c.name === 'Thread');
   assert.ok(thr.fixed && thr.options[0].name === 'Necromancy' && ch.find(c => c.name === 'Thread (Secondary)').options[0].name === 'Enchantment', 'Thread follows the schools in tap order');
   const mo = B.multiOf(th); assert.ok(mo.find(m => m.key === 'Spell schools').ordered);
-  assert.deepEqual(B.schoolCaps('Thaumaturge', '', 1, ['Necromancy', 'Enchantment']), [], 'no prepared table: no limit per school');
-  { const sch = CLASSES.Thaumaturge.spellSchools; sch.prepared = [[2, 1], [2, 2], [3, 2, 1]];
-    assert.deepEqual(B.schoolCaps('Thaumaturge', '', 3, ['Necromancy', 'Enchantment', 'Evocation']), [{ school: 'Necromancy', max: 3 }, { school: 'Enchantment', max: 2 }, { school: 'Evocation', max: 1 }]);
-    assert.deepEqual(B.schoolCaps('Thaumaturge', '', 1, ['Necromancy']).map(x => x.max), [2], 'by pick order');
-    delete sch.prepared; }
   assert.ok(!mo.some(m => m.key === 'Mastery Spell'), 'no option of the primary school (Necromancy)');
   assert.deepEqual(B.multiOf({ ...th, picks: { ...th.picks, 'Spell schools': ['Enchantment'] } }).find(m => m.key === 'Mastery Spell').options.map(o => o.name), ['Big Charm']);
   assert.equal(B.multiOf({ ...th, picks: { ...th.picks, 'Spell schools': ['Enchantment'] } }).find(m => m.key === 'Thread: skills').count, 1, "the option's skillChoice is asked");

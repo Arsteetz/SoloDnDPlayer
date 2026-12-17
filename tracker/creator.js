@@ -20,8 +20,8 @@
   const parts = () => B.partsOf(b()).map(p => Object.assign(p, { sub: p.level >= 3 ? p.sub : '' }));
   const casters = () => parts().filter(p => B.maxSpellLevel(p.cls, p.level, p.sub) > 0);
   const sv = () => { const cs = casters(); return cs[Math.min(st.sc || 0, cs.length - 1)] || parts()[0]; };
-  // a class with a limit per school (Thaumaturge): each chosen school's picked level 1+ spells against its most
-  const bySchool = (v = sv()) => B.schoolCaps(v.cls, v.sub, v.level, b().picks['Spell schools']).map(x => Object.assign(x, { n: v.src.spells.filter(n => (E.findSpell(n) || {}).school === x.school).length }));
+  // packs' own spell rules (on.spells): [{ notes, problem }] for the class shown
+  const packSpells = (v = sv()) => E.content.emit('spells', { build: b(), cls: v.cls, sub: v.sub, level: v.level, cantrips: v.src.cantrips, spells: v.src.spells }).map(r => r.value || {});
   const nC = (v = sv()) => B.cantripCount(v.cls, v.level, v.sub, b().picks), nS = (v = sv()) => B.preparedCount(v.cls, v.level, v.sub);
   // the valid picks for a feature that makes you pick several (B.multiOf)
   const mine = m => [].concat(b().picks[m.key] || []).filter(x => m.options.some(o => o.name === x));
@@ -32,7 +32,7 @@
   const askHuman = () => b().species === 'Human' && (ask() || !st.prev.build.originFeat);
   // The Features step asks one feature at a time: its pages are the feature names (a feature's several picks share one page), then Human Versatile.
   const VERSATILE = 'Versatile';
-  // a fixed (choiceFrom) feature only shows a pick made elsewhere (Tapestry's Thread reads Spell schools): it shares that pick's page
+  // a fixed (choiceFrom) feature only shows a pick made elsewhere: it shares that pick's page
   const pageOf = c => (c.fixed && (B.multiOf(b()).find(m => m.key === c.from.key) || {}).name) || c.name;
   const fPages = () => [...new Set(askChoices().map(pageOf).concat(askMulti().map(m => m.name)))].concat(askHuman() ? [VERSATILE] : []);
   const fPage = () => { const ps = fPages(); st.fi = Math.max(0, Math.min(st.fi || 0, ps.length - 1)); return ps[st.fi]; };
@@ -182,7 +182,7 @@
       const grp = (lv, key, title) => { const xs = list(lv), open = xs.find(s => s.name === st.info); return xs.length ? `<details data-d="lv${lv}" ${q ? 'data-q' : ''} ${q || open || (st.open['lv' + lv] ?? lv <= 1) ? 'open' : ''}><summary>${title} <span class="muted small">(${xs.filter(s => v.src[key].includes(s.name)).length} picked)</span></summary><div class="chips">${
         xs.map(s => `<span class="pick">${always.includes(s.name) ? chip('', s.name, true, s.name + ' ✓', 'disabled') : chip(key, s.name, v.src[key].includes(s.name), s.name)}${spInfo(s)}</span>${s === open ? spCard(s) : ''}`).join('')}</div></details>` : ''; };
       return (cs.length > 1 ? `<div class="seg" role="group" aria-label="Whose spells">${cs.map((x, i) => `<button data-c="sc" data-v="${i}" aria-pressed="${x.cls === cls}">${esc(x.cls)} ${x.level}</button>`).join('')}</div>` : '') +
-        `<p class="small">${nC() ? `Cantrips: <b>${v.src.cantrips.length}/${nC()}</b> · ` : ''}Prepared spells: <b>${v.src.spells.length}/${nS()}</b>${always.length ? ` · Always prepared (✓): ${always.length}` : ''}</p>${bySchool().length ? `<p class="small">By school: ${bySchool().map(x => `${esc(x.school)} <b>${x.n}/${x.max}</b>`).join(' · ')}</p>` : ''}
+        `<p class="small">${nC() ? `Cantrips: <b>${v.src.cantrips.length}/${nC()}</b> · ` : ''}Prepared spells: <b>${v.src.spells.length}/${nS()}</b>${always.length ? ` · Always prepared (✓): ${always.length}` : ''}</p>${packSpells().flatMap(r => [].concat(r.notes || [])).map(t => `<p class="small">${esc(t)}</p>`).join('')}
         <div class="row gap"><input id="crQ" placeholder="Search spells" value="${esc(st.q || '')}" data-in="q" aria-label="Search spells"><button class="small" data-c="suggest">Suggest</button></div>
         <details data-d="schools" ${st.open.schools ?? lim.length ? 'open' : ''}><summary class="small">Only show some schools of magic${lim.length ? ` (${lim.length} on)` : ''}</summary><div class="chips">${SCH.map(x => chip('school', x, lim.includes(x), x)).join('')}</div></details>` +
         (nC() ? grp(0, 'cantrips', 'Cantrips') : '') + Array.from({ length: maxL }, (_, i) => grp(i + 1, 'spells', `Level ${i + 1}`)).join('');
@@ -220,9 +220,7 @@
       if (on({ name: VERSATILE }) && b().species === 'Human' && !b().originFeat) return 'Choose an Origin feat.'; }
     if (s === 'spells') { const cs = casters().length ? casters() : [sv()], of = p => (cs.length > 1 ? p.cls + ' ' : '');
       for (const p of cs) { if (p.src.cantrips.length > nC(p)) return `Too many ${of(p)}cantrips.`; if (p.src.spells.length > nS(p)) return `Too many ${of(p)}prepared spells.`;
-        const sl = B.schoolList(p.cls, p.sub) || {}, also = (sl.also || []).filter(n => p.src.cantrips.includes(n));
-        if (sl.alsoCount != null && also.length > sl.alsoCount) return `Pick only ${sl.alsoCount} of ${sl.also.join(', ')} (${also.length} picked).`;
-        const over = bySchool(p).find(x => x.n > x.max); if (over) return `Too many ${over.school} spells: ${over.n} of ${over.max}.`; } }
+        const pr = packSpells(p).find(r => r.problem); if (pr) return String(pr.problem); } }
     return '';
   }
 

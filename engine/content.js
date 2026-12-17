@@ -633,7 +633,8 @@
   //   turnStart    x: { hero, say(text) }          rest   x: { hero, kind: 'short' | 'long', say(text) }
   //   status       x: { hero } -> [text, ...]   short lines shown on the Play page under the hero (a ward's HP, dice held)
   //   itemControls x: { hero, item, isWeapon } -> [{ label, value, options: [names] (none: a text box), set(v) }]   controls on an inventory item
-  const SITE_EVENTS = ['hit', 'turnStart', 'rest', 'itemControls', 'status'], plugins = [];
+  //   spells       x: { build, cls, sub, level, cantrips, spells } -> { notes: [text], problem: text }   the creator's Spells step: lines to show, and why it can't go on
+  const SITE_EVENTS = ['hit', 'turnStart', 'rest', 'itemControls', 'status', 'spells'], plugins = [];
   const dataOf = (o, id) => { o.packData = o.packData || {}; return (o.packData[id] = o.packData[id] || {}); };
   // Returns [{ id, name, value }]: what each pack's handler gave back. A handler that throws is reported once and skipped.
   function emit(ev, x) {

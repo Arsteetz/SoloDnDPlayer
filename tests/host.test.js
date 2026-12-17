@@ -233,6 +233,8 @@ console.log('monster and companion fix tests passed');
   assert.ok(H.onRest(c, F.derive(c), env, 'long').some(n => /Rune Forge/.test(n)));
   H.onTurnStart(c, F.derive(c), env); H.onTurnStart(c, F.derive(c), env);
   assert.equal(C.problems().filter(x => x.pack === 'other-runes' && /boom/.test(x.message)).length, 1, 'code that fails is reported once and the turn goes on');
+  { const r = C.register({ id: 'spell-rule', name: 'Spell Rule', version: 1, on: { spells: x => (x.spells.length > 1 ? { problem: 'one only' } : { notes: ['ok'] }) } });
+    assert.deepEqual(r.problems, [], 'spells is a moment'); assert.deepEqual(C.emit('spells', { cls: 'Wizard', spells: ['A', 'B'] }).map(x => x.value), [{ problem: 'one only' }]); C.unregister('spell-rule'); }
   C.unregister('other-runes'); C.unregister('rune-forge'); C.unregister('lonely'); assert.deepEqual(mine({ name: 'Longsword' }), [], 'gone with its pack');
   console.log('code pack tests passed');
 }
