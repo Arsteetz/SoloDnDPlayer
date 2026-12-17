@@ -94,7 +94,7 @@ The site's own code holds only the free SRD rules. Everything else about a class
 | --- | --- |
 | A class or subclass | `"desc": "One line for the creator's card."` |
 | A class or species | `"icon": "🧪"`: the emoji on its creator card. Without one, a class gets ✨ (it casts spells) or ⚔️, and a species 👤. |
-| A class or subclass whose list is "every spell of the schools you chose" | `"spellSchools": { "count": { "1": 2, "3": 3 }, "also": ["Prestidigitation"] }` (how many schools by level, and cantrips any of them may take) |
+| A class or subclass whose list is "every spell of the schools you chose" | `"spellSchools": { "count": { "1": 2, "3": 3 }, "also": ["Prestidigitation"] }` (how many schools by level, and cantrips any of them may take). Optional: `"alsoCount": 1` (at most that many of the `also` cantrips) and `"prepared": [[2, 1], [2, 2], [3, 2, 1], …]` (one row per level 1–20: the most level 1+ spells from the primary, secondary… school, in the order the schools were picked) |
 | A subclass that casts as a one-third caster | `"caster": { "type": "third", "ability": "int", "list": "Wizard" }` |
 | A spell that works on its caster (immunities, a Fly Speed, more attacks) | `"effect": { "who": "self", "turns": 100, "mods": { "immune": ["cold"], "flySpeed": 60, "fx": [{ "type": "attacks", "value": 2 }] } }` (`turns`: rounds, 10 a minute). It lands when the spell is cast, and also when the spell also forces a save (a cone it breathes on cast), once per casting |
 | A spell that gives its caster Temporary HP | `"onCast": { "tempHp": "5", "up": 5, "note": "..." }` (`up`: more per slot level above the spell's) |
