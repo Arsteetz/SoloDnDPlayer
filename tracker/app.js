@@ -938,7 +938,7 @@
     const info = J.days[jShown] || {}, list = T.journalFilter(J.entries, { day: jShown, kind: jF.kind, q: jF.q });
     $('tab-journal').innerHTML = `
       <section class="card"><div class="row"><h2>Journal</h2><button class="small" data-act="jNextDay">Start day ${J.day + 1}</button></div>
-        <div class="row gap"><span>🕰️ <b>${T.clockText(J)}</b></span><button class="small" data-act="jHour" title="An hour passes">+1 hour</button></div>
+        <div class="row gap"><span>🕰️ <b>${T.clockText(J)}</b></span><button class="small" data-act="jHour" title="An hour passes">+1 hour</button><button class="small" data-act="jBackDay" title="Set the clock back one day, same hour. Journal entries, food and water and effects stay as they are"${J.day > 1 ? '' : ' disabled'}>Back a day</button></div>
         <div class="row gap"><label class="small">🍞 Food, days <input id="supFood" type="number" inputmode="numeric" min="0" class="narrow" value="${esc((S.supplies || {}).food ?? '')}"></label><label class="small">💧 Water, days <input id="supWater" type="number" inputmode="numeric" min="0" class="narrow" value="${esc((S.supplies || {}).water ?? '')}"></label><label class="small" title="How many eat and drink each day. Leave it empty for everyone in the party; set it lower when a familiar, a summon or a construct needs nothing.">Mouths <input id="supHeads" type="number" inputmode="numeric" min="0" class="narrow" placeholder="${mouthsAuto()}" value="${esc((S.supplies || {}).heads ?? '')}"></label></div>
         <p class="small muted">Counted for one person: each new day uses ${S.roster.length} of each for your party of ${S.roster.length}. Leave a box empty to not track it.</p>
         <div class="grid2"><label>Day <select id="jDay">${ds.slice().reverse().map(d => `<option value="${d}"${d === jShown ? ' selected' : ''}>Day ${d}${(J.days[d] || {}).title ? ': ' + esc(J.days[d].title) : ''}${d === J.day ? ' (today)' : ''}</option>`).join('')}</select></label>
@@ -2542,6 +2542,7 @@
       case 'notesToJournal': { const t = String(c.notes || '').trim(); if (!t) return; jAdd('story', t); c.notes = ''; toast(`Added to the journal, day ${S.journal.day}.`); break; }
       case 'jNextDay': pass('morning'); break;
       case 'jHour': pass(1); break;
+      case 'jBackDay': { const J = S.journal; if (J.day <= 1) return; J.day -= 1; jShown = J.day; log(`📅 The clock goes back to <b>day ${J.day}</b>.`); break; }   // a correction: nothing that happened is undone
       case 'jKind': jF.kind = b.dataset.k; break;
       case 'jAddStory': { const t = ($('jStory').value || '').trim(); if (!t) return; jDirty = true; S.journal.entries.push({ t: Date.now(), day: jShown, kind: 'story', text: t }); break; }
       case 'jDel': jDirty = true; S.journal.entries.splice(+b.dataset.i, 1); break;
