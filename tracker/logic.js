@@ -79,6 +79,8 @@
     const text = String(r.text).replace(/(\d+d(\d+)\[)([\d,]+)\]/g, (_, head, d, vs) => `${head}${vs.split(',').map(v => { if (+v < min && min <= +d) { n++; total += min - +v; return `${min}`; } return v; }).join(',')}]`);
     return { total, text, n };
   }
+  // dieFloor effects labelled 'Hit Die' on a Hit Die rolled to heal: low dice count as the value (Bloodlust: 1s and 2s are 3s)
+  const hdFloor = (r, fx) => (fx || []).filter(f => /hit di/i.test(f.label || '')).reduce((r, f) => { const x = floorDice(r, +f.value || 1); return x.n ? Object.assign({}, r, { total: x.total, text: `${x.text} (${f.src || 'floor'})` }) : r; }, r);
   // The dice roller: every die kept, so one can be rolled again. { dice: [{ d, s, v }], k, total, text }; total may go below 0.
   function diceRoll(expr, rng = Math.random) {
     const dice = [], ts = parseDice(expr); let k = 0;
@@ -681,6 +683,6 @@
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
-    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, checksIn, leaning, diceRoll, reroll, floorDice, condAdd, condDrop, condTick, DEFEAT, balanceWarnings, roundDamage, TRAPS, trapAt, trapsFor,
+    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, checksIn, leaning, diceRoll, reroll, floorDice, hdFloor, condAdd, condDrop, condTick, DEFEAT, balanceWarnings, roundDamage, TRAPS, trapAt, trapsFor,
     freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs, OBJECT_AC, OBJECT_HP, makeObject, lightOf, ammoFor, ARMOR, armorOf, armorItem, isShield, wornArmor, dress };
 })(typeof window !== 'undefined' ? window : globalThis);

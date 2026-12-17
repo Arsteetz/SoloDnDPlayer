@@ -493,7 +493,7 @@
     if (use.attacks && S.combat) { const t = turnOf(c), n = F.scale(use.attacks, ctx) || 1; t.freeAtk = (+t.freeAtk || 0) + n; out.push(`${n} weapon attack${n > 1 ? 's' : ''} now (they don't take an action)`); }
     if (use.hitDie) { const o = use.hitDie, n = F.scale(o.n || 1, ctx) || 1, rs = [];   // roll: the dice are rolled for something else (Evocation Adept's damage); noCon: no CON modifier
       for (let i = 0; i < n; i++) { const x = hdPool(c).filter(y => y.left).sort((a, b) => b.die - a.die)[0]; if (!x) break;
-        c.hdUsed = Object.assign({}, c.hdUsed, { [x.die]: x.max - x.left + 1 }); rs.push(T.roll(`1d${x.die}${o.roll || o.noCon || !p.mods.con ? '' : T.sign(p.mods.con)}`)); }
+        c.hdUsed = Object.assign({}, c.hdUsed, { [x.die]: x.max - x.left + 1 }); const r = T.roll(`1d${x.die}${o.roll || o.noCon || !p.mods.con ? '' : T.sign(p.mods.con)}`); rs.push(o.roll ? r : T.hdFloor(r, p.of('dieFloor'))); }
       const sum = rs.reduce((a, r) => a + r.total, 0) + (rs.length && o.bonus ? F.scale(o.bonus, ctx) : 0), txt = rs.map(r => r.text).join(', ');
       if (!rs.length) out.push('No Hit Dice left');
       else if (o.roll) out.push(`${rs.length} Hit Di${rs.length > 1 ? 'ce' : 'e'}: ${sum} (${txt})${o.roll === true ? '' : ` ${o.roll}`}`);
@@ -1603,7 +1603,7 @@
     let r;
     if (!auto()) { const v = askDice(`Hit Die: roll 1d${die}${con ? T.sign(con) : ''}.`); if (v == null) return; r = { total: v, text: 'your dice' }; }
     c.hdUsed = Object.assign({}, c.hdUsed, { [die]: x.max - x.left + 1 });
-    r = r || (P(c).of('hdMax').length ? { total: die + con, text: `d${die} at its maximum (${P(c).of('hdMax')[0].src || 'feature'})${con ? ' ' + T.sign(con) : ''}` } : heroicDie(c, T.roll(`1d${die}${con ? T.sign(con) : ''}`), 'Hit Die')); const n = Math.max(1, r.total);
+    r = r || (P(c).of('hdMax').length ? { total: die + con, text: `d${die} at its maximum (${P(c).of('hdMax')[0].src || 'feature'})${con ? ' ' + T.sign(con) : ''}` } : T.hdFloor(heroicDie(c, T.roll(`1d${die}${con ? T.sign(con) : ''}`), 'Hit Die'), P(c).of('dieFloor'))); const n = Math.max(1, r.total);
     HS.heal(c, P(c), n); log(`Hit Die: heal <b>${n}</b> <span class="muted">(${esc(r.text)})</span> → ${c.hp}/${HS.maxHp(c, P(c))} HP`);
   }
   // Items that regain charges "at dawn" (recharge 'dawn', none given, or dice): the Dawn button, not every Long Rest.

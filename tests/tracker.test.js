@@ -343,3 +343,8 @@ console.log('hit dice ok');
   assert.deepEqual([T.lightOf('Candle of Invocation').hours, T.lightOf('Candle').hours, T.lightOf('Ghost Lantern').oil, T.lightOf('Ghost Lantern').keep, T.lightOf('Lantern, Hooded').keep], [4, 1, false, true, false]);
   assert.deepEqual([T.lightOf('Torch').hours, T.lightOf('Lantern, Bullseye').text.includes('Cone'), T.lightOf('Lantern, Hooded').oil, T.lightOf('Lamp').hours, T.lightOf('Rope')], [1, true, true, 6, null]);
 }
+
+// dieFloor labelled 'Hit Die': a Hit Die's 1 counts as 3 (Bloodlust); unlabelled floors leave Hit Dice alone
+{ const r = T.roll('1d8+2', { rng: () => 0 });
+  assert.equal(T.hdFloor(r, [{ type: 'dieFloor', value: 3, label: 'Hit Die' }]).total, 5);
+  assert.equal(T.hdFloor(r, [{ type: 'dieFloor', value: 3 }]).total, 3); }
