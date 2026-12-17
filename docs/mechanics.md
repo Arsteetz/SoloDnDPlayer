@@ -24,6 +24,7 @@ Most features are covered by fields the app already knows (see the top of `engin
 | A number of uses | `"uses": 3` (or `"pb"`, `"wisMod"`, `"2*wisMod"`, `{ "1": 2, "9": 3 }` by level) and `"recharge": "long"` or `"short"`. `"recharge": "empty"` is a pool you fill during play (with `restore`): it starts empty and a Long Rest empties it |
 | An always-on bonus | `"fx": [{ "type": "ac", "value": 1 }]` (types: `engine/features.js`, EFFECTS) |
 | A switch (Rage) | `"toggle": { "fx": [...] }` |
+| Switches you choose up to N of ("choose boons up to your INT modifier + 1") | on each: `"toggle": { "group": "Shared Sentience", "most": "intRaw+1", "fx": [...] }` (another of the group won't go on past `most`) |
 | A button that heals, deals damage or forces a save | `"act": "bonus", "use": { "heal": "1d10+LEVEL" }` |
 | What it costs in a fight (counted once combat is started on the Play page) | `"act": "action"`, `"bonus"`, `"reaction"`, `"magic"` (an action), `"attack"` (replaces one attack of the Attack action) or `"free"`; on an option too |
 | More attacks per Attack action, or another action this turn | `"fx": [{ "type": "attacks", "value": 2 }]`; `"use": { "extraAction": true }` (Action Surge) |
@@ -66,7 +67,7 @@ More button fields (`"use": {...}` unless the row says otherwise):
 | Exhaustion off | `"exhaustion": 1` (`"all"` for every level) |
 | A roll for you to use | `"roll": "1d6"`, by level, or a list of dice |
 | A weapon that the feature makes | `"weapon": { "base": "Dagger", "name": "Filiform Needle", "dice": "1d6", "ability": "finesse" }` (or `"pick": { "range": "melee", "not": ["H"] }` to choose one) |
-| An item that the feature makes | `"item": { "pick": ["Potion of Healing", "Antitoxin"], "until": "long" }` |
+| An item that the feature makes | `"item": { "pick": ["Potion of Healing", "Antitoxin"], "until": "long" }`. With a `pick` on the feature ("these, plus two of your choice"), `item.pick` is the ones always known and the Make button adds the options picked |
 | A creature kept, summoned or recruited | `"stock": "store"`, `"summon"` or `"recruit"` with `"type": "undead"`, `"maxCr": "level"` (recruit: a live enemy of that type joins the party) |
 | A boost to a creature you already have | `"upgrade": { "monster": "Homunculus", "weapons": [...], "hp": "5", "note": "..." }` (the fields of `summonBoost`, section 4) |
 | The Wild Shape picker | `"wildShape": true` |
