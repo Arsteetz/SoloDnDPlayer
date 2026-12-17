@@ -62,6 +62,7 @@ More button fields (`"use": {...}` unless the row says otherwise):
 | A choice asked when pressed | `"pickType": ["Fire", "Cold"]` (the pick replaces `TYPE` in the use; `"pickRoll": true` adds a chip that rolls for it); `"pickType": "longRest"` lists your spent Long Rest uses |
 | Uses, slots or Hit Dice back | `"restore": { "res": "Ki", "n": 1 }`, `"slotBack": "pb"` (a spent slot up to that level), `"hdBack": "conMod"` (`true`: the level of the slot `spendSlot` just spent) |
 | Spend a spell slot | `"spendSlot": 4` (the lowest free slot of at least that level) |
+| Spend a Hit Die and heal | `"hitDie": {}` (your largest Hit Die, its roll + CON; `"n": 2` dice, `"bonus": "PB"`, `"noCon": true`: the roll alone) |
 | Temporary HP spent | `"tempSpend": 12` (`TEMP` in the use: how many were spent) |
 | Exhaustion off | `"exhaustion": 1` (`"all"` for every level) |
 | A roll for you to use | `"roll": "1d6"`, by level, or a list of dice |
@@ -86,7 +87,7 @@ Numbers in a use can also say `LAST` (the damage you just dealt), `SLOT` (the sl
 | A Wild Shape change | `"wildShape": { "crDiv": 4, "formFx": [{ "type": "adv", "target": "save_con" }] }` (CR up to a quarter of the level; effects in a form) |
 | A picked option's own trigger | `"hook"` on an option of a `pick` (it runs only when that option is picked) |
 
-More effect types (`"fx"`): `noCrit` (a Critical Hit on you is a normal hit), `critDice` (a weapon crit rolls the dice this many times), `critRange` with `"unarmed": true`, `unarmedDie` (`"1d10"`), `rerollOnes` (`"dtype": "fire"`: a spell's dice of that type that roll 1 are rolled again), `dieFloor`, `dieMax`, `maxDie` (`"explode": "once"`, `"pierce": true`), `maxHealing` (`"atZero": true`), `healBonus`, `tempHpBonus`, `hdMax`, `potionMax`, `freeCunning` (`"value": "Poison", "types": ["poison"]`), `resistSpells`, `keepConcentration`, `attackers` (`"adv"` or `"dis"`), `d20Dice`, `acMin`.
+More effect types (`"fx"`): `noCrit` (a Critical Hit on you is a normal hit), `critDice` (a weapon crit rolls the dice this many times), `critRange` with `"unarmed": true`, `unarmedDie` (`"1d10"`), `rerollOnes` (`"dtype": "fire"`: a spell's dice of that type that roll 1 are rolled again), `dieFloor` (`"label": "Hit Die"`: on Hit Dice rolled to heal), `dieMax`, `maxDie` (`"explode": "once"`, `"pierce": true`), `maxHealing` (`"atZero": true`), `healBonus`, `tempHpBonus`, `hdMax`, `potionMax`, `freeCunning` (`"value": "Poison", "types": ["poison"]`), `resistSpells`, `keepConcentration`, `attackers` (`"adv"` or `"dis"`), `d20Dice`, `acMin`.
 
 The site's own code holds only the free SRD rules. Everything else about a class, subclass, feat or spell comes from its pack, so these fields on the entry itself cover what would otherwise need a site change:
 
