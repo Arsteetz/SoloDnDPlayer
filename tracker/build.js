@@ -108,7 +108,10 @@
   // A class or subclass whose list is "every spell of your chosen schools" says so itself (a pack's field):
   // spellSchools: { count: { level: how many schools }, also: [cantrips any of them may take] }
   const SCHOOLS = ['Abjuration', 'Conjuration', 'Divination', 'Enchantment', 'Evocation', 'Illusion', 'Necromancy', 'Transmutation'];
-  const schoolList = (cls, sub) => { const x = (F.SUBCLASSES[sub] || {}).spellSchools || (CLASSES[cls] || {}).spellSchools; return x ? { count: x.count || { 1: 1 }, also: x.also || [] } : null; };
+  // prepared: [[primary, secondary, ...] for levels 1-20]: the most level 1+ spells from each school (Thaumaturge); alsoCount: how many of the also cantrips you may know
+  const schoolList = (cls, sub) => { const x = (F.SUBCLASSES[sub] || {}).spellSchools || (CLASSES[cls] || {}).spellSchools; return x ? { count: x.count || { 1: 1 }, also: x.also || [], prepared: x.prepared, alsoCount: x.alsoCount } : null; };
+  // the build's schools (picks['Spell schools'], in order) with the most level 1+ spells each may have at level L; [] when the class sets no such limit
+  const schoolCaps = (cls, sub, L, schools) => { const row = ((schoolList(cls, sub) || {}).prepared || [])[clampL(L) - 1]; return row ? [].concat(schools || []).map((school, i) => ({ school, max: row[i] || 0 })) : []; };
   // schools: the build's picks['Spell schools'], for a class above (others ignore it). L: the level, for a feature that opens
   // other classes' lists (Magical Secrets: spellLists ['Cleric', 'Druid', 'Wizard']).
   function spellList(cls, sub, maxL, schools, L) {
@@ -596,6 +599,6 @@
     return { facts: [sp.size, sp.speed && `Speed ${sp.speed}`, sp.senses].filter(Boolean), intro, traits };
   }
 
-  root.Build = { speciesInfo, wildShape, wildShapeCR, wildShapeRule, crNum, SCHOOLS, schoolList, ARRAY, PB_COST, PB_BUDGET, PRIORITY, kitsOf, STAPLES, sidekickClasses, spellRows, asiCount, asiTotal, partsOf, multiclassProblem, casterOf, maxSpellLevel, cantripCount, preparedCount, spellList, multiOf,
+  root.Build = { speciesInfo, wildShape, wildShapeCR, wildShapeRule, crNum, SCHOOLS, schoolList, ARRAY, PB_COST, PB_BUDGET, PRIORITY, kitsOf, STAPLES, sidekickClasses, spellRows, asiCount, asiTotal, partsOf, multiclassProblem, casterOf, maxSpellLevel, cantripCount, preparedCount, spellList, schoolCaps, multiOf,
     alwaysPrepared, grantedSpells, featuresOf, choicesOf, featAllowed, ordinal, priorityOf, pointBuyCost, suggestScores, finalScores, derive, ridersFor, kindOf, summonVars, sidekickCreatures, sidekickRule, sidekickChoices, sidekick, sidekickLevel, sidekickAsks, sidekickApply };
 })(typeof window !== 'undefined' ? window : globalThis);
