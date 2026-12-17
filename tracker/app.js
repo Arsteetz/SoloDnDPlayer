@@ -254,7 +254,7 @@
   const saveOf = (c, p, a) => (o => p.saveBonus(a) + o.save + (o.by[a] || 0))(auraOf(c));
   const adv = (p, ...keys) => [...new Set(keys.flatMap(k => p.advFor(k)))];
   const skillBonus = (c, p, s) => T.skillBonus(c, s) + (p.jack && !c.skills[s] ? Math.floor(p.pb / 2) : 0)
-    + p.of('passiveBuff').filter(x => x.target === 'skill_' + s).reduce((n, x) => n + Math.max(1, p.mods[x.mod] || 0), 0);
+    + p.of('passiveBuff').filter(x => x.target === 'skill_' + s).reduce((n, x) => n + (x.mod ? Math.max(1, p.mods[x.mod] || 0) : p.val(x)), 0);   // mod: an ability (min +1); value: a flat bonus (Eyes of Deceit)
   // A sidekick's attacks keep its stat block's numbers; a hero's come from the engine (features, magic weapons).
   const wpOf = (c, p, w) => (c.sidekick ? null : F.weaponProfile(p, w));
   const toHit = (c, w, wp, p) => (wp ? wp.toHit + (+w.atkBonus || 0)
