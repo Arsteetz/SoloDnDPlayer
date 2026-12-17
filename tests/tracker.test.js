@@ -107,6 +107,13 @@ console.log('tracker tests passed');
   assert.deepEqual(T.foeExtras(viper, { toHit: 5, damage: [{ type: 'piercing' }] }), [{ i: 0, name: 'Sneak Attack', dice: '2d6', type: 'piercing', once: true }]);
   assert.deepEqual(T.foeParry(named('Knight')), { name: 'Parry', n: 2, melee: true });
   assert.deepEqual(T.foeParry({ reactions: [{ name: 'Parry', text: 'Mira adds 3 to her AC against one melee attack that would hit her.' }] }), { name: 'Parry', n: 3, melee: true });
+  // damage-cutting reactions: halve, to 0, or less by dice (melee only when it says so); a guard's for another creature isn't one
+  const ward = t => T.foeWard({ reactions: [{ name: 'X', text: t }] });
+  assert.deepEqual(ward('She halves the damage that she takes from an attack that hits her.'), { i: 0, name: 'X', cut: 'half', melee: false });
+  assert.deepEqual(ward('It reduces the damage it takes from an attack to 0.'), { i: 0, name: 'X', cut: 'zero', melee: false });
+  assert.deepEqual(ward('When a melee attack it can see hits it: reduce the damage by 11 (2d6+4).'), { i: 0, name: 'X', cut: '2d6+4', melee: true });
+  assert.equal(ward('When another creature is hit by an attack, it halves the damage.'), null);
+  assert.equal(T.foeWard(named('Knight')), null);
   // no DC in the text: 8 + PB + the ability it names; to hit: DC - 8
   assert.deepEqual(T.foeCasting({ cr: '5', abilities: { wis: 16 } }, { text: 'It casts one of the following spells, using Wisdom as the spellcasting ability: At Will: Sacred Flame' }), { dc: 14, hit: 6 });
   assert.equal(T.foePB({ cr: '10' }), 4);
