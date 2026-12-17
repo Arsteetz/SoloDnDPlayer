@@ -94,6 +94,7 @@ E.ITEMS = Object.assign(E.ITEMS || {}, {
   'test-pipes': { name: 'Test Pipes', type: 'wondrous', text: 'x', options: [{ name: 'Tune', cost: 0, use: { note: 'n' } }, { name: 'Song', uses: 1, recharge: 'dawn', cast: 'Sleep' }] },
   'test-guard': { name: 'Test Guard', type: 'shield', text: 'x', mods: { acBonus: 2 } },
   'test-blade': { name: 'Test Blade', type: 'weapon', text: 'x', weapon: { base: 'Longsword', bonus: 1 } },
+  'test-ray': { name: 'Test Ray', type: 'weapon', text: 'x', weapon: { base: 'Pistol', dmgType: 'Radiant' } },
   'test-vicious': { name: 'Test Weapon', type: 'weapon', text: 'x', weapon: { extraDamage: [{ dice: '1d6', type: 'weapon' }] } } });
 const it = make({ species: 'Human', cls: 'Fighter', level: 4, picks: { 'Fighting Style': 'Defense' } });
 it.stats = Object.assign({}, it.stats, { con: 14 }); it.inventory = [{ id: 1, name: 'Test Belt', qty: 1 }];
@@ -111,6 +112,9 @@ const pipes = q.list.find(e => e.name === 'Test Pipes').def.options; assert.ok(p
 assert.ok(!q.acWhy.some(w => /Test Guard/.test(w)), 'no Shield held'); it.shield = true; assert.ok(F.derive(it).acWhy.some(w => /Test Guard/.test(w)));
 it.inventory = [{ id: 5, name: 'Test Blade' }];
 let wp = F.weaponProfile(F.derive(it), { name: 'Test Blade', isProf: true }); assert.equal(wp.info.name, 'Longsword'); assert.equal(wp.magic, 1);
+assert.equal(F.weaponProfile(F.derive(it), { name: 'Test Blade', isProf: true }).dmgType, 'Slashing');
+it.inventory = [{ id: 6, name: 'Test Ray' }]; assert.equal(F.weaponProfile(F.derive(it), { name: 'Test Ray', isProf: true }).dmgType, 'Radiant', 'weapon.dmgType: the item deals another type');
+it.inventory = [{ id: 5, name: 'Test Blade' }];
 wp = F.weaponProfile(F.derive(it), { name: 'Test Longsword', ability: 'str', dmgDice: '1d8', isProf: true }); assert.equal(wp.extraDamage.length, 1, 'generic "Test Weapon" matches "Test Longsword"');
 // a use's effect on you, uses back, a slot back
 const wz = make({ species: 'Human', cls: 'Wizard', level: 5 }); wz.spellSlots[3].used = 1; wz.spellSlots[1].used = 1;

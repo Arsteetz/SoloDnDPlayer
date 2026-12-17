@@ -1169,7 +1169,7 @@
     // Weapon Mastery: the weapons picked at Sync (choices['Weapon Mastery']); with no picks yet, any weapon.
     const picks = [].concat((p.choices || {})['Weapon Mastery'] || []);
     const mastery = p.masteries > 0 && wi.mastery && !improvised && (!picks.length || picks.some(n => String(n).toLowerCase() === String(wi.name).toLowerCase())) ? wi.mastery : null;
-    const out = { name: w.name, info: wi, ability, ranged, finesse, light: hasProp(wi, 'L'), heavy: hasProp(wi, 'H'), twoHanded, toHit, dmgDice, dmgBonus, dmgType: w.dmgType || wi.type || 'Bludgeoning', why, dmgWhy, mastery, unarmed: wi.cat === 'unarmed', improvised, monkWeapon, magic: plus, extraDamage, item: mi && mi.def.name };
+    const out = { name: w.name, info: wi, ability, ranged, finesse, light: hasProp(wi, 'L'), heavy: hasProp(wi, 'H'), twoHanded, toHit, dmgDice, dmgBonus, dmgType: w.dmgType || (mi && mi.active && mi.def.weapon && mi.def.weapon.dmgType) || wi.type || 'Bludgeoning', why, dmgWhy, mastery, unarmed: wi.cat === 'unarmed', improvised, monkWeapon, magic: plus, extraDamage, item: mi && mi.def.name };
     // pack code can adjust how a weapon attacks (event "weapon": a different ability or die for some weapons)
     (p.ext || []).forEach(x => { if (x.code.weapon) x.code.weapon(p, out, x.e, w); });
     return out;
