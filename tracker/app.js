@@ -938,7 +938,8 @@
     const info = J.days[jShown] || {}, list = T.journalFilter(J.entries, { day: jShown, kind: jF.kind, q: jF.q });
     $('tab-journal').innerHTML = `
       <section class="card"><div class="row"><h2>Journal</h2><button class="small" data-act="jNextDay">Start day ${J.day + 1}</button></div>
-        <div class="row gap"><span>🕰️ <b>${T.clockText(J)}</b></span><button class="small" data-act="jHour" title="An hour passes">+1 hour</button></div>
+        <label>Campaign <input id="jCampaign" value="${esc(J.name || '')}" placeholder="Name this campaign: it starts the names of the files you export"></label>
+        <div class="row gap"><span>🕰️ <b>${T.clockText(J)}</b></span><button class="small" data-act="jHour" title="An hour passes">+1 hour</button><button class="small" data-act="jBackDay" title="Set the clock back one day, same hour. Journal entries, food and water and effects stay as they are"${J.day > 1 ? '' : ' disabled'}>Back a day</button></div>
         <div class="row gap"><label class="small">🍞 Food, days <input id="supFood" type="number" inputmode="numeric" min="0" class="narrow" value="${esc((S.supplies || {}).food ?? '')}"></label><label class="small">💧 Water, days <input id="supWater" type="number" inputmode="numeric" min="0" class="narrow" value="${esc((S.supplies || {}).water ?? '')}"></label><label class="small" title="How many eat and drink each day. Leave it empty for everyone in the party; set it lower when a familiar, a summon or a construct needs nothing.">Mouths <input id="supHeads" type="number" inputmode="numeric" min="0" class="narrow" placeholder="${mouthsAuto()}" value="${esc((S.supplies || {}).heads ?? '')}"></label></div>
         <p class="small muted">Counted for one person: each new day uses ${S.roster.length} of each for your party of ${S.roster.length}. Leave a box empty to not track it.</p>
         <div class="grid2"><label>Day <select id="jDay">${ds.slice().reverse().map(d => `<option value="${d}"${d === jShown ? ' selected' : ''}>Day ${d}${(J.days[d] || {}).title ? ': ' + esc(J.days[d].title) : ''}${d === J.day ? ' (today)' : ''}</option>`).join('')}</select></label>
@@ -953,7 +954,7 @@
   }
   function jExport(all) {
     const md = T.journalMarkdown(S.journal, all ? null : [jShown], S.roster.filter(x => !x.char.sidekick).map(x => x.char.name));
-    const title = (S.journal.days[jShown] || {}).title, name = all ? 'Journal' : `Day ${jShown}${title ? ' - ' + title : ''}`;
+    const title = (S.journal.days[jShown] || {}).title, name = (S.journal.name ? S.journal.name + ' - ' : '') + (all ? 'Journal' : `Day ${jShown}${title ? ' - ' + title : ''}`);
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' })); a.download = name.replace(/[\\/:*?"<>|]/g, '_') + '.md'; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
@@ -1589,7 +1590,7 @@
   }
   function exportCampaign() {
     let solo = null; try { solo = JSON.parse(localStorage.getItem(SOLO_KEY)); } catch (e) { /* none yet */ }
-    download(T.campaignFile(S, solo, E.content.packs().map(p => p.name)), `Campaign ${new Date().toISOString().slice(0, 10)}.json`);
+    download(T.campaignFile(S, solo, E.content.packs().map(p => p.name)), `${(S.journal.name || 'Campaign').replace(/[\\/:*?"<>|]/g, '_')} ${new Date().toISOString().slice(0, 10)}.json`);
   }
 
   // Hit Point Dice: the pool from the class levels, c.hdUsed = { 8: 2 } spent of each size
@@ -2542,6 +2543,7 @@
       case 'notesToJournal': { const t = String(c.notes || '').trim(); if (!t) return; jAdd('story', t); c.notes = ''; toast(`Added to the journal, day ${S.journal.day}.`); break; }
       case 'jNextDay': pass('morning'); break;
       case 'jHour': pass(1); break;
+      case 'jBackDay': { const J = S.journal; if (J.day <= 1) return; J.day -= 1; jShown = J.day; log(`📅 The clock goes back to <b>day ${J.day}</b>.`); break; }   // a correction: nothing that happened is undone
       case 'jKind': jF.kind = b.dataset.k; break;
       case 'jAddStory': { const t = ($('jStory').value || '').trim(); if (!t) return; jDirty = true; S.journal.entries.push({ t: Date.now(), day: jShown, kind: 'story', text: t }); break; }
       case 'jDel': jDirty = true; S.journal.entries.splice(+b.dataset.i, 1); break;
@@ -2558,6 +2560,7 @@
     else if (t.id === 'dtLife') C().lifestyle = t.value;
     else if (t.id === 'jQ') { jF.q = t.value; render(); }
     else if (t.id === 'supFood' || t.id === 'supWater' || t.id === 'supHeads') { (S.supplies = S.supplies || {})[{ supFood: 'food', supWater: 'water', supHeads: 'heads' }[t.id]] = t.value === '' ? '' : Math.max(0, parseInt(t.value, 10) || 0); render(); }
+    else if (t.id === 'jCampaign') { S.journal.name = t.value.trim(); render(); }
     else if (t.id === 'jTitle') { (S.journal.days[jShown] = S.journal.days[jShown] || {}).title = t.value.trim(); render(); }
     else if (t.id === 'gp') { (C().currency = C().currency || {}).gp = Math.max(0, +t.value || 0); render(); }
     else if (t.dataset && t.dataset.pctl) { const it = (C().inventory || []).find(x => x.id == t.dataset.id), x = it && packControls(C(), it)[+t.dataset.pctl]; if (x) { try { x.set(t.value); } catch (e) { E.content.note(x.pack.id, 'code', x.label, `its code failed at "${x.label}": ${e.message}`); } render(); } }
