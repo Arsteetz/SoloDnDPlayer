@@ -30,7 +30,9 @@
   const askHuman = () => b().species === 'Human' && (ask() || !st.prev.build.originFeat);
   // The Features step asks one feature at a time: its pages are the feature names (a feature's several picks share one page), then Human Versatile.
   const VERSATILE = 'Versatile';
-  const fPages = () => [...new Set(askChoices().map(c => c.name).concat(askMulti().map(m => m.name)))].concat(askHuman() ? [VERSATILE] : []);
+  // a fixed (choiceFrom) feature only shows a pick made elsewhere (Tapestry's Thread reads Spell schools): it shares that pick's page
+  const pageOf = c => (c.fixed && (B.multiOf(b()).find(m => m.key === c.from.key) || {}).name) || c.name;
+  const fPages = () => [...new Set(askChoices().map(pageOf).concat(askMulti().map(m => m.name)))].concat(askHuman() ? [VERSATILE] : []);
   const fPage = () => { const ps = fPages(); st.fi = Math.max(0, Math.min(st.fi || 0, ps.length - 1)); return ps[st.fi]; };
   // ⓘ beside each spell opens its card (what it does) right below it; a phone has no hover for a title tooltip
   const spInfo = s => `<button class="chip info" data-c="spInfo" data-v="${esc(s.name)}" aria-pressed="${st.info === s.name}" aria-label="What ${esc(s.name)} does">ⓘ</button>`;
@@ -147,14 +149,16 @@
         group('skillsClass', C.skillChoices.count, C.skillChoices.options, b().cls) + (sp ? group('skillsSpecies', sp.count, sp.options, sp.label) : '');
     },
 
-    features: () => { const pg = fPage(), n = fPages().length; return (n > 1 ? `<p class="small muted">Feature ${st.fi + 1} of ${n}</p>` : '') +
-      (st.prev && !st.all ? `<p class="small muted">Only this level's new choices. <button class="small" data-c="all">Change earlier choices</button></p>` : '') + askChoices().filter(c => c.name === pg).map(c => `<h3>${esc(c.name)} <span class="muted small">${esc(c.source || '')}</span></h3>` + (c.fixed
+    features: () => { const pg = fPage(), n = fPages().length, chHtml = c => `<h3>${esc(c.name)} <span class="muted small">${esc(c.source || '')}</span></h3>` + (c.fixed
       ? `<p class="small">${c.options.length ? `<b>${esc(c.options[0].name)}</b>: ${esc(c.options[0].text || '')} ` : ''}<span class="muted">Your ${B.ordinal((c.from.index || 0) + 1)} pick in ${esc(c.from.key)}.</span></p>` :
-        c.options.map(o => `<button class="pickcard" data-c="pick" data-f="${esc(c.name)}" data-v="${esc(o.name)}" aria-pressed="${b().picks[c.name] === o.name}"><b>${esc(o.name)}</b><span>${esc(o.text || '')}</span></button>`).join(''))).join('') +
+        c.options.map(o => `<button class="pickcard" data-c="pick" data-f="${esc(c.name)}" data-v="${esc(o.name)}" aria-pressed="${b().picks[c.name] === o.name}"><b>${esc(o.name)}</b><span>${esc(o.text || '')}</span></button>`).join(''));
+      return (n > 1 ? `<p class="small muted">Feature ${st.fi + 1} of ${n}</p>` : '') +
+      (st.prev && !st.all ? `<p class="small muted">Only this level's new choices. <button class="small" data-c="all">Change earlier choices</button></p>` : '') + askChoices().filter(c => pageOf(c) === pg && !c.fixed).map(chHtml).join('') +
       askMulti().filter(m => m.name === pg).map(m => { const got = mine(m); return `<h3>${esc(/: expertise$/.test(m.key) ? (m.name === 'Expertise' ? m.name : m.name + ': Expertise') : m.key)}: pick ${m.count} <span class="muted small">(${got.length} picked) ${esc(m.source || '')}</span></h3>` + (m.ordered ? '<p class="small muted">In order: the 1st you tap is your primary, then 2nd, 3rd…</p>' : '') +
         (m.options[0].label ? `<div class="chips">${m.options.map(o => { const sp = spellOf(m, o), btn = `<button class="chip ${got.includes(o.name) ? 'on' : ''}" data-c="multi" data-k="${esc(m.key)}" data-v="${esc(o.name)}" aria-pressed="${got.includes(o.name)}">${esc(o.label)}${m.ordered && got.includes(o.name) ? ` (${B.ordinal(got.indexOf(o.name) + 1)})` : ''}</button>`;
           return sp ? `<span class="pick">${btn}${spInfo(sp)}</span>${st.info === sp.name ? spCard(sp) : ''}` : btn; }).join('')}</div>`
           : m.options.map(o => `<button class="pickcard" data-c="multi" data-k="${esc(m.key)}" data-v="${esc(o.name)}" aria-pressed="${got.includes(o.name)}"><b>${esc(o.name)}</b><span>${esc(o.text || '')}</span></button>`).join('')); }).join('') +
+      askChoices().filter(c => pageOf(c) === pg && c.fixed).map(chHtml).join('') +
       (pg === VERSATILE ? `<h3>Versatile <span class="muted small">Human: an Origin feat</span></h3>` + Object.keys(F.FEATS).filter(k => F.FEATS[k].cat === 'origin' && B.featAllowed(b(), k))
         .map(k => card('originFeat', k, b().originFeat === k, k, F.FEATS[k].text)).join('') : ''); },
 
