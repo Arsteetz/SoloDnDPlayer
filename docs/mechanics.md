@@ -231,6 +231,13 @@ List the creature under `monsters`, then tie it to the spell or feature under `s
 
 Enemies run from their stat block's text too: a trait that deals "an extra 7 (2d6) damage" is a tick on its attacks, a reaction that "adds 2 to its AC" (or his, her, their) is offered against a hit, and a reaction that cuts an attack's damage ("halves the damage that she takes from an attack", "reduces the damage it takes from an attack to 0", "reduce the damage by 11 (2d6+4)", "melee attack" for melee only) is used on your hit while its Reaction and its daily uses last. A Regeneration trait may say "regains 10 HP" or "10 Hit Points".
 
+More enemy text the tracker reads:
+
+- A trait that keeps it up with no save ("takes 7 damage or less that would reduce it to 0 HP, it is reduced to 1 HP instead", "drops to 1 HP instead") does so, once per its tag (`Recharge after a Short or Long Rest`, `Recharge after a Long Rest`, `1/Day`).
+- An attack's `onHitSave` whose `onHit` text says "Failure: 10 (3d6) Poison damage. ... Success: Half damage." rolls that damage on the save (half on a success). Or give it as data: `"onHitSave": { "abil": "con", "dc": 11, "damage": { "dice": "3d6", "type": "poison" }, "half": true }`. Its `conditions` land on every failed save, so leave out ones that need more (dropping to 0 HP).
+- "Advantage on Intelligence, Wisdom, and Charisma saves against magic" gives Advantage on those saves against your spells, like Magic Resistance.
+- "Advantage on melee attack rolls against any creature that doesn't have all its HP" sets Advantage when its target is hurt.
+
 ## 5. Checking your pack
 
 Load it under **Content packs**. Anything the checks found is listed there with the reason ("unknown condition "meele""), and the rest of the pack still loads. A pack can't replace SRD content or another pack's entries, so give yours their own names.
