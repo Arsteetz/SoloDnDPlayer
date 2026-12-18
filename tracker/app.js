@@ -424,7 +424,7 @@
     payTurn(c, ak, label); if (use.weapon || use.item) return makeAsk(e, use, label);
     if (use.wildShape) return openCreatures('wild');   // Adamantine Hide: a Wild Shape form as a Reaction (the form picker spends the use)
     const gave = useMore(c, p, use, ctx, ask && ask.target ? ask.target : live.length === 1 ? live[0] : null, label);   // weapon attacks it gives, Hit Dice, a mark on the target, an effect on the party
-    if (gave.length && (use.castPick || use.summon || castDef || (!it && (use.save || use.damage || (use.heal && use.ally))))) log(`<b>${esc(label)}</b>: ${esc(gave.join('; '))}.`);
+    if (gave.length && (use.castPick || use.summon || castDef || use.save || use.damage || (use.heal && use.ally))) log(`<b>${esc(label)}</b>: ${esc(gave.join('; '))}.`);
     if (use.stock) { if (gave.length) log(`<b>${esc(label)}</b>: ${esc(gave.join('; '))}.`); return stockAsk(e, use, label); }   // Stock Dungeon: keep a fallen creature, bring it back for one action
     if (use.castPick) return castPickAsk(e, use.castPick, label, '');
     if (use.release || use.unstore) return storedUse(c, p, e, use, label);
@@ -440,8 +440,8 @@
         ally: S.active, hit: 1, targetId: (S.enemies.find(x => x.hp > 0) || {}).id || '', adv: 'normal', why: [], outcome: null, picks: [], dmgDone: false };
       renderAttack(); $('dlg').showModal(); return render();
     }
-    // a feature that forces a save or deals damage (Breath Weapon, Howl), or heals someone else: the cast dialog, with its DC and type
-    if (!it && (use.save || use.damage || (use.heal && use.ally))) {
+    // a feature or item that forces a save or deals damage (Breath Weapon, a Wand of Paralysis), or heals someone else: the cast dialog, with its DC and type
+    if (use.save || use.damage || (use.heal && use.ally)) {
       const dc = use.save ? useDc(use.save.dc, c, p) : 0;
       const type = use.damage ? (use.damage.type === 'ancestry' ? p.ancestry() || 'Fire' : use.damage.type || '') : '';
       const def = { name: label, level: 0, text: (opt && opt.text) || d.text || '', attack: use.attack || undefined, area: !!use.area, save: use.save && use.save.abil, saveHalf: !!(use.save && use.save.half), condition: (use.conditions || []).join(', '),
