@@ -1260,6 +1260,15 @@
       total += extra.reduce((s, x) => s + x.amount, 0); parts = parts.concat(extra.map(x => ({ amount: x.amount, type: x.type || n.type })));
       // each target's share: a hit, a failed save; half (or none) on a made one
       const hits = A.outcome === 'multi' ? (A.multi || []).map(id => [S.enemies.find(e => e.id == id), A.msaves[id] === 'fail' ? 1 : A.def && A.def.saveHalf ? 0.5 : 0]).filter(x => x[0] && x[1]) : target ? [[target, 1]] : [];
+      // its damage-cutting reaction (Uncanny Dodge, Unstoppable, Resilient Flesh) on an attack that hits it, while its Reaction and uses last
+      const wd = hits.length === 1 && ['hit', 'crit'].includes(A.outcome) && T.foeWard(monOf(target)), wa = wd && monOf(target).reactions[wd.i], wk = wd && 'reactions' + wd.i;
+      if (wd && !(wd.melee && rangedNow()) && !foeSpent(target, wa, wk) && (S.combat ? T.spendTurn(turnOf(target), 'reaction', { conds: target.conditions }).ok : target.reactRound !== S.round)) {
+        target.reactRound = S.round; if (T.foeLimit(wa)) foeSpend(target, wk);
+        const k = wd.cut === 'zero' ? 0 : wd.cut === 'half' ? 0.5 : null, cut = k === null ? T.roll(wd.cut).total : 0, sum = parts.reduce((x, y) => x + y.amount, 0);
+        let left = k === null ? Math.max(0, sum - cut) : Math.floor(sum * k);
+        parts = parts.map(x => { const a = Math.min(x.amount, left); left -= a; return Object.assign({}, x, { amount: a }); }); total = parts.reduce((x, y) => x + y.amount, 0);
+        hostNotes.push(`${target.name} uses ${wa.name} (its Reaction): ${k === 0 ? 'no damage' : k ? 'half damage' : `${cut} less damage`}`);
+      }
       const res = hits.map(([t, f]) => [t, damageFoe(t, parts.map(x => Object.assign({}, x, { amount: Math.floor(x.amount * f) })), { crit: A.outcome === 'crit' }), f]);
       const one = res.length === 1 ? res[0][1].total : total, dealt = res.reduce((s, r) => s + r[1].total, 0);
       C().lastDealt = dealt;   // LAST in a feature's use: the damage you just dealt (Vampiric Bite's heal)
@@ -1779,7 +1788,7 @@
       if (!l || l.per !== 'recharge' || !foeUsed(e, k)) return;
       if (auto()) { const d = T.roll('1d6').total; if (d >= l.min) e.uses[k] = 0; out.push(`${a.name}: d6 ${d}, ${d >= l.min ? 'recharged' : 'not yet'}`); }
       else out.push(`${a.name}: roll a d6, ${l.min}–6 recharges it (tap ↻ on its card)`); }));
-    const rg = (m.traits || []).find(t => /^Regeneration/.test(t.name)), n = rg && +((/regains (\d+) Hit Points/i.exec(rg.text) || [])[1]);
+    const rg = (m.traits || []).find(t => /^Regeneration/.test(t.name)), n = rg && +((/regains (\d+) (?:Hit Points|HP)\b/i.exec(rg.text) || [])[1]);
     if (n && +e.hp > 0) { if (e.noRegen) out.push(`${rg.name}: not this turn`); else { T.applyHeal(e, n); out.push(`${rg.name}: +${n} HP → ${e.hp}/${e.maxHp}`); } }
     e.noRegen = false;
     out.push(...turnTraits(e, false));

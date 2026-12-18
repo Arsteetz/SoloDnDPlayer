@@ -337,6 +337,17 @@
     return null;
   }
 
+  // A reaction that cuts the damage of an attack that hits it (Uncanny Dodge, "reduces the damage it takes from an attack to 0",
+  // "reduce the damage by 11 (2d6+4)"): { i, name, cut: 'half' | 'zero' | dice, melee } (melee: only against melee attacks).
+  function foeWard(m) {
+    let out = null;
+    ((m && m.reactions) || []).some((r, i) => { const t = String(r.text || ''); if (/wearer|another creature|an ally/i.test(t) || !/\battack\b/i.test(t)) return false;
+      const cut = /\bhalves? (?:the|that)(?: attack's)? damage/i.test(t) ? 'half' : /damage[^.]*\bto 0\b/i.test(t) ? 'zero' : ((/reduces? the damage[^.]*?\((\d+d\d+(?: ?[+-] ?\d+)?)\)/i.exec(t) || [])[1] || '').replace(/\s/g, '');
+      if (cut) out = { i, name: r.name, cut, melee: /\bmelee attack\b/i.test(t) && !/ranged/i.test(t) };
+      return !!out; });
+    return out;
+  }
+
   // ---------- combat (SRD 5.2.1): initiative order, and on each turn one action, one Bonus Action and movement up to its Speed;
   // one Reaction, back at the start of its turn. A creature's turn: { action, extra, bonus, reaction, attacks, attacked, moved, dash }.
   const freshTurn = () => ({ action: 0, extra: 0, bonus: 0, reaction: 0, attacks: 0, attacked: 0, moved: 0, dash: 0 });
@@ -683,6 +694,6 @@
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
     adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
-    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, htmlText, journalMarkdown, campaignFile, readSave, checksIn, leaning, diceRoll, reroll, floorDice, hdFloor, condAdd, condDrop, condTick, DEFEAT, balanceWarnings, roundDamage, TRAPS, trapAt, trapsFor,
+    foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, foeWard, htmlText, journalMarkdown, campaignFile, readSave, checksIn, leaning, diceRoll, reroll, floorDice, hdFloor, condAdd, condDrop, condTick, DEFEAT, balanceWarnings, roundDamage, TRAPS, trapAt, trapsFor,
     freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs, OBJECT_AC, OBJECT_HP, makeObject, lightOf, ammoFor, ARMOR, armorOf, armorItem, isShield, wornArmor, dress };
 })(typeof window !== 'undefined' ? window : globalThis);

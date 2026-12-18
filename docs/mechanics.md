@@ -228,7 +228,7 @@ List the creature under `monsters`, then tie it to the spell or feature under `s
 - `summoned` is for a stat block that depends on its summoner. `ac`, `hp`, `multiattack`, `toHit` and `dc` are sums; under `damage`, each action gets its dice, one per damage part, with the sum in `{ }`. The words: `SLOT` (the spell slot's level), `ATK` and `DC` (the summoner's spell attack bonus and save DC), `MOD` (their spellcasting modifier), `PB`, and `LEVEL` (their level; with `"level": "Ranger"`, their level in that class). The plain numbers on the stat block are what it shows when nobody summoned it.
 - The creature joins as a Companion: its own sheet, at its stat block, and it leaves with your Concentration when the spell needs it.
 
-Enemies run from their stat block's text too: a trait that deals "an extra 7 (2d6) damage" is a tick on its attacks, and a reaction that "adds 2 to its AC" (or his, her, their) is offered against a hit.
+Enemies run from their stat block's text too: a trait that deals "an extra 7 (2d6) damage" is a tick on its attacks, a reaction that "adds 2 to its AC" (or his, her, their) is offered against a hit, and a reaction that cuts an attack's damage ("halves the damage that she takes from an attack", "reduces the damage it takes from an attack to 0", "reduce the damage by 11 (2d6+4)", "melee attack" for melee only) is used on your hit while its Reaction and its daily uses last. A Regeneration trait may say "regains 10 HP" or "10 Hit Points".
 
 ## 5. Checking your pack
 
