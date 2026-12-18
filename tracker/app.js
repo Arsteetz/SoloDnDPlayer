@@ -714,7 +714,7 @@
     const entry = (sec, a, i) => {
       const k = sec + i, l = T.foeLimit(a), lft = l ? l.n - foeUsed(e, k) : 1, cost = sec === 'legendaryActions' ? T.legendaryCost(a) : 0, out = lft <= 0 || (cost && legendLeft(e) < cost), ref = a.name !== 'Multiattack' && !/^Spellcasting/.test(a.name) && !attackish(a) && T.foeRef(m, a);
       const pill = !l ? '' : l.per === 'recharge' ? (lft <= 0 ? `<button class="pill small" data-act="foeRecharge" data-id="${e.id}" data-k="${k}" data-n="${esc(a.name)}" title="Mark it recharged">↻ ${l.min}${l.min < 6 ? '–6' : ''}</button>` : `<span class="pill">Recharge ${l.min}${l.min < 6 ? '–6' : ''}</span>`)
-        : `<span class="pill">${Math.max(0, lft)}/${l.n}${l.per === 'rest' ? ' per rest' : ' a day'}</span>`;
+        : `<span class="pill">${Math.max(0, lft)}/${l.n}${l.per === 'rest' ? ' per rest' : l.per === 'long' ? ' per Long Rest' : ' a day'}</span>`;
       const btn = a.name === 'Multiattack' ? `<button class="small" data-act="foeMulti" data-id="${e.id}">Multiattack</button>`
         : !out && !/^Legendary Resistance/.test(a.name) && (attackish(a) || cost || l || ref) ? `<button class="small ghost" data-act="foeUse" data-id="${e.id}" data-sec="${sec}" data-i="${i}">${attackish(a) || ref ? 'Roll' : 'Use'}${cost > 1 ? ` (${cost})` : ''}</button>` : '';
       const casts = /^Spellcasting/.test(a.name) ? T.castGroups(a.text).map((g, gi) => `<div class="chips small"><span>${esc(g.label)}:</span>${g.spells.map(s => { const lft = g.n ? g.n - foeUsed(e, castKey(k, gi, s)) : 1; return `<button class="chip" data-act="foeCast" data-id="${e.id}" data-k="${k}" data-g="${gi}" data-s="${esc(s)}" ${lft > 0 ? '' : 'disabled'}>${esc(s)}${g.n ? ` <span class="muted">${Math.max(0, lft)}/${g.n}</span>` : ''}</button>`; }).join('')}</div>`).join('') : '';
@@ -1737,6 +1737,9 @@
       if (auto()) { const r = T.rollD20(bonus); if (r.total >= dc) e.hp = 1; notes.push(`Undead Fortitude: CON save ${r.total} vs DC ${dc}, ${r.total >= dc ? 'it stays up with 1 HP' : 'it falls'}`); }
       else notes.push(`Undead Fortitude: roll its CON save (d20 ${T.sign(bonus)}) vs DC ${dc}. If it succeeds, Heal it 1.`);
     }
+    // Relentless and the like: no save, it stays up at 1 HP (if the damage is small enough), once per its recharge
+    if (was > 0 && +e.hp === 0) ((m && m.traits) || []).forEach((t, i) => { const u = T.foeStayUp(t), k = 'traits' + i;
+      if (!u || +e.hp > 0 || total > u.most || foeSpent(e, t, k)) return; e.hp = 1; if (T.foeLimit(t)) foeSpend(e, k); notes.push(`${e.name} ${t.name}: drops to 1 HP instead`); });
     return { total, notes };
   }
   // A condition lands on an enemy unless its stat block is immune to it.
@@ -2034,6 +2037,8 @@
     const e = foeNow(), c = chOf(FA.to[0]), p = P(c), m = condMods(looks(e, (monOf(e) || {}).senses), looks(c, p.senses), FA.a.kind === 'ranged', Object.assign({ within5: FA.w5, cover: FA.cover, dis: (FA.a.kind === 'ranged' || FA.a.kind === 'melee') && wetWeapon(FA.a.kind === 'ranged', swims((monOf(e) || {}).speed), ((FA.a.damage || [])[0] || {}).type) || undefined }, SIGHT[FA.sight]));
     const d = F.rules.defenseMods(HS.host(c, p, env()), { attackerId: e.id, incapacitated: !!(c.conditions || {}).incapacitated });
     const adv = m.adv.concat(d.adv, p.attackers.filter(x => x.mode !== 'dis').map(x => x.src)), dis = m.dis.concat(d.dis, p.attackers.filter(x => x.mode === 'dis').map(x => x.src));
+    const bf = FA.a.kind === 'melee' && +c.hp < +c.maxHp && ((monOf(e) || {}).traits || []).find(t => /Advantage on melee attack rolls against any creature that doesn't have all its (?:HP|Hit Points)/i.test(t.text || ''));
+    if (bf) adv.push(bf.name);   // Blood Frenzy
     if (d.noAdv && adv.length) { adv.length = 0; dis.push(`${d.noAdv} (no Advantage against it)`); }
     FA.adv = adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal'; FA.autoCrit = m.autoCrit; FA.autoFail = m.autoFail;
     FA.advWhy = [adv.length && `Advantage: ${adv.join(', ')}`, dis.length && `Disadvantage: ${dis.join(', ')}`, m.autoCrit && 'a hit is a Critical Hit (within 5 ft)', m.autoFail].filter(Boolean);
@@ -2089,7 +2094,7 @@
       if (landed.length && (FA.dmg || !dm.length)) landed.forEach(i => {
         const c = chOf(i), imm = heroCondImmune(c), oh = a.onHitSave;
         if (oh && !FA.ohs[i]) h += auto() ? `<button class="small" data-act="foeOhs" data-t="${i}">${esc(c.name || 'Hero')}: roll the ${ABN[oh.abil]} save (DC ${oh.dc})</button>`
-          : `<p class="small">${esc(c.name || 'Hero')}: ${ABN[oh.abil]} save DC ${oh.dc}. <button class="small ghost" data-act="foeOhSet" data-t="${i}" data-v="fail">Failed</button> <button class="small ghost" data-act="foeOhSet" data-t="${i}" data-v="saved">Saved</button></p>`;
+          : `<p class="small">${esc(c.name || 'Hero')}: ${ABN[oh.abil]} save DC ${oh.dc}${(od => od ? `; on a failure ${esc(od.dice)} ${esc(od.type)}${od.half ? ' (half on a success)' : ''}, take it as Damage` : '')(T.ohsDamage(a))}. <button class="small ghost" data-act="foeOhSet" data-t="${i}" data-v="fail">Failed</button> <button class="small ghost" data-act="foeOhSet" data-t="${i}" data-v="saved">Saved</button></p>`;
         if (oh && FA.ohs[i] === 'saved') return;
         (a.conditions || []).forEach(k => { h += imm.includes(k) ? `<p class="small">${esc(c.name)} is immune to ${esc(k)}.</p>` : (c.conditions || {})[k] ? `<p class="small">${esc(c.name)}: ${esc(k)} ✓</p>`
           : `<button class="small" data-act="foeCond" data-t="${i}" data-c="${esc(k)}">${esc(k)} on ${esc(c.name || 'Hero')}${a.escapeDC ? ` (escape DC ${a.escapeDC})` : ''}</button> `; });
@@ -2363,10 +2368,10 @@
       case 'saveAll': {   // each target's save: its bonus, Magic Resistance, Bane, then Legendary Resistance
         pay(); const n = atkNow(), ab = A.def.save, lines = [];
         A.multi.forEach(i => { const t = S.enemies.find(e => e.id == i), m = monOf(t); if (!t) return;
-          const bonus = (m ? ((m.saves || {})[ab] != null ? +m.saves[ab] : T.mod(m.abilities[ab])) : 0) + (ab === 'dex' && COVER[A.cover] || 0), mr = A.sp && !A.sp.feature && hasTrait(m, 'Magic Resistance');
+          const bonus = (m ? ((m.saves || {})[ab] != null ? +m.saves[ab] : T.mod(m.abilities[ab])) : 0) + (ab === 'dex' && COVER[A.cover] || 0), mr = A.sp && !A.sp.feature && (hasTrait(m, 'Magic Resistance') ? 'Magic Resistance' : T.foeMagicAdv(m, ab));
           const hi = (hasMeta('Heightened Spell') && i == A.multi[0]) || foeDis(t), r = T.rollD20(bonus, mr && !hi ? 'adv' : hi && !mr ? 'dis' : 'normal'), x = fxDice(foeFx(t, 'saveBonusDice')), tot = r.total + x.total;   // Heightened Spell: the first target picked
           let v = tot >= n.dc ? 'saved' : 'fail', lr = false; if (v === 'fail' && lrLeft(t) && auto() && ((A.def && A.def.condition) || n.parts.reduce((s2, q) => s2 + avgOf(q.dice), 0) >= +t.hp / 4)) { foeSpend(t, lrKey(t)); v = 'saved'; lr = true; }
-          A.msaves[i] = v; lines.push(`${esc(t.name)} ${ABN[ab]} save <b>${tot}</b> <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(bonus)}${x.text ? ', ' + esc(x.text) : ''}${mr ? ', Magic Resistance' : ''}${hi ? (hasMeta('Heightened Spell') ? ', Heightened Spell: Disadvantage' : ', Disadvantage') : ''})</span> ${v === 'saved' ? 'saved' : 'failed'}${lr ? ' (Legendary Resistance)' : ''}`); });
+          A.msaves[i] = v; lines.push(`${esc(t.name)} ${ABN[ab]} save <b>${tot}</b> <span class="muted">(d20 ${r.rolls.join('/')} ${T.sign(bonus)}${x.text ? ', ' + esc(x.text) : ''}${mr ? ', ' + esc(mr) : ''}${hi ? (hasMeta('Heightened Spell') ? ', Heightened Spell: Disadvantage' : ', Disadvantage') : ''})</span> ${v === 'saved' ? 'saved' : 'failed'}${lr ? ' (Legendary Resistance)' : ''}`); });
         A.outcome = 'multi'; A.rollText = `DC ${n.dc}<br>${lines.join('<br>')}`; log(`<b>${esc(n.name)}</b>: ${A.rollText}`); spellLands(); return renderAttack();
       }
       case 'castAgain': { const sp = (c.spells || []).find(x => x.name === c.concentrating); if (!sp) return; openCast(sp); if (!A) return; A.paid = true; A.slot = +c.concSlot || A.lvl; A.free = false; A.choice = c.concChoice || A.choice; log(`<b>${esc(sp.name)}</b> again (no slot: it is still going).`); return renderAttack(); }
@@ -2543,7 +2548,10 @@
       case 'foeOhs': {
         const i = +b.dataset.t, ch = chOf(i), oh = FA.a.onHitSave, r = HS.save(ch, P(ch), env(), oh.abil, oh.dc, { vs: FA.a.conditions });
         FA.ohs[i] = r.ok ? 'saved' : 'fail';
-        const msg = `${esc(ch.name || 'Hero')} ${ABN[oh.abil]} save against ${esc(FA.a.name)}: ${r.auto ? '' : `<b>${r.total}</b> `}<span class="muted">(${esc(r.text)})</span> vs DC ${oh.dc}, ${r.ok ? 'saved' : 'failed'}${noteHtml([r.note])}`;
+        let msg = `${esc(ch.name || 'Hero')} ${ABN[oh.abil]} save against ${esc(FA.a.name)}: ${r.auto ? '' : `<b>${r.total}</b> `}<span class="muted">(${esc(r.text)})</span> vs DC ${oh.dc}, ${r.ok ? 'saved' : 'failed'}${noteHtml([r.note])}`;
+        const od = T.ohsDamage(FA.a);   // "Failure: 10 (3d6) Poison damage. Success: Half damage."
+        if (od && (!r.ok || od.half)) { const q = T.roll(od.dice), d = HS.takeDamage(ch, P(ch), env(), [{ amount: r.ok ? Math.floor(q.total / 2) : q.total, type: od.type }], { source: HS.targetOf(foeNow(), MONSTERS) });
+          msg += `, takes <b>${d.total}</b> ${esc(od.type)} (${esc(od.dice)}${r.ok ? ', half' : ''}) → ${ch.hp}/${ch.maxHp}${+ch.hp === 0 ? ' <b>Down!</b>' : ''}${noteHtml(d.notes)}`; if (d.total) concentrationSave(ch, d.total); render(); }
         FA.text += `<br>${msg}`; log(msg); return renderFoe();
       }
       case 'foeOhSet': FA.ohs[+b.dataset.t] = b.dataset.v; return renderFoe();

@@ -543,7 +543,7 @@
     const line = (xs, label) => (xs || []).length ? `${label}: ${xs.map(x => `${x.name}. ${x.text || ''}`.trim()).join(' ')}` : '';
     // N/Day and "Recharge after a Short or Long Rest" entries get uses; Recharge 5-6 gets one use you tick back on a d6
     const feature = x => { const l = T.foeLimit ? T.foeLimit(x) : null;
-      return { id: uid(), name: x.name, max: l ? l.n : 0, used: 0, recharge: !l ? null : l.per === 'day' ? 'long' : l.per === 'rest' ? 'short' : null, desc: (l && l.per === 'recharge' ? `Recharge ${l.min}–6: roll a d6 at the start of its turn. ` : '') + (x.text || ''), source: M.name }; };
+      return { id: uid(), name: x.name, max: l ? l.n : 0, used: 0, recharge: !l ? null : l.per === 'day' || l.per === 'long' ? 'long' : l.per === 'rest' ? 'short' : null, desc: (l && l.per === 'recharge' ? `Recharge ${l.min}–6: roll a d6 at the start of its turn. ` : '') + (x.text || ''), source: M.name }; };
     const caster = !o.any && (CLASSES[o.cls] || {}).caster, ma = (M.actions || []).find(a => a.name === 'Multiattack');
     const hp = M.hp + (L - 1) * Math.max(1, hd[2] / 2 + 1 + md('con'));
     const sheet = {

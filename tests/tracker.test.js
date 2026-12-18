@@ -66,6 +66,12 @@ assert.ok(!T.ridersFor([surge], { spell: true }).length, 'pool empty'); T.resetR
   const red = mon('Adult Red Dragon'); assert.deepEqual(T.multiattack(red).map(i => red.actions[i].name), ['Rend', 'Rend', 'Rend']);
   assert.deepEqual(T.foeLimit(red.actions.find(a => a.name === 'Fire Breath')), { n: 1, per: 'recharge', min: 5 });
   assert.equal(T.foeLimit(red.traits[0]).n, 3); assert.equal(T.foeLimit(gob), null);
+  assert.deepEqual(T.foeLimit({ tag: 'Recharge after a Long Rest' }), { n: 1, per: 'long' });
+  assert.deepEqual(T.foeStayUp({ text: 'If it takes 7 damage or less that would reduce it to 0 HP, it is reduced to 1 HP instead.' }), { most: 7 }, 'Relentless');
+  assert.equal(T.foeStayUp({ text: 'If damage reduces it to 0 HP, it makes a Constitution saving throw. On a success, it drops to 1 Hit Point instead.' }), null, 'Undead Fortitude has its own save');
+  assert.deepEqual(T.ohsDamage({ onHitSave: { abil: 'con', dc: 11 }, onHit: 'Constitution Saving Throw: DC 11. Failure: 10 (3d6) Poison damage. Success: Half damage.' }), { dice: '3d6', type: 'poison', half: true });
+  const cun = { traits: [{ name: 'Cunning', text: 'Advantage on Intelligence, Wisdom, and CHA saves against magic.' }] };
+  assert.equal(T.foeMagicAdv(cun, 'cha'), 'Cunning'); assert.equal(T.foeMagicAdv(cun, 'dex'), '');
   assert.equal(T.legendaryCost({ name: 'Wing', text: '(Costs 2 Actions) The dragon beats its wings.' }), 2);
   assert.deepEqual(T.castGroups(red.actions.find(a => a.name === 'Spellcasting').text).map(g => [g.label, g.n, g.spells.length]), [['At Will', 0, 3], ['1/Day', 1, 1]]);
 }

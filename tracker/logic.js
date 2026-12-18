@@ -295,8 +295,22 @@
   function foeLimit(a) {
     if (a.recharge != null && !/rest/i.test(a.tag || '')) return { n: 1, per: 'recharge', min: +a.recharge };
     if (/Recharge after a Short or Long Rest/i.test(a.tag || '')) return { n: 1, per: 'rest' };
+    if (/Recharge after a Long Rest/i.test(a.tag || '')) return { n: 1, per: 'long' };
     const d = a.perDay || +((/(\d+)\/Day/i.exec(a.tag || '') || [])[1]); return d ? { n: d, per: 'day' } : null;
   }
+  // A trait that keeps a foe up at 1 HP with no save ("takes 7 damage or less that would reduce it to 0 HP, ... reduced to 1 HP instead"): { most } or null
+  const foeStayUp = t => !/saving throw|\bsave\b/i.test(t.text || '') && /\b(?:reduced|drops?) to 1 (?:HP|Hit Point)\b[^.]*\binstead\b/i.test(t.text || '')
+    ? { most: +((/(\d+) damage or less/i.exec(t.text) || [])[1]) || Infinity } : null;
+  // What an on-hit save deals: onHitSave.damage { dice, type } (half: onHitSave.half), or the text's "Failure: 10 (3d6) Poison damage. ... Success: Half damage."
+  function ohsDamage(a) {
+    const o = a.onHitSave; if (!o) return null; if (o.damage) return { dice: o.damage.dice, type: o.damage.type || '', half: !!o.half };
+    const x = /Failure:\s*\d+\s*\((\d+d\d+(?:\s*[+-]\s*\d+)?)\)\s*(\w+) damage/i.exec(a.onHit || '');
+    return x ? { dice: x[1].replace(/\s/g, ''), type: x[2].toLowerCase(), half: /Success:\s*Half damage/i.test(a.onHit) } : null;
+  }
+  // "Advantage on Intelligence, Wisdom, and CHA saves against magic" (no list: every save): the trait's name if it covers this save, else ''
+  const ABIL_NAMES = { str: 'strength', dex: 'dexterity', con: 'constitution', int: 'intelligence', wis: 'wisdom', cha: 'charisma' };
+  const foeMagicAdv = (m, ab) => (((m && m.traits) || []).find(t => { const x = /Advantage on ([\w ,]*?)\s*(?:saves|saving throws) against (?:spells|magic)/i.exec(t.text || '');
+    return x && (!x[1].trim() || new RegExp(`\\b(${ab}|${ABIL_NAMES[ab]})\\b`, 'i').test(x[1])); }) || {}).name || '';
   const legendaryCost = a => +((/Costs (\d+) Actions/i.exec(`${a.name} ${a.text}`) || [])[1]) || 1;
   // "1/Day Each: Fireball, Fly" groups in a Spellcasting text: [{ label, n, spells }]. Commas inside parentheses stay in the spell
   // ("Shapechange (Beast or Humanoid form only, ...)"); the list ends at its sentence (a note or a merged action may follow).
@@ -693,7 +707,7 @@
   root.Tracker = { rerollWorst, rerollLow, worstDie, lootDice, lootItem, tableFromText, tableSearch, LIFESTYLES, SCROLLS, scrollName, craft, PRICES, priceOf, coins, buy, sellFor, journalFilter, eatDay, LOOT, loot, PACES, travelTime, clockAdd, clockMorning, dayPart, clockText, influenceDC, willingness, ABILS, SKILLS, SKILL_NAMES, CONDITIONS, RIDER_PRESETS, HOOK_RIDERS, mod, sign, level, prof, abilMod, saveBonus, skillBonus,
     attackBonus, damageMod, resolveDice, parseDice, roll, diceLabel, rollD20, attackOutcome, weaponKind, ridersFor, spendRiders,
     resetRiders, hitDice, damageParts, cunning, times, spellDice, applyDamage, applyHeal, makeEnemy,
-    adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, legendaryCost, castGroups,
+    adjustDamage, caresAbout, choiceOf, castDef, foeDamage, multiattack, foeLimit, foeStayUp, ohsDamage, foeMagicAdv, legendaryCost, castGroups,
     foePB, foeCasting, castLevel, foeRef, foeExtras, foeParry, foeWard, htmlText, journalMarkdown, campaignFile, readSave, checksIn, leaning, diceRoll, reroll, floorDice, hdFloor, condAdd, condDrop, condTick, DEFEAT, balanceWarnings, roundDamage, TRAPS, trapAt, trapsFor,
     freshTurn, spendTurn, spendAttack, turnOrder, nextTurn, NO_MOVE, markIfs, OBJECT_AC, OBJECT_HP, makeObject, lightOf, ammoFor, ARMOR, armorOf, armorItem, isShield, wornArmor, dress };
 })(typeof window !== 'undefined' ? window : globalThis);
