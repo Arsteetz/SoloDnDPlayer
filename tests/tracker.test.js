@@ -58,6 +58,7 @@ assert.ok(!T.ridersFor([surge], { spell: true }).length, 'pool empty'); T.resetR
   const adj = T.adjustDamage({ resist: ['fire'], vuln: ['cold'], immune: ['poison'] }, [{ amount: 9, type: 'Fire' }, { amount: 3, type: 'cold' }, { amount: 4, type: 'poison' }, { amount: 5, type: 'slashing' }]);
   assert.deepEqual(adj.parts.map(x => x.amount), [4, 6, 0, 5]); assert.equal(adj.total, 15); assert.equal(adj.notes.length, 3);
   assert.equal(T.adjustDamage({ resist: ['fire'], vuln: ['fire'] }, [{ amount: 9, type: 'fire' }]).total, 9, 'both cancel out');
+  assert.deepEqual(T.fxTypes({ spellFx: [{ name: 'Wounded', mods: { vuln: ['slashing', 'piercing'] } }, { name: 'Bane', mods: {} }] }, 'vuln'), ['slashing', 'piercing'], 'a foe effect adds Vulnerability');
   assert.ok(T.caresAbout({ resist: ['fire'] }, ['slashing', 'fire'])); assert.ok(!T.caresAbout({ resist: ['fire'] }, ['cold']));
   const gob = mon('Goblin Warrior').actions[0], ch = mon('Chimera'), bite = ch.actions.find(a => a.name === 'Bite');
   assert.deepEqual(T.foeDamage(gob).map(d => d.dice), ['1d6+2']); assert.deepEqual(T.foeDamage(gob, { extra: [1] }).map(d => d.dice), ['1d6+2', '1d4']);

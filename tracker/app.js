@@ -1714,8 +1714,8 @@
   const legendLeft = e => { const m = monOf(e); return m && m.legendaryUses ? +m.legendaryUses - (+e.legendUsed || 0) : 0; };
   const lrKey = e => { const m = monOf(e), i = m ? (m.traits || []).findIndex(t => /^Legendary Resistance/.test(t.name)) : -1; return i < 0 ? null : 'traits' + i; };
   const lrLeft = e => { const k = lrKey(e); return k ? T.foeLimit(monOf(e).traits[+k.slice(6)]).n - foeUsed(e, k) : 0; };
-  const foeDef = e => { const m = monOf(e) || e; if (A && A.pierce) return { resist: [], immune: [], vuln: m.vuln || [] };   // maxDie pierce: the hit ignores Resistance and Immunity
-    return { resist: [].concat(m.resist || [], (e.conditions || {}).petrified ? ['all'] : [], S.water ? ['fire'] : []).filter(t => !P(C()).ignoreResist.includes(String(t).toLowerCase())), immune: m.immune || [], vuln: m.vuln || [] }; };
+  const foeDef = e => { const m = monOf(e) || e; if (A && A.pierce) return { resist: [], immune: [], vuln: [].concat(m.vuln || [], T.fxTypes(e, 'vuln')) };   // maxDie pierce: the hit ignores Resistance and Immunity
+    return { resist: [].concat(m.resist || [], (e.conditions || {}).petrified ? ['all'] : [], S.water ? ['fire'] : []).filter(t => !P(C()).ignoreResist.includes(String(t).toLowerCase())), immune: m.immune || [], vuln: [].concat(m.vuln || [], T.fxTypes(e, 'vuln')) }; };
   const heroDef = c => { const p = P(c); return { resist: [].concat(p.resist || [], c.resist || []), immune: [].concat(p.immune || [], c.immune || []), vuln: c.vuln || [] }; };
   const defenses0 = d => d.resist.length || d.immune.length || d.vuln.length;
   const heroCondImmune = c => [].concat(P(c).condImmune || [], c.condImmune || [], auraOf(c).condImmune, (c.conditions || {}).petrified ? ['poisoned'] : []).map(x => String(x).toLowerCase());
