@@ -496,6 +496,7 @@
           });
         }
         [].concat((d.weapon && d.weapon.extraDamage) || []).forEach(x => { if (!isObj(x) || !diceOk(x.dice) || !(DAMAGE.includes(String(x.type || '').toLowerCase()) || x.type === 'weapon')) rep.error("item: weapon.extraDamage needs {dice, type} (type can be 'weapon': the weapon's own type)"); });
+        if (d.weapon && d.weapon.dmgType !== undefined && !DAMAGE.includes(String(d.weapon.dmgType).toLowerCase())) rep.error(`item: weapon.dmgType "${d.weapon.dmgType}" isn't a damage type`);
         if (d.type === 'weapon' && d.weapon && d.weapon.base && F().weaponInfo && !F().weaponInfo(d.weapon.base)) rep.warn(`item: weapon.base "${d.weapon.base}" isn't a known weapon`);
         if (d.use !== undefined && !isObj(d.use)) rep.error('item: use must be { text, heal, tempHp, consumable, apply, self }');
         if (d.armor !== undefined && !(typeof d.armor === 'string' || (isObj(d.armor) && (d.armor.base === undefined || typeof d.armor.base === 'string')))) rep.error("item: armor must be the kind it is ('Plate Armor') or { base, quiet, dex }");
