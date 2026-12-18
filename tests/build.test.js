@@ -339,6 +339,11 @@ console.log('monster and companion fix tests passed');
   assert.ok(wl.spells.find(x => x.name === 'Eyebite').free && !wl.spells.find(x => x.name === 'Eyebite').free.res);
   assert.ok(B.spellList('Bard', '', 5, null, 10).some(x => x.name === 'Fireball') && !B.spellList('Bard', '', 5, null, 9).some(x => x.name === 'Fireball'));
   assert.equal(B.cantripCount('Cleric', 1, '', { 'Divine Order': 'Thaumaturge' }), 4);
+  // Magical Discoveries asks its two spells (Cleric, Druid or Wizard, up to your slots) and they are always prepared, cast with slots
+  { const md = B.multiOf(mk2('Bard', 6, {}, { sub: 'College of Lore' })).find(m => m.key === 'Magical Discoveries: spells');
+    assert.equal(md.count, 2); assert.ok(md.options.some(o => o.name === 'Fireball') && !md.options.some(o => o.name === 'Wall of Fire'));
+    const lore = B.derive(mk2('Bard', 6, { 'Magical Discoveries: spells': ['Fireball'] }, { sub: 'College of Lore' }));
+    assert.ok(lore.spells.find(x => x.name === 'Fireball') && !lore.spells.find(x => x.name === 'Fireball').free); }
   assert.deepEqual([B.derive(mk2('Barbarian', 20, {}, { asi: { str: 3, con: 3 } })).stats.str], [22], 'Primal Champion: +4 to 22 (base 15 + 3)');
   const ea = B.derive(mk2('Wizard', 8, { 'Elemental Adept': 'Fire', 'Elemental Adept #2': 'Cold' }, { feats: ['Elemental Adept', 'Elemental Adept'] }));
   if (F.FEATS['Elemental Adept']) assert.deepEqual(F.derive(ea).list.filter(e => e.name === 'Elemental Adept').map(e => e.choice && e.choice.name), ['Fire', 'Cold']);

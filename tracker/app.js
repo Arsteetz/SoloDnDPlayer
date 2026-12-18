@@ -567,6 +567,10 @@
     const c = C(), p = P(c), e = p.list.find(x => !x.item && x.name === name); c.fxOn = c.fxOn || [];
     if (isOn(c, name)) { c.fxOn = c.fxOn.filter(n => n !== name); log(`<b>${esc(name)}</b> ends.`); return render(); }
     const d = e ? e.def : {}, use = d.use || {}, cost = costOf(d), t = paid ? null : tracked(c, cost ? cost.res : name), n = cost ? cost.n : 1;
+    // toggle.group + toggle.most: "choose up to N of these" (Shared Sentience's boons): another can't go on past the limit
+    const grp = d.toggle && d.toggle.group, most = grp && d.toggle.most != null ? Math.max(0, F.scale(d.toggle.most, (e && e.ctx) || p.ctx)) : null;
+    if (most != null) { const ons = p.list.filter(x => !x.item && x.def.toggle && x.def.toggle.group === grp && isOn(c, x.name)).map(x => x.name);
+      if (ons.length >= most) return toast(`<b>${esc(name)}</b>: ${esc(grp)} allows ${most} at a time${ons.length ? `. Switch off ${ons.map(esc).join(' or ')} first` : ''}.`); }
     let paidWith = paid || '';
     if (!paid && !payTurn(c, d.act, `turn on ${name}`, { dry: true })) return;
     if (t) { if (left(t) < n) { paidWith = altCost(c, d, use); if (!paidWith) return toast(`<b>${esc(name)}</b>: no uses left.`); } else t.used = (+t.used || 0) + n; }
@@ -1380,7 +1384,9 @@
   let MAKE = null;
   const fitsWeapon = (n, f = {}) => { const w = F.WEAPONS[n]; return !!w && w.cat !== 'unarmed' && w.cat !== 'improvised' && (!f.range || w.range === f.range) && (!f.cat || [].concat(f.cat).includes(w.cat)) && !(f.not || []).some(x => w.props.some(y => y === x || y.startsWith(x + ':'))); };
   function makeAsk(e, use, label) {
-    const w = use.weapon, it = use.item, opts = w ? (w.base ? [].concat(w.base) : Object.keys(F.WEAPONS).filter(n => fitsWeapon(n, w.pick))) : [].concat(it.pick || it.name);
+    // a feature with a pick (formulae you learned): the items it always knows plus the ones picked
+    const learned = !use.weapon && e.def && e.def.pick ? [].concat((C().choices || {})[e.def.pick.key] || []) : [];
+    const w = use.weapon, it = use.item, opts = w ? (w.base ? [].concat(w.base) : Object.keys(F.WEAPONS).filter(n => fitsWeapon(n, w.pick))) : [...new Set([].concat(it.pick || it.name, learned))];
     MAKE = { name: e.name, use, label };
     if (opts.length === 1 && !(w && w.types)) return makeGo(opts[0], '');
     $('dlgBody').innerHTML = `<h2>${esc(label)}</h2><p class="small muted">${esc((use.note || e.def.text || '').slice(0, 300))}</p>

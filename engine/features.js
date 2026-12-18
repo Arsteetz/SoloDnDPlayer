@@ -477,7 +477,7 @@
     'College of Lore': { cls: 'Bard', features: [
       { name: 'Bonus Proficiencies', level: 3, text: 'Proficiency in three skills of your choice.', skillChoice: { count: 3, options: 'all' } },
       { name: 'Cutting Words', level: 3, act: 'reaction', text: 'Reaction: spend Bardic Inspiration to subtract the die from a creature\'s damage roll, ability check or attack roll. Used automatically against damage to you.', hook: 'cuttingWords' },
-      { name: 'Magical Discoveries', level: 6, text: 'Learn two spells from the Cleric, Druid or Wizard lists; always prepared.' },
+      { name: 'Magical Discoveries', level: 6, text: 'Learn two spells from the Cleric, Druid or Wizard lists (a cantrip or a level you have slots for); always prepared.', spellPick: [{ count: 2, lists: ['Cleric', 'Druid', 'Wizard'], maxLevel: 'slots' }] },
       { name: 'Peerless Skill', level: 14, text: 'When you fail an ability check or attack roll, add your Bardic Inspiration die (not spent if you still fail). Used automatically.', hook: 'peerlessSkill' }] },
     'Life Domain': { cls: 'Cleric', features: [
       { name: 'Life Domain Spells', level: 3, text: 'Always prepared: Aid, Bless, Cure Wounds, Lesser Restoration (3); Mass Healing Word, Revivify (5); Aura of Life, Death Ward (7); Greater Restoration, Mass Cure Wounds (9).',
