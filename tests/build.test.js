@@ -95,6 +95,13 @@ assert.equal(B.kindOf(B.sidekick('wolf', { any: true, cls: 'Companion', level: 1
   const r = B.derive({ species: 'Human', cls: 'Warlock', level: 5, sub: 'Relic Patron', bg: 'Sage', base: B.suggestScores('Warlock'), picks: { 'Relic Spells': 'Storm' }, cantrips: [], spells: [], kit: 0 });
   assert.ok(r.spells.some(s => s.name === 'Thunderwave'), 'the chosen domain\'s spells are prepared');
   C.unregister('test-dom'); }
+// extraTraits: a feat's extra species trait picks ("Variable Trait (2nd)") apply their effects, not just show
+{ const C = globalThis.SRDEngine.content, vt = n => ({ name: `Variable Trait (${n})`, text: 'x', distinct: 'Variable Trait', choices: [{ name: 'Coat', text: 'x', fx: [{ type: 'resist', value: ['cold'] }] }, { name: 'Legs', text: 'x' }] });
+  C.register({ id: 'test-extra', name: 'Test extra traits', version: 1, species: { 'Testfolk': { speed: 30, size: 'Medium', traits: [vt('1st')] } },
+    feats: { 'More Traits': { cat: 'general', level: 4, text: 'x', extraTraits: { from: 'Variable Trait', count: 1 } } } });
+  const r = B.derive({ species: 'Testfolk', cls: 'Fighter', level: 4, bg: 'Soldier', base: B.suggestScores('Fighter'), feats: ['More Traits'], picks: { 'Variable Trait (1st)': 'Legs', 'Variable Trait (2nd)': 'Coat' }, kit: 0 });
+  assert.deepEqual(F.derive(r).resist, ['cold'], 'the extra pick\'s Resistance applies');
+  C.unregister('test-extra'); }
 // A chosen option's own buttons (options on a choice): Vestige's Strike, a Bonus Action command or one attack given up
 { const C = globalThis.SRDEngine.content, u = { attack: 'ranged', damage: { dice: '1d6+3+CHA', type: 'Fire' } };
   C.register({ id: 'test-optbtn', name: 'Test option buttons', version: 1, subclasses: { 'Relic Patron': { cls: 'Warlock', features: [

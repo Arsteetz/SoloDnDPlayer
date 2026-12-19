@@ -32,6 +32,7 @@ Most features are covered by fields the app already knows (see the top of `engin
 | A magic weapon's extra damage, or its damage of another type (items) | `"weapon": { "base": "Musket", "dmgType": "Radiant", "extraDamage": [{ "dice": "1d6", "type": "fire", "vs": ["giant"] }] }` (`vs`: only against those creature types) |
 | A choice that grants things | `"choices": [{ "name": "Attacker", "fx": [...] }, ...]` (one) or `"pick": { "key": "Maneuvers", "count": 3 }` with `"options"` (several) |
 | Spells it gives | `"spells": { "3": ["Bless"] }` |
+| More picks of a species trait ("two more Variable Traits") | on the feat: `"extraTraits": { "from": "Variable Trait", "count": 2 }`: the creator asks "Variable Trait (4th)"... and each pick's effects apply like the species' own |
 | A pick of any loaded subclass's spells ("choose a Cleric domain") | `"domains": "Cleric"`: its choices are every loaded Cleric subclass, each giving that subclass's spells |
 | The same pick as another feature, not asked again | `"choiceFrom": { "key": "Spirit Bond" }` with `choices` of the same names |
 | A button that makes an attack roll with your spell attack modifier | `"use": { "attack": "ranged", "damage": { "dice": "1d6+3+CHA", "type": "Fire" } }` (`"melee"` for a melee one) |
