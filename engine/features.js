@@ -963,6 +963,9 @@
       if (e.choice) e.def = withOpt(def, e.choice);
       list.push(e);
     });
+    // extraTraits: { from: 'Variable Trait' }: a feat's more picks of a species trait, chosen as "Variable Trait (4th)"... (tracker/build.js names them)
+    feats.filter(f => f.def.extraTraits).forEach(f => { const from = f.def.extraTraits.from, like = speciesTraits(d.race).find(t => t.distinct === from || t.name.startsWith(from));
+      if (like) Object.keys(choices).filter(k => k.startsWith(from + ' (') && !list.some(e => e.name === k)).forEach(k => pick(Object.assign({}, like, { name: k, level: 1 }))); });
     // Fighting Style picks are feats too (stored as choices), also the style a feat grants (Fighting Initiate: choices['Fighting Initiate']).
     ['Fighting Style', 'Additional Fighting Style'].concat(feats.filter(f => f.def.style).map(f => f.name)).forEach(k => { const v = choices[k]; if (v && FEATS[v] && !list.some(f => f.name === v)) list.push({ name: v, source: 'feat', def: Object.assign({ name: v, feat: true }, FEATS[v]), choice: null }); });
     // invocations: a Warlock's, and the ones a feat grants under its own name (Eldritch Adept: choices['Eldritch Adept'])
